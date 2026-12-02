@@ -1,0 +1,384 @@
+//! Colour handling: map alacritty_terminal colours to ratatui colours, and
+//! downsample them to what the host terminal can show.
+//!
+//! The Linux console shows 8 or 16 colours, most emulators show 256 or
+//! true colour. Apps inside termos always see `TERM=xterm-256color` and
+//! `COLORTERM=truecolor`, so the downsampling happens here, once.
+
+use alacritty_terminal::term::color::Colors;
+use alacritty_terminal::vte::ansi::{Color as TermColor, NamedColor, Rgb};
+use ratatui::style::Color;
+
+/// How many colours the host terminal can show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorDepth {
+    /// 16 colours (the Linux console, or an unknown terminal).
+    Ansi16,
+    /// The xterm 256-colour palette.
+    Ansi256,
+    /// 24-bit colour.
+    TrueColor,
+}
+
+impl ColorDepth {
+    /// Pick a colour depth from the environment.
+    ///
+    /// `TERMOS_COLORS` (`16`, `256` or `truecolor`) wins; then
+    /// `COLORTERM=truecolor|24bit`; then a `TERM` ending in `256color`.
+    /// Everything else, including `TERM=linux`, gets 16 colours.
+    pub fn detect(term: Option<&str>, colorterm: Option<&str>, forced: Option<&str>) -> Self {
+        match forced.map(str::trim) {
+            Some("16") | Some("8") => return Self::Ansi16,
+            Some("256") => return Self::Ansi256,
+            Some("truecolor") | Some("24bit") => return Self::TrueColor,
+            _ => {}
+        }
+        let term = term.unwrap_or("");
+        if term == "linux" {
+            return Self::Ansi16;
+        }
+        if matches!(colorterm, Some("truecolor") | Some("24bit")) {
+            return Self::TrueColor;
+        }
+        if term.ends_with("256color") {
+            return Self::Ansi256;
+        }
+        Self::Ansi16
+    }
+
+    pub fn from_env() -> Self {
+        let term = std::env::var("TERM").ok();
+        let colorterm = std::env::var("COLORTERM").ok();
+        let forced = std::env::var("TERMOS_COLORS").ok();
+        Self::detect(term.as_deref(), colorterm.as_deref(), forced.as_deref())
+    }
+}
+
+/// Default foreground answered to OSC 10 queries.
+pub const DEFAULT_FG: Rgb = Rgb {
+    r: 0xe5,
+    g: 0xe5,
+    b: 0xe5,
+};
+/// Default background answered to OSC 11 queries.
+pub const DEFAULT_BG: Rgb = Rgb {
+    r: 0x00,
+    g: 0x00,
+    b: 0x00,
+};
+
+/// The xterm default for the first 16 palette entries.
+const ANSI16: [Rgb; 16] = [
+    Rgb {
+        r: 0x00,
+        g: 0x00,
+        b: 0x00,
+    },
+    Rgb {
+        r: 0xcd,
+        g: 0x00,
+        b: 0x00,
+    },
+    Rgb {
+        r: 0x00,
+        g: 0xcd,
+        b: 0x00,
+    },
+    Rgb {
+        r: 0xcd,
+        g: 0xcd,
+        b: 0x00,
+    },
+    Rgb {
+        r: 0x00,
+        g: 0x00,
+        b: 0xee,
+    },
+    Rgb {
+        r: 0xcd,
+        g: 0x00,
+        b: 0xcd,
+    },
+    Rgb {
+        r: 0x00,
+        g: 0xcd,
+        b: 0xcd,
+    },
+    Rgb {
+        r: 0xe5,
+        g: 0xe5,
+        b: 0xe5,
+    },
+    Rgb {
+        r: 0x7f,
+        g: 0x7f,
+        b: 0x7f,
+    },
+    Rgb {
+        r: 0xff,
+        g: 0x00,
+        b: 0x00,
+    },
+    Rgb {
+        r: 0x00,
+        g: 0xff,
+        b: 0x00,
+    },
+    Rgb {
+        r: 0xff,
+        g: 0xff,
+        b: 0x00,
+    },
+    Rgb {
+        r: 0x5c,
+        g: 0x5c,
+        b: 0xff,
+    },
+    Rgb {
+        r: 0xff,
+        g: 0x00,
+        b: 0xff,
+    },
+    Rgb {
+        r: 0x00,
+        g: 0xff,
+        b: 0xff,
+    },
+    Rgb {
+        r: 0xff,
+        g: 0xff,
+        b: 0xff,
+    },
+];
+
+/// The RGB value of an xterm 256-colour palette entry.
+pub fn palette_rgb(index: u8) -> Rgb {
+    match index {
+        0..=15 => ANSI16[index as usize],
+        16..=231 => {
+            let i = index - 16;
+            let level = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
+            Rgb {
+                r: level(i / 36),
+                g: level((i / 6) % 6),
+                b: level(i % 6),
+            }
+        }
+        232..=255 => {
+            let v = 8 + (index - 232) * 10;
+            Rgb { r: v, g: v, b: v }
+        }
+    }
+}
+
+/// The RGB value a colour query (OSC 4/10/11/12) should be answered with.
+pub fn query_rgb(index: usize, colors: &Colors) -> Rgb {
+    if let Some(rgb) = colors[index] {
+        return rgb;
+    }
+    match index {
+        0..=255 => palette_rgb(index as u8),
+        i if i == NamedColor::Background as usize => DEFAULT_BG,
+        _ => DEFAULT_FG,
+    }
+}
+
+fn dist(a: Rgb, b: Rgb) -> u32 {
+    let d = |x: u8, y: u8| (x as i32 - y as i32).pow(2) as u32;
+    // Weighted for perceived brightness, cheap and good enough here.
+    2 * d(a.r, b.r) + 4 * d(a.g, b.g) + 3 * d(a.b, b.b)
+}
+
+/// The palette index in `range` closest to `rgb`.
+fn nearest(rgb: Rgb, range: std::ops::RangeInclusive<u8>) -> u8 {
+    range
+        .min_by_key(|&i| dist(rgb, palette_rgb(i)))
+        .unwrap_or(0)
+}
+
+fn ansi(index: u8) -> Color {
+    match index {
+        0 => Color::Black,
+        1 => Color::Red,
+        2 => Color::Green,
+        3 => Color::Yellow,
+        4 => Color::Blue,
+        5 => Color::Magenta,
+        6 => Color::Cyan,
+        7 => Color::Gray,
+        8 => Color::DarkGray,
+        9 => Color::LightRed,
+        10 => Color::LightGreen,
+        11 => Color::LightYellow,
+        12 => Color::LightBlue,
+        13 => Color::LightMagenta,
+        14 => Color::LightCyan,
+        15 => Color::White,
+        i => Color::Indexed(i),
+    }
+}
+
+/// Fit an RGB value to the host's colour depth.
+fn fit_rgb(rgb: Rgb, depth: ColorDepth) -> Color {
+    match depth {
+        ColorDepth::TrueColor => Color::Rgb(rgb.r, rgb.g, rgb.b),
+        ColorDepth::Ansi256 => Color::Indexed(nearest(rgb, 16..=255)),
+        ColorDepth::Ansi16 => ansi(nearest(rgb, 0..=15)),
+    }
+}
+
+/// Fit a palette index to the host's colour depth.
+fn fit_index(index: u8, depth: ColorDepth) -> Color {
+    if index < 16 || depth != ColorDepth::Ansi16 {
+        ansi(index)
+    } else {
+        ansi(nearest(palette_rgb(index), 0..=15))
+    }
+}
+
+/// A terminal cell colour as the host should draw it. The second value is
+/// true when the colour was one of the "dim" named colours, so the caller
+/// can add the DIM modifier.
+pub fn convert(color: TermColor, colors: &Colors, depth: ColorDepth) -> (Color, bool) {
+    match color {
+        TermColor::Spec(rgb) => (fit_rgb(rgb, depth), false),
+        TermColor::Indexed(i) => (resolve_index(i, colors, depth), false),
+        TermColor::Named(named) => convert_named(named, colors, depth),
+    }
+}
+
+/// A palette index, honouring palette changes the app made with OSC 4 when
+/// the host can show them.
+fn resolve_index(index: u8, colors: &Colors, depth: ColorDepth) -> Color {
+    match (depth, colors[index as usize]) {
+        (ColorDepth::TrueColor, Some(rgb)) => fit_rgb(rgb, depth),
+        _ => fit_index(index, depth),
+    }
+}
+
+fn convert_named(named: NamedColor, colors: &Colors, depth: ColorDepth) -> (Color, bool) {
+    use NamedColor::*;
+    let n = named as usize;
+    match named {
+        Foreground | Background | Cursor | BrightForeground => (Color::Reset, false),
+        DimForeground => (Color::Reset, true),
+        DimBlack | DimRed | DimGreen | DimYellow | DimBlue | DimMagenta | DimCyan | DimWhite => {
+            let base = (n - DimBlack as usize) as u8;
+            (resolve_index(base, colors, depth), true)
+        }
+        _ if n < 16 => (resolve_index(n as u8, colors, depth), false),
+        _ => (Color::Reset, false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_depth() {
+        use ColorDepth::*;
+        assert_eq!(ColorDepth::detect(Some("linux"), None, None), Ansi16);
+        assert_eq!(
+            ColorDepth::detect(Some("linux"), Some("truecolor"), None),
+            Ansi16
+        );
+        assert_eq!(
+            ColorDepth::detect(Some("xterm-256color"), None, None),
+            Ansi256
+        );
+        assert_eq!(
+            ColorDepth::detect(Some("xterm-256color"), Some("truecolor"), None),
+            TrueColor
+        );
+        assert_eq!(ColorDepth::detect(Some("vt100"), None, None), Ansi16);
+        assert_eq!(ColorDepth::detect(None, None, None), Ansi16);
+        assert_eq!(
+            ColorDepth::detect(Some("linux"), None, Some("256")),
+            Ansi256
+        );
+    }
+
+    #[test]
+    fn palette_matches_xterm() {
+        assert_eq!(palette_rgb(16), Rgb { r: 0, g: 0, b: 0 });
+        assert_eq!(palette_rgb(196), Rgb { r: 255, g: 0, b: 0 });
+        assert_eq!(
+            palette_rgb(231),
+            Rgb {
+                r: 255,
+                g: 255,
+                b: 255
+            }
+        );
+        assert_eq!(palette_rgb(232), Rgb { r: 8, g: 8, b: 8 });
+        assert_eq!(
+            palette_rgb(255),
+            Rgb {
+                r: 238,
+                g: 238,
+                b: 238
+            }
+        );
+    }
+
+    #[test]
+    fn downsamples_to_16() {
+        let colors = Colors::default();
+        let red = TermColor::Spec(Rgb {
+            r: 250,
+            g: 10,
+            b: 10,
+        });
+        assert_eq!(convert(red, &colors, ColorDepth::Ansi16).0, Color::LightRed);
+        assert_eq!(
+            convert(TermColor::Indexed(196), &colors, ColorDepth::Ansi16).0,
+            Color::LightRed
+        );
+        assert_eq!(
+            convert(TermColor::Indexed(232), &colors, ColorDepth::Ansi16).0,
+            Color::Black
+        );
+        assert_eq!(
+            convert(TermColor::Indexed(3), &colors, ColorDepth::Ansi16).0,
+            Color::Yellow
+        );
+    }
+
+    #[test]
+    fn keeps_colours_the_host_can_show() {
+        let colors = Colors::default();
+        let rgb = TermColor::Spec(Rgb { r: 1, g: 2, b: 3 });
+        assert_eq!(
+            convert(rgb, &colors, ColorDepth::TrueColor).0,
+            Color::Rgb(1, 2, 3)
+        );
+        assert_eq!(
+            convert(TermColor::Indexed(100), &colors, ColorDepth::Ansi256).0,
+            Color::Indexed(100)
+        );
+        let red = TermColor::Spec(Rgb { r: 255, g: 0, b: 0 });
+        assert_eq!(
+            convert(red, &colors, ColorDepth::Ansi256).0,
+            Color::Indexed(196)
+        );
+    }
+
+    #[test]
+    fn named_colours() {
+        let colors = Colors::default();
+        let d = ColorDepth::Ansi16;
+        assert_eq!(
+            convert(TermColor::Named(NamedColor::Foreground), &colors, d),
+            (Color::Reset, false)
+        );
+        assert_eq!(
+            convert(TermColor::Named(NamedColor::BrightBlue), &colors, d),
+            (Color::LightBlue, false)
+        );
+        assert_eq!(
+            convert(TermColor::Named(NamedColor::DimGreen), &colors, d),
+            (Color::Green, true)
+        );
+    }
+}

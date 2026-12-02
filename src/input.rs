@@ -1,0 +1,295 @@
+//! Keyboard input: the prefix key, and turning host key events back into
+//! the bytes a terminal app expects on its PTY.
+
+use alacritty_terminal::term::TermMode;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+/// What a key press means.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Send these bytes to the focused window's PTY.
+    Write(Vec<u8>),
+    /// Quit termos.
+    Quit,
+    /// Nothing to do (the prefix itself, an unbound command, a key release).
+    None,
+}
+
+/// Routes keys: a prefix key followed by a command key is a command for
+/// termos; everything else goes to the app.
+///
+/// Phase 0 knows one command, `prefix q` (quit). Pressing the prefix twice,
+/// or `prefix a`, sends the prefix key itself to the app.
+pub struct Router {
+    prefix: KeyEvent,
+    armed: bool,
+}
+
+impl Default for Router {
+    fn default() -> Self {
+        Self::new(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL))
+    }
+}
+
+impl Router {
+    pub fn new(prefix: KeyEvent) -> Self {
+        Self {
+            prefix,
+            armed: false,
+        }
+    }
+
+    /// True between the prefix key and the command key. The status bar
+    /// will show this from phase 1.
+    #[allow(dead_code)]
+    pub fn armed(&self) -> bool {
+        self.armed
+    }
+
+    pub fn key(&mut self, key: KeyEvent, mode: TermMode) -> Action {
+        if key.kind == KeyEventKind::Release {
+            return Action::None;
+        }
+        let is_prefix = same_key(&key, &self.prefix);
+        if self.armed {
+            self.armed = false;
+            if is_prefix || key.code == KeyCode::Char('a') && key.modifiers.is_empty() {
+                return encode_key(&self.prefix, mode).map_or(Action::None, Action::Write);
+            }
+            return match key.code {
+                KeyCode::Char('q') => Action::Quit,
+                _ => Action::None,
+            };
+        }
+        if is_prefix {
+            self.armed = true;
+            return Action::None;
+        }
+        encode_key(&key, mode).map_or(Action::None, Action::Write)
+    }
+}
+
+fn same_key(a: &KeyEvent, b: &KeyEvent) -> bool {
+    let norm = |k: &KeyEvent| match k.code {
+        KeyCode::Char(c) => KeyCode::Char(c.to_ascii_lowercase()),
+        other => other,
+    };
+    norm(a) == norm(b) && a.modifiers - KeyModifiers::SHIFT == b.modifiers - KeyModifiers::SHIFT
+}
+
+/// The xterm modifier parameter: 1 + shift + 2·alt + 4·ctrl.
+fn modifier_param(mods: KeyModifiers) -> u8 {
+    let mut p = 1;
+    if mods.contains(KeyModifiers::SHIFT) {
+        p += 1;
+    }
+    if mods.contains(KeyModifiers::ALT) {
+        p += 2;
+    }
+    if mods.contains(KeyModifiers::CONTROL) {
+        p += 4;
+    }
+    p
+}
+
+/// The control byte for Ctrl plus a character, as a VT100 sends it.
+fn ctrl_byte(c: char) -> Option<u8> {
+    match c {
+        'a'..='z' => Some(c as u8 - b'a' + 1),
+        'A'..='Z' => Some(c as u8 - b'A' + 1),
+        '@' | ' ' | '2' => Some(0),
+        '[' | '3' => Some(0x1b),
+        '\\' | '4' => Some(0x1c),
+        ']' | '5' => Some(0x1d),
+        '^' | '6' => Some(0x1e),
+        '_' | '7' | '/' => Some(0x1f),
+        '?' | '8' => Some(0x7f),
+        _ => None,
+    }
+}
+
+/// Encode a key the way xterm does, so apps inside termos see what they
+/// would see in a normal terminal.
+pub fn encode_key(key: &KeyEvent, mode: TermMode) -> Option<Vec<u8>> {
+    let mods = key.modifiers;
+    let alt = mods.contains(KeyModifiers::ALT);
+    let ctrl = mods.contains(KeyModifiers::CONTROL);
+    let param = modifier_param(mods);
+    let app_cursor = mode.contains(TermMode::APP_CURSOR);
+
+    // ESC prefix for Alt, then the plain encoding.
+    let with_alt = |bytes: Vec<u8>| {
+        if alt {
+            let mut out = vec![0x1b];
+            out.extend(bytes);
+            out
+        } else {
+            bytes
+        }
+    };
+    // Cursor-style keys: ESC [ X, ESC O X in app mode, ESC [ 1 ; m X with mods.
+    let cursor = |letter: u8| {
+        if param > 1 {
+            format!("\x1b[1;{param}{}", letter as char).into_bytes()
+        } else if app_cursor {
+            vec![0x1b, b'O', letter]
+        } else {
+            vec![0x1b, b'[', letter]
+        }
+    };
+    // Tilde keys: ESC [ n ~, ESC [ n ; m ~ with mods.
+    let tilde = |n: u8| {
+        if param > 1 {
+            format!("\x1b[{n};{param}~").into_bytes()
+        } else {
+            format!("\x1b[{n}~").into_bytes()
+        }
+    };
+    // F1 to F4: ESC O P..S, ESC [ 1 ; m P..S with mods.
+    let ss3 = |letter: u8| {
+        if param > 1 {
+            format!("\x1b[1;{param}{}", letter as char).into_bytes()
+        } else {
+            vec![0x1b, b'O', letter]
+        }
+    };
+
+    let bytes = match key.code {
+        KeyCode::Char(c) => {
+            if ctrl {
+                with_alt(vec![ctrl_byte(c)?])
+            } else {
+                let mut buf = [0u8; 4];
+                with_alt(c.encode_utf8(&mut buf).as_bytes().to_vec())
+            }
+        }
+        KeyCode::Enter => with_alt(vec![b'\r']),
+        KeyCode::Tab => with_alt(vec![b'\t']),
+        KeyCode::BackTab => b"\x1b[Z".to_vec(),
+        KeyCode::Backspace => with_alt(vec![if ctrl { 0x08 } else { 0x7f }]),
+        KeyCode::Esc => with_alt(vec![0x1b]),
+        KeyCode::Null => vec![0],
+        KeyCode::Up => cursor(b'A'),
+        KeyCode::Down => cursor(b'B'),
+        KeyCode::Right => cursor(b'C'),
+        KeyCode::Left => cursor(b'D'),
+        KeyCode::Home => cursor(b'H'),
+        KeyCode::End => cursor(b'F'),
+        KeyCode::Insert => tilde(2),
+        KeyCode::Delete => tilde(3),
+        KeyCode::PageUp => tilde(5),
+        KeyCode::PageDown => tilde(6),
+        KeyCode::F(n) => match n {
+            1 => ss3(b'P'),
+            2 => ss3(b'Q'),
+            3 => ss3(b'R'),
+            4 => ss3(b'S'),
+            5 => tilde(15),
+            6 => tilde(17),
+            7 => tilde(18),
+            8 => tilde(19),
+            9 => tilde(20),
+            10 => tilde(21),
+            11 => tilde(23),
+            12 => tilde(24),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(bytes)
+}
+
+/// Encode pasted text. Line breaks become carriage returns, as a terminal
+/// sends them, and bracketed paste wraps the text when the app asked for it.
+pub fn encode_paste(text: &str, mode: TermMode) -> Vec<u8> {
+    let text = text.replace("\r\n", "\r").replace('\n', "\r");
+    if mode.contains(TermMode::BRACKETED_PASTE) {
+        // Strip ESC so pasted text cannot end the bracket early.
+        let inner: String = text.chars().filter(|&c| c != '\x1b').collect();
+        format!("\x1b[200~{inner}\x1b[201~").into_bytes()
+    } else {
+        text.into_bytes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(code: KeyCode, mods: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(code, mods)
+    }
+    fn enc(code: KeyCode, mods: KeyModifiers) -> Vec<u8> {
+        encode_key(&key(code, mods), TermMode::empty()).unwrap()
+    }
+    const NONE: KeyModifiers = KeyModifiers::NONE;
+    const CTRL: KeyModifiers = KeyModifiers::CONTROL;
+    const ALT: KeyModifiers = KeyModifiers::ALT;
+
+    #[test]
+    fn plain_and_control_characters() {
+        assert_eq!(enc(KeyCode::Char('x'), NONE), b"x");
+        assert_eq!(enc(KeyCode::Char('ä'), NONE), "ä".as_bytes());
+        assert_eq!(enc(KeyCode::Char('c'), CTRL), [3]);
+        assert_eq!(enc(KeyCode::Char(' '), CTRL), [0]);
+        assert_eq!(enc(KeyCode::Char('['), CTRL), [0x1b]);
+        assert_eq!(enc(KeyCode::Char('x'), ALT), b"\x1bx");
+        assert_eq!(enc(KeyCode::Enter, NONE), b"\r");
+        assert_eq!(enc(KeyCode::Backspace, NONE), [0x7f]);
+        assert_eq!(enc(KeyCode::BackTab, KeyModifiers::SHIFT), b"\x1b[Z");
+    }
+
+    #[test]
+    fn cursor_keys_follow_app_cursor_mode() {
+        assert_eq!(enc(KeyCode::Up, NONE), b"\x1b[A");
+        let app = encode_key(&key(KeyCode::Up, NONE), TermMode::APP_CURSOR).unwrap();
+        assert_eq!(app, b"\x1bOA");
+        assert_eq!(enc(KeyCode::Right, CTRL), b"\x1b[1;5C");
+        assert_eq!(enc(KeyCode::Home, NONE), b"\x1b[H");
+    }
+
+    #[test]
+    fn tilde_and_function_keys() {
+        assert_eq!(enc(KeyCode::Delete, NONE), b"\x1b[3~");
+        assert_eq!(enc(KeyCode::PageDown, KeyModifiers::SHIFT), b"\x1b[6;2~");
+        assert_eq!(enc(KeyCode::F(1), NONE), b"\x1bOP");
+        assert_eq!(enc(KeyCode::F(5), NONE), b"\x1b[15~");
+        assert_eq!(enc(KeyCode::F(12), NONE), b"\x1b[24~");
+    }
+
+    #[test]
+    fn prefix_routing() {
+        let mode = TermMode::empty();
+        let mut r = Router::default();
+        assert_eq!(
+            r.key(key(KeyCode::Char('l'), NONE), mode),
+            Action::Write(b"l".to_vec())
+        );
+        assert_eq!(r.key(key(KeyCode::Char('a'), CTRL), mode), Action::None);
+        assert!(r.armed());
+        assert_eq!(r.key(key(KeyCode::Char('q'), NONE), mode), Action::Quit);
+        assert!(!r.armed());
+        // Prefix twice sends the prefix through.
+        r.key(key(KeyCode::Char('a'), CTRL), mode);
+        assert_eq!(
+            r.key(key(KeyCode::Char('a'), CTRL), mode),
+            Action::Write(vec![1])
+        );
+        // Unbound command keys are swallowed.
+        r.key(key(KeyCode::Char('a'), CTRL), mode);
+        assert_eq!(r.key(key(KeyCode::Char('z'), NONE), mode), Action::None);
+        assert_eq!(
+            r.key(key(KeyCode::Char('z'), NONE), mode),
+            Action::Write(b"z".to_vec())
+        );
+    }
+
+    #[test]
+    fn paste() {
+        assert_eq!(encode_paste("a\nb", TermMode::empty()), b"a\rb");
+        assert_eq!(
+            encode_paste("a\x1b\nb", TermMode::BRACKETED_PASTE),
+            b"\x1b[200~a\rb\x1b[201~"
+        );
+    }
+}
