@@ -18,8 +18,9 @@ cargo build --release
 ./target/release/termos -- htop    # runs a given program in the first window
 ```
 
-Press `Ctrl-a`, then a key. While `Ctrl-a` is waiting for its key, the
-focused window's title bar shows it.
+Press `Ctrl-a`, then a key. The bar along the bottom of the screen lists
+these keys, and lights up (as does the focused window's title bar) while
+`Ctrl-a` waits for its key. Any other key, such as `Esc`, cancels.
 
 | Key | Action |
 | --- | --- |
