@@ -1,0 +1,44 @@
+# termos config: copy to ~/.config/termos/config.toml
+# (or $XDG_CONFIG_HOME/termos/config.toml). Every setting is optional;
+# anything you leave out keeps the default shown here.
+# `termos --default-config` prints this file.
+
+[keys]
+# The key that starts every termos command. Press it, then a key below.
+# Keys look like: "x", "Q", "Enter", "Tab", "Shift-Tab", "Esc", "Space",
+# "Backspace", "Up", "Down", "Left", "Right", "Home", "End", "PageUp",
+# "PageDown", "Insert", "Delete", "F1" to "F12", with "Ctrl-", "Alt-" or
+# "Shift-" in front. Each command takes one key or a list; [] unbinds it.
+prefix = "Ctrl-a"
+
+# Send the prefix key itself to the app (pressing the prefix twice does too).
+send_prefix = "a"
+
+new_window = ["Enter", "c"]  # open a shell next to the focused window
+close = "x"                  # close the focused window
+focus_left = ["h", "Left"]
+focus_down = ["j", "Down"]
+focus_up = ["k", "Up"]
+focus_right = ["l", "Right"]
+focus_next = ["o", "Tab"]
+focus_prev = "Shift-Tab"
+toggle_split = "v"           # side by side <-> stacked
+quit = "q"                   # quit termos, closing every window
+
+[colors]
+# Each entry is a colour for the text, or a table with any of
+# fg, bg, bold, reverse. Colours: black, red, green, yellow, blue, magenta,
+# cyan, gray, dark-gray, light-red ... light-cyan, white, a palette number
+# 0-255, "#rrggbb", or "default" (the terminal's own colour). termos fits
+# colours to what the terminal can show, so on a bare Linux console stick
+# to the 16 named colours for exact results. What a table leaves out is
+# not set, and the colour underneath shows through.
+
+border = "dark-gray"                                  # unfocused window frames
+border_focused = { fg = "cyan", bold = true }         # the focused window's frame
+title = {}                                            # unfocused window titles
+title_focused = { reverse = true, bold = true }       # the focused window's title
+badge = { fg = "yellow", bold = true }                # "Ctrl-a" on the title while it waits
+bar = { fg = "white", bg = "blue" }                   # the shortcut bar
+bar_key = { fg = "yellow", bold = true }              # keys on the shortcut bar
+bar_armed = { fg = "black", bg = "yellow", bold = true }  # the bar's start while the prefix waits

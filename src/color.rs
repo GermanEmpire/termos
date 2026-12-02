@@ -236,6 +236,16 @@ fn fit_index(index: u8, depth: ColorDepth) -> Color {
     }
 }
 
+/// Fit a colour from the config to the host's colour depth. Named colours
+/// and `Reset` pass through; RGB and palette colours are downsampled.
+pub fn fit(color: Color, depth: ColorDepth) -> Color {
+    match color {
+        Color::Rgb(r, g, b) => fit_rgb(Rgb { r, g, b }, depth),
+        Color::Indexed(i) => fit_index(i, depth),
+        other => other,
+    }
+}
+
 /// A terminal cell colour as the host should draw it. The second value is
 /// true when the colour was one of the "dim" named colours, so the caller
 /// can add the DIM modifier.

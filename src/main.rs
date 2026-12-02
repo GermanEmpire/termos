@@ -1,11 +1,12 @@
 //! termos: a keyboard-first window manager for terminal apps.
 //!
-//! Version 0.0.2: tiling. termos takes over the terminal it runs in and
+//! Version 0.0.3: configuration. termos takes over the terminal it runs in and
 //! shows each program in its own tiled window, each with its own PTY and
 //! terminal emulator (alacritty_terminal), until the last window closes.
 
 mod app;
 mod color;
+mod config;
 mod host;
 mod input;
 mod layout;
@@ -21,7 +22,7 @@ Usage: termos [OPTIONS] [--] [COMMAND [ARGS...]]
 Runs COMMAND (default: $SHELL) in the first window. New windows run
 $SHELL. termos exits when the last window closes.
 
-Keys (press Ctrl-a, then the key):
+Default keys (press Ctrl-a, then the key; change them in the config file):
   Enter, c        open a new window next to the focused one
   x               close the focused window
   h j k l         focus the window left, down, up, right (arrows too)
@@ -31,8 +32,17 @@ Keys (press Ctrl-a, then the key):
   Ctrl-a, a       send Ctrl-a to the app
 
 Options:
-  -h, --help      print this help
-  -V, --version   print the version
+  -c, --config FILE   read the config from FILE
+      --check-config  check the config file and exit
+      --default-config
+                      print the default config (a commented example)
+  -h, --help          print this help
+  -V, --version       print the version
+
+Config file:
+  $XDG_CONFIG_HOME/termos/config.toml, else ~/.config/termos/config.toml.
+  It sets the colours and every key, including the prefix. Without one,
+  termos uses the defaults.
 
 Environment:
   TERMOS_COLORS   force the host colour depth: 16, 256 or truecolor
@@ -42,8 +52,25 @@ Environment:
 fn main() {
     let mut args = std::env::args().skip(1).peekable();
     let mut argv = Vec::new();
+    let mut config_path = None;
+    let mut check_only = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "-c" | "--config" if argv.is_empty() => match args.next() {
+                Some(path) => config_path = Some(std::path::PathBuf::from(path)),
+                None => {
+                    eprintln!("termos: {arg} needs a file name");
+                    std::process::exit(2);
+                }
+            },
+            s if s.starts_with("--config=") && argv.is_empty() => {
+                config_path = Some(s["--config=".len()..].into());
+            }
+            "--check-config" => check_only = true,
+            "--default-config" => {
+                print!("{}", config::EXAMPLE);
+                return;
+            }
             "-h" | "--help" => {
                 print!("{USAGE}");
                 return;
@@ -66,6 +93,25 @@ fn main() {
         }
     }
 
+    // Read the config before taking over the screen, so a mistake in it
+    // shows up as a plain message.
+    let config = match config::Config::load(config_path.as_deref()) {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("termos: {err:#}");
+            eprintln!("termos: fix the config file, or move it away to use the defaults");
+            std::process::exit(1);
+        }
+    };
+    if check_only {
+        match config_path.or_else(config::Config::default_path) {
+            Some(path) if path.exists() => println!("termos: {} is fine", path.display()),
+            Some(path) => println!("termos: no {}, using the defaults", path.display()),
+            None => println!("termos: no config file, using the defaults"),
+        }
+        return;
+    }
+
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -76,7 +122,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let result = runtime.block_on(app::run(argv));
+    let result = runtime.block_on(app::run(argv, config));
     // Reader threads may still be blocked on the PTY or the keyboard; do not
     // wait for them.
     runtime.shutdown_background();
