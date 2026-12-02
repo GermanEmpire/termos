@@ -4,7 +4,10 @@
 use alacritty_terminal::term::cell::Flags;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Modifier;
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::symbols::border;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Widget};
 
 use crate::color::{self, ColorDepth};
 use crate::pane::Pane;
@@ -65,6 +68,62 @@ pub fn draw_pane(pane: &Pane, area: Rect, buf: &mut Buffer, depth: ColorDepth) {
     }
 }
 
+/// Frame characters for consoles and locales without Unicode.
+const ASCII_BORDER: border::Set<'static> = border::Set {
+    top_left: "+",
+    top_right: "+",
+    bottom_left: "+",
+    bottom_right: "+",
+    vertical_left: "|",
+    vertical_right: "|",
+    horizontal_top: "-",
+    horizontal_bottom: "-",
+};
+
+/// How to draw one window's frame.
+pub struct Frame<'a> {
+    pub title: &'a str,
+    pub focused: bool,
+    /// Shown on the right of the title bar, e.g. that the prefix is armed.
+    pub badge: Option<&'a str>,
+    pub unicode: bool,
+}
+
+/// Draw a window's frame around `area`: the top edge is its title bar.
+/// The focused window gets a bright, bold frame and a reversed title, which
+/// still stands out on an 8-colour console.
+pub fn draw_frame(frame: &Frame, area: Rect, buf: &mut Buffer) {
+    let (border, title) = if frame.focused {
+        (
+            Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD),
+        )
+    } else {
+        (Style::new().fg(Color::DarkGray), Style::new())
+    };
+    let mut block = Block::bordered()
+        .border_set(if frame.unicode {
+            border::PLAIN
+        } else {
+            ASCII_BORDER
+        })
+        .border_style(border)
+        .title(Line::from(Span::styled(
+            format!(" {} ", frame.title),
+            title,
+        )));
+    if let Some(badge) = frame.badge {
+        block = block.title_top(
+            Line::from(Span::styled(
+                format!(" {badge} "),
+                Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            ))
+            .right_aligned(),
+        );
+    }
+    block.render(area, buf);
+}
+
 fn modifiers(flags: Flags) -> Modifier {
     let mut m = Modifier::empty();
     if flags.contains(Flags::BOLD) {
@@ -95,7 +154,6 @@ fn modifiers(flags: Flags) -> Modifier {
 mod tests {
     use super::*;
     use crate::pane::Size;
-    use ratatui::style::Color;
 
     fn render(pane: &Pane) -> Buffer {
         let size = pane.size();
@@ -148,6 +206,55 @@ mod tests {
         assert_eq!(buf[(0, 0)].symbol(), "a");
         assert_eq!(buf[(1, 0)].symbol(), "漢");
         assert_eq!(buf[(3, 0)].symbol(), "b");
+    }
+
+    fn frame(title: &str, focused: bool, unicode: bool) -> Buffer {
+        let area = Rect::new(0, 0, 12, 3);
+        let mut buf = Buffer::empty(area);
+        let f = Frame {
+            title,
+            focused,
+            badge: None,
+            unicode,
+        };
+        draw_frame(&f, area, &mut buf);
+        buf
+    }
+
+    #[test]
+    fn frames_in_unicode_and_ascii() {
+        let buf = frame("sh", false, true);
+        assert_eq!(row(&buf, 0), "┌ sh ──────┐");
+        assert_eq!(row(&buf, 1), "│          │");
+        assert_eq!(row(&buf, 2), "└──────────┘");
+        let buf = frame("sh", false, false);
+        assert_eq!(row(&buf, 0), "+ sh ------+");
+        assert_eq!(row(&buf, 1), "|          |");
+        assert_eq!(row(&buf, 2), "+----------+");
+    }
+
+    #[test]
+    fn focused_frame_stands_out() {
+        let buf = frame("sh", true, true);
+        assert_eq!(buf[(0, 0)].fg, Color::Cyan);
+        assert!(buf[(0, 0)].modifier.contains(Modifier::BOLD));
+        assert!(buf[(2, 0)].modifier.contains(Modifier::REVERSED));
+        let buf = frame("sh", false, true);
+        assert!(!buf[(2, 0)].modifier.contains(Modifier::REVERSED));
+    }
+
+    #[test]
+    fn badge_sits_on_the_right() {
+        let area = Rect::new(0, 0, 20, 3);
+        let mut buf = Buffer::empty(area);
+        let f = Frame {
+            title: "sh",
+            focused: true,
+            badge: Some("^A"),
+            unicode: false,
+        };
+        draw_frame(&f, area, &mut buf);
+        assert_eq!(row(&buf, 0), "+ sh ---------- ^A +");
     }
 
     #[test]

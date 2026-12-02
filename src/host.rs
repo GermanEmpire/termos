@@ -20,13 +20,34 @@ pub struct HostInfo {
     /// The Linux virtual console (`TERM=linux`): 8 or 16 colours, no cursor
     /// shapes, no Super key.
     pub console: bool,
+    /// Whether to draw window frames with Unicode box-drawing characters
+    /// rather than ASCII `+-|`.
+    pub unicode: bool,
 }
 
 impl HostInfo {
     pub fn from_env() -> Self {
+        let var = |name| std::env::var(name).ok();
+        let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
+            .into_iter()
+            .find_map(|name| var(name).filter(|v| !v.is_empty()));
         Self {
-            console: std::env::var("TERM").is_ok_and(|t| t == "linux"),
+            console: var("TERM").is_some_and(|t| t == "linux"),
+            unicode: unicode_borders(var("TERMOS_BORDERS").as_deref(), locale.as_deref()),
         }
+    }
+}
+
+/// Unicode frames need a UTF-8 locale (the Linux console draws box
+/// characters only then). `TERMOS_BORDERS=ascii` or `unicode` overrides.
+fn unicode_borders(forced: Option<&str>, locale: Option<&str>) -> bool {
+    match forced {
+        Some("ascii") => false,
+        Some("unicode") => true,
+        _ => locale.is_some_and(|l| {
+            let l = l.to_ascii_lowercase();
+            l.contains("utf-8") || l.contains("utf8")
+        }),
     }
 }
 
@@ -83,4 +104,19 @@ fn install_panic_hook(info: HostInfo) {
         restore(info);
         previous(panic);
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn border_style_follows_locale_and_override() {
+        assert!(unicode_borders(None, Some("de_DE.UTF-8")));
+        assert!(unicode_borders(None, Some("C.utf8")));
+        assert!(!unicode_borders(None, Some("C")));
+        assert!(!unicode_borders(None, None));
+        assert!(!unicode_borders(Some("ascii"), Some("en_US.UTF-8")));
+        assert!(unicode_borders(Some("unicode"), Some("C")));
+    }
 }
