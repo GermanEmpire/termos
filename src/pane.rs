@@ -139,7 +139,6 @@ impl Pane {
         }
     }
 
-    #[allow(dead_code)]
     pub fn size(&self) -> Size {
         self.size
     }
@@ -152,9 +151,7 @@ impl Pane {
         &self.term
     }
 
-    /// The window title the app set with OSC 0/2, if any. Title bars use
-    /// it from phase 1.
-    #[allow(dead_code)]
+    /// The window title the app set with OSC 0/2, if any.
     pub fn title(&self) -> Option<&str> {
         self.title.as_deref()
     }

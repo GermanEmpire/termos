@@ -1,8 +1,11 @@
-//! The event loop. Every source of events (the PTY, the host keyboard,
-//! signals) sends into one channel, and the loop handles them one at a
-//! time, so no state needs a lock. Redraws are batched to one per frame.
+//! The event loop and the windows. Every source of events (each window's
+//! PTY, the host keyboard, signals) sends into one channel, and the loop
+//! handles them one at a time, so no state needs a lock. Redraws are
+//! batched to one per frame.
 
+use std::collections::HashMap;
 use std::io::{self, BufWriter, Stdout, Write};
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
@@ -13,14 +16,15 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::cursor::SetCursorStyle;
 use ratatui::crossterm::event::{self, Event as HostEvent};
 use ratatui::crossterm::{queue, terminal};
-use ratatui::layout::Position;
+use ratatui::layout::{Position, Rect};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio::time::Instant;
 
 use crate::color::ColorDepth;
 use crate::host::{HostGuard, HostInfo};
-use crate::input::{self, Action, Router};
+use crate::input::{self, Action, Command, Router};
+use crate::layout::{self, Layout, WindowId};
 use crate::pane::{Pane, Size};
 use crate::pty::{self, Pty, PtyEvent};
 use crate::render;
@@ -30,7 +34,7 @@ const FRAME: Duration = Duration::from_millis(16);
 
 #[derive(Debug)]
 enum AppEvent {
-    Pty(PtyEvent),
+    Pty(WindowId, PtyEvent),
     Host(HostEvent),
     HostClosed(String),
     Signal,
@@ -38,6 +42,7 @@ enum AppEvent {
 
 /// Why the loop ended.
 enum Exit {
+    /// The last window's program exited with this code.
     Child(u32),
     Quit,
     Signal,
@@ -46,13 +51,13 @@ enum Exit {
 
 type HostTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 
-/// Run termos with one window running `argv` (or the user's shell) until
-/// that program exits. Returns the exit code termos should exit with.
+/// Run termos with a first window running `argv` (or the user's shell)
+/// until the last window closes. Returns the exit code termos should exit
+/// with.
 pub async fn run(argv: Vec<String>) -> Result<i32> {
     let info = HostInfo::from_env();
     let depth = ColorDepth::from_env();
     let (cols, rows) = terminal::size().context("reading the terminal size")?;
-    let size = Size::new(cols, rows);
 
     let guard = HostGuard::enter(info)?;
     let backend = CrosstermBackend::new(BufWriter::new(io::stdout()));
@@ -60,17 +65,21 @@ pub async fn run(argv: Vec<String>) -> Result<i32> {
     host.clear()?;
 
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let mut pty = Pty::spawn(pty::command(&argv), size, tx.clone(), AppEvent::Pty)?;
     spawn_host_reader(tx.clone())?;
     spawn_signal_handlers(&tx)?;
 
     let mut app = App {
-        pane: Pane::new(size),
+        windows: HashMap::new(),
+        layout: Layout::default(),
+        next_id: 1,
+        area: Rect::new(0, 0, cols, rows),
         router: Router::default(),
         info,
         depth,
         cursor_shape: None,
+        tx,
     };
+    app.open_window(&argv, None)?;
 
     let mut dirty = true;
     let mut last_draw = Instant::now() - FRAME;
@@ -86,10 +95,14 @@ pub async fn run(argv: Vec<String>) -> Result<i32> {
         };
         let Some(event) = event else { break Exit::Quit };
         match event {
-            AppEvent::Pty(PtyEvent::Output(bytes)) => {
-                let effects = app.pane.feed(&bytes);
+            AppEvent::Pty(id, PtyEvent::Output(bytes)) => {
+                // Output can still arrive from a window that was just closed.
+                let Some(window) = app.windows.get_mut(&id) else {
+                    continue;
+                };
+                let effects = window.pane.feed(&bytes);
                 if !effects.reply.is_empty() {
-                    let _ = pty.write(&effects.reply);
+                    let _ = window.pty.write(&effects.reply);
                 }
                 if effects.bell {
                     // Pass the bell on to the host terminal.
@@ -97,22 +110,39 @@ pub async fn run(argv: Vec<String>) -> Result<i32> {
                 }
                 dirty = true;
             }
-            AppEvent::Pty(PtyEvent::Closed) => {}
-            AppEvent::Pty(PtyEvent::Exited(code)) => break Exit::Child(code),
-            AppEvent::Host(HostEvent::Key(key)) => match app.router.key(key, app.pane.mode()) {
-                Action::Write(bytes) => {
-                    let _ = pty.write(&bytes);
+            AppEvent::Pty(_, PtyEvent::Closed) => {}
+            AppEvent::Pty(id, PtyEvent::Exited(code)) => {
+                app.close_window(id);
+                if app.layout.is_empty() {
+                    break Exit::Child(code);
                 }
-                Action::Quit => break Exit::Quit,
-                Action::None => {}
-            },
+                dirty = true;
+            }
+            AppEvent::Host(HostEvent::Key(key)) => {
+                let mode = app.focused().map(|w| w.pane.mode()).unwrap_or_default();
+                match app.router.key(key, mode) {
+                    Action::Write(bytes) => app.write_focused(&bytes),
+                    Action::Command(Command::Quit) => break Exit::Quit,
+                    Action::Command(cmd) => {
+                        app.command(cmd, &mut host);
+                        if app.layout.is_empty() {
+                            break Exit::Quit;
+                        }
+                    }
+                    Action::None => {}
+                }
+                // The prefix badge comes and goes with key presses.
+                dirty = true;
+            }
             AppEvent::Host(HostEvent::Paste(text)) => {
-                let _ = pty.write(&input::encode_paste(&text, app.pane.mode()));
+                if let Some(window) = app.focused() {
+                    let bytes = input::encode_paste(&text, window.pane.mode());
+                    app.write_focused(&bytes);
+                }
             }
             AppEvent::Host(HostEvent::Resize(cols, rows)) => {
-                let size = Size::new(cols, rows);
-                app.pane.resize(size);
-                let _ = pty.resize(size);
+                app.area = Rect::new(0, 0, cols, rows);
+                app.relayout();
                 dirty = true;
             }
             AppEvent::Host(_) => {}
@@ -128,8 +158,10 @@ pub async fn run(argv: Vec<String>) -> Result<i32> {
         }
     };
 
-    pty.kill();
-    drop(pty);
+    for window in app.windows.values_mut() {
+        window.pty.kill();
+    }
+    drop(app);
     drop(host);
     drop(guard);
     Ok(match exit {
@@ -140,25 +172,165 @@ pub async fn run(argv: Vec<String>) -> Result<i32> {
     })
 }
 
-struct App {
+/// One window: an app in its PTY and the emulator showing its screen.
+struct Window {
     pane: Pane,
+    pty: Pty,
+    /// The program's name, the title until the app sets its own.
+    name: String,
+}
+
+struct App {
+    windows: HashMap<WindowId, Window>,
+    layout: Layout,
+    next_id: WindowId,
+    /// The whole host screen.
+    area: Rect,
     router: Router,
     info: HostInfo,
     depth: ColorDepth,
     cursor_shape: Option<CursorShape>,
+    tx: UnboundedSender<AppEvent>,
 }
 
 impl App {
+    fn focused(&self) -> Option<&Window> {
+        self.windows.get(&self.layout.focused()?)
+    }
+
+    fn write_focused(&mut self, bytes: &[u8]) {
+        if let Some(window) = self
+            .layout
+            .focused()
+            .and_then(|id| self.windows.get_mut(&id))
+        {
+            let _ = window.pty.write(bytes);
+        }
+    }
+
+    /// Open a window running `argv` (the shell when empty) next to the
+    /// focused one. Returns `false` when there is no room for it.
+    fn open_window(&mut self, argv: &[String], cwd: Option<PathBuf>) -> Result<bool> {
+        let id = self.next_id;
+        let mut layout = self.layout.clone();
+        layout.insert(id, layout.auto_split(self.area));
+        // The first window always opens, however small the screen.
+        if !self.layout.is_empty() && !layout.fits(self.area) {
+            return Ok(false);
+        }
+        let rect = layout.focused_rect(self.area).unwrap_or(self.area);
+        let inner = layout::inner(rect);
+        let size = Size::new(inner.width, inner.height);
+
+        let cmd = pty::command(argv, cwd.as_deref());
+        let name = cmd
+            .get_argv()
+            .first()
+            .map(|p| Path::new(p).file_name().unwrap_or(p.as_os_str()))
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let pty = Pty::spawn(cmd, size, self.tx.clone(), move |e| AppEvent::Pty(id, e))?;
+
+        self.next_id += 1;
+        self.layout = layout;
+        self.windows.insert(
+            id,
+            Window {
+                pane: Pane::new(size),
+                pty,
+                name,
+            },
+        );
+        self.relayout();
+        Ok(true)
+    }
+
+    fn close_window(&mut self, id: WindowId) {
+        if let Some(mut window) = self.windows.remove(&id) {
+            window.pty.kill();
+        }
+        self.layout.remove(id);
+        self.relayout();
+    }
+
+    /// Fit every window's emulator and PTY to its place in the layout.
+    fn relayout(&mut self) {
+        for (id, rect) in self.layout.rects(self.area) {
+            let Some(window) = self.windows.get_mut(&id) else {
+                continue;
+            };
+            let inner = layout::inner(rect);
+            let size = Size::new(inner.width, inner.height);
+            if window.pane.size() != size {
+                window.pane.resize(size);
+                let _ = window.pty.resize(size);
+            }
+        }
+    }
+
+    fn command(&mut self, cmd: Command, host: &mut HostTerminal) {
+        let ok = match cmd {
+            Command::Quit => true,
+            Command::NewWindow => {
+                // Open where the focused window's shell is.
+                let cwd = self.focused().and_then(|w| w.pty.cwd());
+                self.open_window(&[], cwd).unwrap_or(false)
+            }
+            Command::Close => {
+                if let Some(id) = self.layout.focused() {
+                    self.close_window(id);
+                }
+                true
+            }
+            Command::Focus(dir) => self.layout.focus_dir(dir, self.area),
+            Command::FocusCycle { forward } => {
+                self.layout.focus_cycle(forward);
+                true
+            }
+            Command::ToggleSplit => {
+                self.layout.toggle_split();
+                self.relayout();
+                true
+            }
+        };
+        if !ok {
+            // No room for another window, or no window that way.
+            let _ = host.backend_mut().write_all(b"\x07");
+        }
+    }
+
     fn draw(&mut self, host: &mut HostTerminal) -> Result<()> {
-        let cursor = self.pane.cursor();
+        let focus = self.layout.focused();
+        let rects = self.layout.rects(self.area);
+        let badge = self.router.armed().then_some("Ctrl-a");
+        let mut cursor = None;
         host.draw(|frame| {
-            let area = frame.area();
-            render::draw_pane(&self.pane, area, frame.buffer_mut(), self.depth);
-            if let Some((x, y, _)) = cursor
-                && x < area.width
-                && y < area.height
-            {
-                frame.set_cursor_position(Position::new(area.x + x, area.y + y));
+            let buf = frame.buffer_mut();
+            for &(id, rect) in &rects {
+                let Some(window) = self.windows.get(&id) else {
+                    continue;
+                };
+                let focused = focus == Some(id);
+                let title = window.pane.title().unwrap_or(&window.name);
+                let chrome = render::Frame {
+                    title,
+                    focused,
+                    badge: badge.filter(|_| focused),
+                    unicode: self.info.unicode,
+                };
+                render::draw_frame(&chrome, rect, buf);
+                let inner = layout::inner(rect);
+                render::draw_pane(&window.pane, inner, buf, self.depth);
+                if focused
+                    && let Some((x, y, shape)) = window.pane.cursor()
+                    && x < inner.width
+                    && y < inner.height
+                {
+                    cursor = Some((inner.x + x, inner.y + y, shape));
+                }
+            }
+            if let Some((x, y, _)) = cursor {
+                frame.set_cursor_position(Position::new(x, y));
             }
         })?;
         // The Linux console has no cursor shapes, so leave it alone there.

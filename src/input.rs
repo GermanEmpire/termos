@@ -4,22 +4,60 @@
 use alacritty_terminal::term::TermMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+use crate::layout::Dir;
+
 /// What a key press means.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     /// Send these bytes to the focused window's PTY.
     Write(Vec<u8>),
-    /// Quit termos.
-    Quit,
+    /// A command for termos itself.
+    Command(Command),
     /// Nothing to do (the prefix itself, an unbound command, a key release).
     None,
 }
 
+/// What termos can be told to do from the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    /// Quit termos, closing every window.
+    Quit,
+    /// Open a new window running the shell, next to the focused one.
+    NewWindow,
+    /// Close the focused window.
+    Close,
+    /// Move the focus to the window in a direction.
+    Focus(Dir),
+    /// Move the focus to the next window, or the previous one.
+    FocusCycle { forward: bool },
+    /// Flip the focused window's split between side by side and stacked.
+    ToggleSplit,
+}
+
+/// The command bound to a key pressed after the prefix.
+fn command_for(key: &KeyEvent) -> Option<Command> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    if ctrl {
+        return None;
+    }
+    Some(match key.code {
+        KeyCode::Char('q') => Command::Quit,
+        KeyCode::Enter | KeyCode::Char('c') => Command::NewWindow,
+        KeyCode::Char('x') => Command::Close,
+        KeyCode::Char('h') | KeyCode::Left => Command::Focus(Dir::Left),
+        KeyCode::Char('j') | KeyCode::Down => Command::Focus(Dir::Down),
+        KeyCode::Char('k') | KeyCode::Up => Command::Focus(Dir::Up),
+        KeyCode::Char('l') | KeyCode::Right => Command::Focus(Dir::Right),
+        KeyCode::Char('o') | KeyCode::Tab => Command::FocusCycle { forward: true },
+        KeyCode::BackTab => Command::FocusCycle { forward: false },
+        KeyCode::Char('v') => Command::ToggleSplit,
+        _ => return None,
+    })
+}
+
 /// Routes keys: a prefix key followed by a command key is a command for
-/// termos; everything else goes to the app.
-///
-/// Phase 0 knows one command, `prefix q` (quit). Pressing the prefix twice,
-/// or `prefix a`, sends the prefix key itself to the app.
+/// termos; everything else goes to the app. Pressing the prefix twice, or
+/// `prefix a`, sends the prefix key itself to the app.
 pub struct Router {
     prefix: KeyEvent,
     armed: bool,
@@ -39,9 +77,7 @@ impl Router {
         }
     }
 
-    /// True between the prefix key and the command key. The status bar
-    /// will show this from phase 1.
-    #[allow(dead_code)]
+    /// True between the prefix key and the command key.
     pub fn armed(&self) -> bool {
         self.armed
     }
@@ -56,10 +92,7 @@ impl Router {
             if is_prefix || key.code == KeyCode::Char('a') && key.modifiers.is_empty() {
                 return encode_key(&self.prefix, mode).map_or(Action::None, Action::Write);
             }
-            return match key.code {
-                KeyCode::Char('q') => Action::Quit,
-                _ => Action::None,
-            };
+            return command_for(&key).map_or(Action::None, Action::Command);
         }
         if is_prefix {
             self.armed = true;
@@ -267,7 +300,10 @@ mod tests {
         );
         assert_eq!(r.key(key(KeyCode::Char('a'), CTRL), mode), Action::None);
         assert!(r.armed());
-        assert_eq!(r.key(key(KeyCode::Char('q'), NONE), mode), Action::Quit);
+        assert_eq!(
+            r.key(key(KeyCode::Char('q'), NONE), mode),
+            Action::Command(Command::Quit)
+        );
         assert!(!r.armed());
         // Prefix twice sends the prefix through.
         r.key(key(KeyCode::Char('a'), CTRL), mode);
@@ -281,6 +317,43 @@ mod tests {
         assert_eq!(
             r.key(key(KeyCode::Char('z'), NONE), mode),
             Action::Write(b"z".to_vec())
+        );
+    }
+
+    #[test]
+    fn window_commands() {
+        let mode = TermMode::empty();
+        let mut r = Router::default();
+        let mut after_prefix = |code| {
+            r.key(key(KeyCode::Char('a'), CTRL), mode);
+            r.key(key(code, NONE), mode)
+        };
+        let cmd = Action::Command;
+        assert_eq!(after_prefix(KeyCode::Enter), cmd(Command::NewWindow));
+        assert_eq!(after_prefix(KeyCode::Char('c')), cmd(Command::NewWindow));
+        assert_eq!(after_prefix(KeyCode::Char('x')), cmd(Command::Close));
+        assert_eq!(
+            after_prefix(KeyCode::Char('h')),
+            cmd(Command::Focus(Dir::Left))
+        );
+        assert_eq!(after_prefix(KeyCode::Down), cmd(Command::Focus(Dir::Down)));
+        assert_eq!(
+            after_prefix(KeyCode::Char('k')),
+            cmd(Command::Focus(Dir::Up))
+        );
+        assert_eq!(
+            after_prefix(KeyCode::Right),
+            cmd(Command::Focus(Dir::Right))
+        );
+        assert_eq!(
+            after_prefix(KeyCode::Char('o')),
+            cmd(Command::FocusCycle { forward: true })
+        );
+        assert_eq!(after_prefix(KeyCode::Char('v')), cmd(Command::ToggleSplit));
+        // Without the prefix the same keys go to the app.
+        assert_eq!(
+            r.key(key(KeyCode::Char('x'), NONE), mode),
+            Action::Write(b"x".to_vec())
         );
     }
 

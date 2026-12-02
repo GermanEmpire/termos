@@ -1,13 +1,14 @@
 //! termos: a keyboard-first window manager for terminal apps.
 //!
-//! Phase 0: one window. termos takes over the terminal it runs in, starts
-//! one program in a PTY (your shell by default) and draws it through its own
-//! terminal emulator (alacritty_terminal), until that program exits.
+//! Version 0.0.2: tiling. termos takes over the terminal it runs in and
+//! shows each program in its own tiled window, each with its own PTY and
+//! terminal emulator (alacritty_terminal), until the last window closes.
 
 mod app;
 mod color;
 mod host;
 mod input;
+mod layout;
 mod pane;
 mod pty;
 mod render;
@@ -17,11 +18,17 @@ termos - a window manager for terminal apps
 
 Usage: termos [OPTIONS] [--] [COMMAND [ARGS...]]
 
-Runs COMMAND (default: $SHELL) in a window. termos exits when it does.
+Runs COMMAND (default: $SHELL) in the first window. New windows run
+$SHELL. termos exits when the last window closes.
 
-Keys:
-  Ctrl-a q        quit termos
-  Ctrl-a Ctrl-a   send Ctrl-a to the app (also Ctrl-a a)
+Keys (press Ctrl-a, then the key):
+  Enter, c        open a new window next to the focused one
+  x               close the focused window
+  h j k l         focus the window left, down, up, right (arrows too)
+  o, Tab          focus the next window (Shift-Tab: previous)
+  v               flip the focused split: side by side or stacked
+  q               quit termos, closing every window
+  Ctrl-a, a       send Ctrl-a to the app
 
 Options:
   -h, --help      print this help
@@ -29,6 +36,7 @@ Options:
 
 Environment:
   TERMOS_COLORS   force the host colour depth: 16, 256 or truecolor
+  TERMOS_BORDERS  force window frames: unicode or ascii
 ";
 
 fn main() {

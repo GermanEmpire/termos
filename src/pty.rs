@@ -3,6 +3,7 @@
 //! into the event loop's channel.
 
 use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::thread;
 
 use anyhow::{Context, Result};
@@ -25,6 +26,7 @@ pub struct Pty {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+    pid: Option<u32>,
 }
 
 fn pty_size(size: Size) -> PtySize {
@@ -36,8 +38,9 @@ fn pty_size(size: Size) -> PtySize {
     }
 }
 
-/// The command a new window runs: the given one, else `$SHELL`, else `/bin/sh`.
-pub fn command(argv: &[String]) -> CommandBuilder {
+/// The command a new window runs: the given one, else `$SHELL`, else
+/// `/bin/sh`. It starts in `cwd`, or termos's own working directory.
+pub fn command(argv: &[String], cwd: Option<&Path>) -> CommandBuilder {
     let mut cmd = match argv.split_first() {
         Some((program, args)) => {
             let mut cmd = CommandBuilder::new(program);
@@ -49,8 +52,13 @@ pub fn command(argv: &[String]) -> CommandBuilder {
             CommandBuilder::new(shell.unwrap_or_else(|| "/bin/sh".into()))
         }
     };
-    if let Ok(cwd) = std::env::current_dir() {
-        cmd.cwd(cwd);
+    match cwd {
+        Some(dir) => cmd.cwd(dir),
+        None => {
+            if let Ok(dir) = std::env::current_dir() {
+                cmd.cwd(dir);
+            }
+        }
     }
     // Apps talk to termos's emulator, not the host terminal, so they get
     // the TERM that emulator implements. termos downsamples colours for the
@@ -86,6 +94,7 @@ impl Pty {
         drop(pair.slave);
 
         let killer = child.clone_killer();
+        let pid = child.process_id();
         let mut reader = pair
             .master
             .try_clone_reader()
@@ -124,6 +133,7 @@ impl Pty {
             master: pair.master,
             writer,
             killer,
+            pid,
         })
     }
 
@@ -136,6 +146,12 @@ impl Pty {
         self.master
             .resize(pty_size(size))
             .context("resizing the PTY")
+    }
+
+    /// The child's current working directory, so a new window can open
+    /// where the focused one is. Linux only (it reads `/proc`).
+    pub fn cwd(&self) -> Option<PathBuf> {
+        std::fs::read_link(format!("/proc/{}/cwd", self.pid?)).ok()
     }
 
     /// Ask the child to stop. Dropping the `Pty` afterwards hangs up the
@@ -158,7 +174,7 @@ mod tests {
             .iter()
             .map(|s| s.to_string())
             .collect();
-        let _pty = Pty::spawn(command(&argv), Size::new(42, 10), tx, |e| e).unwrap();
+        let _pty = Pty::spawn(command(&argv, None), Size::new(42, 10), tx, |e| e).unwrap();
 
         let mut output = Vec::new();
         let mut code = None;
@@ -176,5 +192,33 @@ mod tests {
         }
         assert_eq!(String::from_utf8_lossy(&output), "xterm-256color 42");
         assert_eq!(code, Some(3));
+    }
+
+    #[tokio::test]
+    async fn starts_in_the_given_directory_and_reports_it() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let dir = std::env::temp_dir().canonicalize().unwrap();
+        let argv: Vec<String> = ["sh", "-c", "pwd; sleep 5"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let mut pty = Pty::spawn(command(&argv, Some(&dir)), Size::new(80, 5), tx, |e| e).unwrap();
+        let mut output = Vec::new();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while !String::from_utf8_lossy(&output).contains('\n') {
+            match tokio::time::timeout_at(deadline, rx.recv())
+                .await
+                .expect("timed out")
+            {
+                Some(PtyEvent::Output(b)) => output.extend(b),
+                _ => break,
+            }
+        }
+        assert_eq!(
+            String::from_utf8_lossy(&output).trim(),
+            dir.to_str().unwrap()
+        );
+        assert_eq!(pty.cwd(), Some(dir));
+        pty.kill();
     }
 }
