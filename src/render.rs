@@ -124,6 +124,57 @@ pub fn draw_frame(frame: &Frame, area: Rect, buf: &mut Buffer) {
     block.render(area, buf);
 }
 
+/// Key hints on the bar at the bottom: the key, then what it does.
+const HINTS: &[(&str, &str)] = &[
+    ("Enter", "new"),
+    ("x", "close"),
+    ("hjkl", "focus"),
+    ("o", "next"),
+    ("v", "split"),
+    ("q", "quit"),
+];
+
+/// Extra hints while the prefix waits for its key.
+const ARMED_HINTS: &[(&str, &str)] = &[("a", "send Ctrl-a"), ("Esc", "cancel")];
+
+/// Draw the shortcut bar along `area` (one line). It lists the commands
+/// that follow `Ctrl-a`, and lights up while `Ctrl-a` waits for its key.
+/// Hints that do not fit are left off from the end. Plain ASCII and the
+/// eight basic colours, so it reads the same on a bare console.
+pub fn draw_hints(armed: bool, area: Rect, buf: &mut Buffer) {
+    let bar = Style::new().fg(Color::White).bg(Color::Blue);
+    let key = bar.fg(Color::Yellow).add_modifier(Modifier::BOLD);
+    let label = if armed {
+        Style::new()
+            .fg(Color::Black)
+            .bg(Color::Yellow)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        key
+    };
+    buf.set_style(area, bar);
+
+    let width = area.width as usize;
+    let lead = if armed {
+        " Ctrl-a ... "
+    } else {
+        " Ctrl-a then "
+    };
+    let mut spans = vec![Span::styled(lead, label), Span::styled(" ", bar)];
+    let mut used = lead.len() + 1;
+    let extra = if armed { ARMED_HINTS } else { &[] };
+    for (k, what) in HINTS.iter().chain(extra) {
+        let len = k.len() + 1 + what.len() + 2;
+        if used + len > width {
+            break;
+        }
+        used += len;
+        spans.push(Span::styled(*k, key));
+        spans.push(Span::styled(format!(" {what}  "), bar));
+    }
+    Line::from(spans).render(area, buf);
+}
+
 fn modifiers(flags: Flags) -> Modifier {
     let mut m = Modifier::empty();
     if flags.contains(Flags::BOLD) {
@@ -255,6 +306,40 @@ mod tests {
         };
         draw_frame(&f, area, &mut buf);
         assert_eq!(row(&buf, 0), "+ sh ---------- ^A +");
+    }
+
+    fn hints(armed: bool, width: u16) -> Buffer {
+        let area = Rect::new(0, 0, width, 1);
+        let mut buf = Buffer::empty(area);
+        draw_hints(armed, area, &mut buf);
+        buf
+    }
+
+    #[test]
+    fn hint_bar_lists_the_keys() {
+        let buf = hints(false, 90);
+        assert_eq!(
+            row(&buf, 0).trim_end(),
+            " Ctrl-a then  Enter new  x close  hjkl focus  o next  v split  q quit"
+        );
+        // The whole line is the bar's colour, padding included.
+        assert_eq!(buf[(89, 0)].bg, Color::Blue);
+        assert_eq!(buf[(14, 0)].fg, Color::Yellow);
+    }
+
+    #[test]
+    fn hint_bar_lights_up_while_armed() {
+        let buf = hints(true, 100);
+        let text = row(&buf, 0);
+        assert!(text.starts_with(" Ctrl-a ... "), "{text:?}");
+        assert!(text.contains("Esc cancel"), "{text:?}");
+        assert_eq!(buf[(1, 0)].bg, Color::Yellow);
+    }
+
+    #[test]
+    fn hint_bar_drops_what_does_not_fit() {
+        let buf = hints(false, 30);
+        assert_eq!(row(&buf, 0).trim_end(), " Ctrl-a then  Enter new");
     }
 
     #[test]

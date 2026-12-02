@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A shortcut bar along the bottom of the screen lists the keys that follow
+  `Ctrl-a`, and lights up while `Ctrl-a` waits for its key. It uses plain
+  ASCII and the basic colours, so it looks the same on a bare TTY.
+
 ## 0.0.2: tiling
 
 - Many windows at once, each running its own program in its own PTY.

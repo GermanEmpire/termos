@@ -72,13 +72,15 @@ pub async fn run(argv: Vec<String>) -> Result<i32> {
         windows: HashMap::new(),
         layout: Layout::default(),
         next_id: 1,
-        area: Rect::new(0, 0, cols, rows),
+        area: Rect::default(),
+        bar: None,
         router: Router::default(),
         info,
         depth,
         cursor_shape: None,
         tx,
     };
+    app.set_screen(cols, rows);
     app.open_window(&argv, None)?;
 
     let mut dirty = true;
@@ -141,7 +143,7 @@ pub async fn run(argv: Vec<String>) -> Result<i32> {
                 }
             }
             AppEvent::Host(HostEvent::Resize(cols, rows)) => {
-                app.area = Rect::new(0, 0, cols, rows);
+                app.set_screen(cols, rows);
                 app.relayout();
                 dirty = true;
             }
@@ -184,8 +186,10 @@ struct App {
     windows: HashMap<WindowId, Window>,
     layout: Layout,
     next_id: WindowId,
-    /// The whole host screen.
+    /// The part of the host screen the windows tile.
     area: Rect,
+    /// The shortcut bar's line at the bottom, when the screen has room.
+    bar: Option<Rect>,
     router: Router,
     info: HostInfo,
     depth: ColorDepth,
@@ -194,6 +198,18 @@ struct App {
 }
 
 impl App {
+    /// Share the host screen between the windows and the shortcut bar on
+    /// its last line. A one-line screen gives it all to the windows.
+    fn set_screen(&mut self, cols: u16, rows: u16) {
+        if rows >= 2 {
+            self.area = Rect::new(0, 0, cols, rows - 1);
+            self.bar = Some(Rect::new(0, rows - 1, cols, 1));
+        } else {
+            self.area = Rect::new(0, 0, cols, rows);
+            self.bar = None;
+        }
+    }
+
     fn focused(&self) -> Option<&Window> {
         self.windows.get(&self.layout.focused()?)
     }
@@ -328,6 +344,9 @@ impl App {
                 {
                     cursor = Some((inner.x + x, inner.y + y, shape));
                 }
+            }
+            if let Some(bar) = self.bar {
+                render::draw_hints(self.router.armed(), bar, buf);
             }
             if let Some((x, y, _)) = cursor {
                 frame.set_cursor_position(Position::new(x, y));
