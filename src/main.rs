@@ -8,6 +8,7 @@
 //! shell or a systemd service on a TTY (`--session`).
 
 mod app;
+mod bar;
 mod color;
 mod config;
 mod host;

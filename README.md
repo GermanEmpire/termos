@@ -61,17 +61,33 @@ instead (as it does for a move or resize that cannot happen).
 Floating windows sit above the tiled ones; `h` `j` `k` `l` move the focus
 within the layer that has it, and `o`/`Tab` goes through every window on
 the workspace. While a window is zoomed, `o`/`Tab` flips through the
-windows one at a time. A bar along the top lists workspaces 1 to 9 in
-three colours: the one on screen, the ones with windows, and the empty
-ones, and a clock (`top_bar = false` under `[desktop]` hides the bar; the
-shortcut bar then lists the workspaces in use on its right). Under
-`[desktop]`, `workspaces` and `clock` put each on the `left`, in the
-`center` (or `middle`) or on the `right` of the bar, or `off`;
-`clock_format` sets how the clock reads, in `strftime` style
-(`"%H:%M:%S"`, `"%I:%M %p"`, `"%Y-%m-%d %H:%M"`). `mode_indicator`
-(in the middle by default) shows `TOGGLE MODE`, `RESIZE`, `SEND TO` or
-`Ctrl-a ...` on the top bar while termos takes your keys, and is empty
-otherwise. `bottom_bar = false` hides the shortcut bar completely and
+windows one at a time.
+
+The bar along the top is built from modules: `workspaces` (1 to 9 in
+three colours: the one on screen, the ones with windows, the empty
+ones), `mode` (`TOGGLE MODE`, `RESIZE`, `SEND TO` or `Ctrl-a ...` while
+termos takes your keys), `clock`, `cpu`, `ram`, `storage`, `network` and
+`battery`. `[bar]` lists them on the `left`, `center` and `right`; each
+side shows its modules left to right in the order written, and a module
+in no list is off:
+
+```toml
+[bar]
+left = ["workspaces", "mode"]
+center = []
+right = ["ram", "cpu", "clock"]
+```
+
+Each module has its own table for its options, such as
+`[bar.clock] format = "%H:%M:%S"` (strftime style),
+`[bar.ram] format = "RAM {percent}%"`, `[bar.storage] path = "/home"` or
+`[bar.network] interface = "wlan0"`; CPU, RAM, storage and battery turn
+the `bar_warning` colour past their `warn` level, and the network module
+says `NET offline` without a connection. They read `/proc`, `/sys` and
+the file system every `interval` seconds (2 by default). `show = false`
+hides the bar; the shortcut bar then lists the workspaces in use on its
+right. Every module and option is in
+[config.example.toml](config.example.toml). `bottom_bar = false` hides the shortcut bar completely and
 gives its line to the windows; it only comes back to show a config error
 until the next key. Programs on other workspaces
 keep running. termos keeps running when the last window closes; quit it
@@ -259,7 +275,8 @@ it overrides any scheme: delete those lines to use one.)
 
 Colour entries are `border`, `border_focused`, `title`, `title_focused`,
 `badge`, `bar`, `bar_key`, `bar_armed`, `top_bar`, `workspace_empty`,
-`workspace_occupied`, `workspace_active`, `mode`, `clock`, `wallpaper`, and for menus
+`workspace_occupied`, `workspace_active`, `mode`, `clock`, `cpu`, `ram`,
+`storage`, `network`, `battery`, `bar_warning`, `wallpaper`, and for menus
 `menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail`,
 `menu_error` and `menu_icon`. Each is a colour for the text,
 or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
@@ -272,7 +289,7 @@ default.
 
 `Ctrl-a R` (`reload_config`) reads the file again while termos runs,
 with its colour scheme and wallpaper, and applies it without closing a
-window: keys, colours, bars, clock, menus, launcher apps and icons all
+window: keys, colours, bars and their modules, menus, launcher apps and icons all
 change at once, and the bar says `config reloaded` for a moment. Only
 `[session] shell` waits for a restart. A mistake in the file at that
 point shows on the shortcut bar with its line, and the settings in force

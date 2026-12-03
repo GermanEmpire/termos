@@ -1672,6 +1672,7 @@ dependencies = [
  "alacritty_terminal",
  "anyhow",
  "chrono",
+ "libc",
  "portable-pty",
  "ratatui",
  "serde",
