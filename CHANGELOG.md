@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.6: black text on the green bars
+
+- The `green` scheme's bars now have black text: the shortcut bar, the
+  top bar, its modules and clock, the keys and the workspaces with
+  windows. Empty workspaces and a muted volume are dark grey-green.
+- The bars are a lighter green (`#2ea043`) so the black text reads well;
+  on a bare Linux console they stay green.
+- A `colors/green.toml` termos already wrote keeps the old colours.
+  Delete it (or copy the new one from the source) to get the new look.
+
 ## 0.1.5: no leftover messages after a suspend
 
 - On a TTY, the kernel and systemd print messages straight onto the
