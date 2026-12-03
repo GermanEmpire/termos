@@ -150,7 +150,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let result = runtime.block_on(app::run(argv, config, wallpaper));
+    let result = runtime.block_on(app::run(argv, config, config_dir, wallpaper));
     // Reader threads may still be blocked on the PTY or the keyboard; do not
     // wait for them.
     runtime.shutdown_background();

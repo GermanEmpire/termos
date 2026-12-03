@@ -12,12 +12,17 @@
 //! 3. bind a key to `Command::OpenMenu(MenuKind::...)` in the keymap,
 //! 4. add any new [`MenuAction`] it needs and handle it in the app.
 //!
-//! Everything is plain ASCII unless the host can show Unicode, so menus
-//! read the same on a bare Linux console.
+//! Every menu shares the same keys, look and colours, takes a `width` and
+//! `height` in its config table ([`MenuSize`]), and can show an icon for
+//! the picked item ([`icons`]). Everything is plain ASCII unless the host
+//! can show Unicode, so menus read the same on a bare Linux console.
 
+pub mod icons;
 pub mod launcher;
+pub mod size;
 
 use std::cell::Cell;
+use std::path::PathBuf;
 
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -27,7 +32,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Widget};
 
 use crate::config::{Config, Theme};
-use crate::render::ASCII_BORDER;
+use crate::render::{self, ASCII_BORDER};
+pub use icons::{Icon, Icons};
+pub use size::MenuSize;
 
 /// Which menu to open. Each kind builds its menu from the config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,7 +46,7 @@ pub enum MenuKind {
 impl MenuKind {
     pub fn build(self, config: &MenuConfig) -> Menu {
         match self {
-            MenuKind::Launcher => launcher::menu(&config.launcher),
+            MenuKind::Launcher => launcher::menu(&config.launcher, config.dir.as_deref()),
         }
     }
 }
@@ -48,12 +55,16 @@ impl MenuKind {
 #[derive(Debug, Clone, Default)]
 pub struct MenuConfig {
     pub launcher: launcher::Launcher,
+    /// The config file's directory, which relative paths (such as the
+    /// icons directory) start from.
+    pub dir: Option<PathBuf>,
 }
 
 impl MenuConfig {
-    pub fn from_config(config: &Config) -> Self {
+    pub fn from_config(config: &Config, dir: Option<PathBuf>) -> Self {
         Self {
             launcher: config.launcher.clone(),
+            dir,
         }
     }
 }
@@ -77,6 +88,8 @@ pub struct MenuItem {
     /// Only listed once something is typed (for long lists such as every
     /// program on `$PATH`).
     pub hidden: bool,
+    /// A picture shown beside the list while this item is picked.
+    pub icon: Option<Icon>,
 }
 
 impl MenuItem {
@@ -86,6 +99,7 @@ impl MenuItem {
             detail: detail.into(),
             action,
             hidden: false,
+            icon: None,
         }
     }
 }
@@ -111,6 +125,7 @@ pub type TypedItem = fn(&str) -> Option<MenuItem>;
 pub struct Menu {
     title: String,
     items: Vec<MenuItem>,
+    size: MenuSize,
     typed: Option<TypedItem>,
     filter: String,
     /// The item made from the typed text, if any.
@@ -132,6 +147,7 @@ impl Menu {
         let mut menu = Self {
             title: title.into(),
             items,
+            size: MenuSize::default(),
             typed: None,
             filter: String::new(),
             typed_item: None,
@@ -143,6 +159,12 @@ impl Menu {
         };
         menu.refilter();
         menu
+    }
+
+    /// Give the menu a size from its config, instead of fitting it.
+    pub fn with_size(mut self, size: MenuSize) -> Self {
+        self.size = size;
+        self
     }
 
     /// Offer an extra item made from the typed text, after the matches.
@@ -322,6 +344,9 @@ fn is_subsequence(needle: &str, hay: &str) -> bool {
 /// The widest and tallest a menu gets.
 const MAX_WIDTH: u16 = 64;
 const MAX_LIST_ROWS: u16 = 16;
+/// The most room an icon makes a fitted menu take; a bigger icon is cut.
+const MAX_ICON_WIDTH: u16 = 30;
+const MAX_ICON_HEIGHT: u16 = 12;
 
 /// Draw `menu` centred on `area`, above whatever is there. Returns where
 /// the cursor goes (the end of the filter line).
@@ -332,7 +357,9 @@ pub fn draw(
     area: Rect,
     buf: &mut Buffer,
 ) -> Option<Position> {
-    if area.width < 12 || area.height < 4 {
+    const MIN_WIDTH: u16 = 12;
+    const MIN_HEIGHT: u16 = 4;
+    if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         return None;
     }
     let text_width = |s: &str| Line::from(s).width() as u16;
@@ -347,14 +374,38 @@ pub fn draw(
         .unwrap_or(0)
         .max(text_width(&menu.title) + 4)
         .max(32);
-    let width = (widest + 4).min(MAX_WIDTH).min(area.width);
+    // Room for the biggest icon, when any item has one: the picture, a
+    // space each side and a dividing line.
+    let icons = menu.items.iter().filter_map(|item| item.icon.as_ref());
+    let icon_width = icons
+        .clone()
+        .flat_map(|icon| icon.iter().map(|l| text_width(l)))
+        .max()
+        .unwrap_or(0)
+        .min(MAX_ICON_WIDTH);
+    let icon_height = icons
+        .map(|icon| icon.len() as u16)
+        .max()
+        .unwrap_or(0)
+        .min(MAX_ICON_HEIGHT);
+    let panel_fit = if icon_width > 0 { icon_width + 3 } else { 0 };
+    let fit_width = (widest + 4).min(MAX_WIDTH) + panel_fit;
+    let width = menu
+        .size
+        .width
+        .resolve(fit_width, area.width)
+        .max(MIN_WIDTH);
     // The frame, the filter line, maybe an error line, then the list.
     let error_rows = u16::from(menu.error.is_some());
     let fixed = 3 + error_rows;
-    let list_rows = (menu.shown.len().max(1) as u16)
+    let fit_rows = (menu.shown.len().max(1) as u16)
         .min(MAX_LIST_ROWS)
-        .min(area.height.saturating_sub(fixed));
-    let height = (fixed + list_rows).min(area.height);
+        .max(icon_height.min(MAX_LIST_ROWS));
+    let height = menu
+        .size
+        .height
+        .resolve(fixed + fit_rows, area.height)
+        .max(MIN_HEIGHT);
     let rect = Rect::new(
         area.x + (area.width - width) / 2,
         // A little above the middle, where the eye looks first.
@@ -405,8 +456,31 @@ pub fn draw(
         y += 1;
     }
 
+    // The icon panel on the right, when there is room for it beside a
+    // useful list.
+    let rows_rect = Rect::new(inner.x, y, inner.width, inner.bottom().saturating_sub(y));
+    let panel = if icon_width > 0 && inner.width >= 24 {
+        (icon_width + 3).min(inner.width / 2)
+    } else {
+        0
+    };
+    let list_width = inner.width - panel;
+    if panel > 0 && rows_rect.height > 0 {
+        let x = inner.x + list_width;
+        let bar = if unicode { "\u{2502}" } else { "|" };
+        for row in rows_rect.y..rows_rect.bottom() {
+            buf[(x, row)]
+                .set_symbol(bar)
+                .set_style(theme.menu.patch(theme.menu_border));
+        }
+        if let Some(icon) = menu.selected().and_then(|item| item.icon.as_ref()) {
+            let at = Rect::new(x + 2, rows_rect.y, panel - 3, rows_rect.height);
+            render::draw_wallpaper(icon, theme.menu.patch(theme.menu_icon), at, buf);
+        }
+    }
+
     // The list, scrolled so the pick stays in view.
-    let rows = inner.bottom().saturating_sub(y) as usize;
+    let rows = rows_rect.height as usize;
     menu.rows.set(rows);
     if rows == 0 {
         return Some(cursor);
@@ -425,11 +499,11 @@ pub fn draw(
             " nothing matches",
             theme.menu.patch(theme.menu_detail),
         ));
-        empty.render(Rect::new(inner.x, y, inner.width, 1), buf);
+        empty.render(Rect::new(inner.x, y, list_width, 1), buf);
         return Some(cursor);
     }
     for (row, (i, item)) in menu.shown().enumerate().skip(scroll).take(rows).enumerate() {
-        let line = Rect::new(inner.x, y + row as u16, inner.width, 1);
+        let line = Rect::new(inner.x, y + row as u16, list_width, 1);
         let picked = i == menu.selected;
         let base = if picked {
             theme.menu.patch(theme.menu_selected)
@@ -463,7 +537,7 @@ pub fn draw(
     }
     // More items above or below than fit: say so on the frame.
     let mut more = |s: &str, y: u16| {
-        let x = rect.right().saturating_sub(5);
+        let x = (inner.x + list_width).saturating_sub(4);
         Span::styled(s.to_string(), theme.menu.patch(theme.menu_border))
             .render(Rect::new(x, y, 3, 1), buf)
     };
@@ -662,6 +736,48 @@ mod tests {
         assert!(t.contains(">item 39"), "{t}");
         assert!(t.contains(" ^ "), "{t}");
         assert!(!t.contains("item 0 "), "{t}");
+    }
+
+    #[test]
+    fn size_comes_from_the_config() {
+        use size::Dim;
+        let m = menu().with_size(MenuSize {
+            width: Dim::Cells(40),
+            height: Dim::Percent(50),
+        });
+        let (buf, _) = screen(&m, false, 80, 24);
+        let t = text(&buf);
+        let rows: Vec<&str> = t
+            .lines()
+            .filter(|l| l.contains('|') || l.contains('+'))
+            .collect();
+        assert_eq!(rows.len(), 12, "{t}");
+        assert_eq!(rows[0].trim().len(), 40, "{t}");
+        // Bigger than the screen: the screen.
+        let m = menu().with_size(MenuSize {
+            width: Dim::Cells(500),
+            height: Dim::Cells(500),
+        });
+        let (buf, _) = screen(&m, false, 30, 10);
+        assert!(text(&buf).lines().all(|l| l.len() == 30), "{}", text(&buf));
+    }
+
+    #[test]
+    fn shows_the_picked_items_icon() {
+        let icon: Icon = std::rc::Rc::new(vec!["/\\".into(), "\\/".into()]);
+        let mut items = menu().items;
+        items[1].icon = Some(icon);
+        let mut m = Menu::new("Apps", items);
+        let (buf, _) = screen(&m, false, 60, 12);
+        let t = text(&buf);
+        // No icon for the shell: an empty panel.
+        assert!(!t.contains("/\\"), "{t}");
+        assert!(t.contains("bash |"), "{t}");
+        press(&mut m, KeyCode::Down);
+        let (buf, _) = screen(&m, false, 60, 12);
+        let t = text(&buf);
+        assert!(t.contains(r"processes | /\ |"), "{t}");
+        assert!(t.contains(r"files | \/ |"), "{t}");
     }
 
     #[test]

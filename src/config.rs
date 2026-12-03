@@ -58,6 +58,25 @@ impl Default for Desktop {
     }
 }
 
+/// A path from the config: `~/` is the home directory, and a relative path
+/// starts at the config file's directory. `None` for an empty path.
+pub fn resolve_path(name: &str, config_dir: Option<&Path>) -> Option<PathBuf> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    if let Some(rest) = name.strip_prefix("~/") {
+        let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
+        return Some(PathBuf::from(home).join(rest));
+    }
+    let path = Path::new(name);
+    if path.is_absolute() {
+        Some(path.to_path_buf())
+    } else {
+        Some(config_dir?.join(path))
+    }
+}
+
 /// What the desktop shows without a wallpaper file.
 pub const DEFAULT_WALLPAPER: &str = "termos";
 
@@ -65,20 +84,7 @@ impl Desktop {
     /// Where the wallpaper file is. `config_dir` is the config file's
     /// directory, for a relative path.
     pub fn wallpaper_path(&self, config_dir: Option<&Path>) -> Option<PathBuf> {
-        let name = self.wallpaper.trim();
-        if name.is_empty() {
-            return None;
-        }
-        if let Some(rest) = name.strip_prefix("~/") {
-            let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
-            return Some(PathBuf::from(home).join(rest));
-        }
-        let path = Path::new(name);
-        if path.is_absolute() {
-            Some(path.to_path_buf())
-        } else {
-            Some(config_dir?.join(path))
-        }
+        resolve_path(&self.wallpaper, config_dir)
     }
 
     /// The wallpaper's lines: the file's, or `termos` when there is no
@@ -653,6 +659,8 @@ pub struct Theme {
     pub menu_detail: Style,
     #[serde(deserialize_with = "style")]
     pub menu_error: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu_icon: Style,
 }
 
 impl Default for Theme {
@@ -690,6 +698,7 @@ impl Default for Theme {
                 .add_modifier(bold),
             menu_detail: Style::new().fg(Color::DarkGray),
             menu_error: Style::new().fg(Color::Red).add_modifier(bold),
+            menu_icon: Style::new(),
         }
     }
 }
@@ -717,6 +726,7 @@ impl Theme {
             &mut self.menu_selected,
             &mut self.menu_detail,
             &mut self.menu_error,
+            &mut self.menu_icon,
         ] {
             style.fg = style.fg.map(|c| color::fit(c, depth));
             style.bg = style.bg.map(|c| color::fit(c, depth));

@@ -9,7 +9,8 @@ use std::path::Path;
 use serde::Deserialize;
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
 
-use super::{Menu, MenuAction, MenuItem};
+use super::size::Dim;
+use super::{Icons, Menu, MenuAction, MenuItem, MenuSize};
 
 /// The `[launcher]` table.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -23,6 +24,12 @@ pub struct Launcher {
     /// While typing, also list every program on `$PATH`, and offer to run
     /// exactly what was typed.
     pub path_commands: bool,
+    /// The menu's size: cells, "50%" of the screen, or "auto".
+    pub width: Dim,
+    pub height: Dim,
+    /// The directory of icon files (`<app name>.txt`), relative to the
+    /// config file's directory; "" turns icons off.
+    pub icons: String,
 }
 
 /// One app in the launcher.
@@ -71,6 +78,9 @@ impl Default for Launcher {
             ],
             hide_missing: true,
             path_commands: true,
+            width: Dim::Auto,
+            height: Dim::Auto,
+            icons: "icons".into(),
         }
     }
 }
@@ -116,8 +126,9 @@ fn argv<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
 
 /// Build the launcher menu. Looks at `$PATH` once, when it opens, so newly
 /// installed programs show up the next time.
-pub fn menu(config: &Launcher) -> Menu {
+pub fn menu(config: &Launcher, config_dir: Option<&Path>) -> Menu {
     let dirs = path_dirs();
+    let icons = Icons::load(crate::config::resolve_path(&config.icons, config_dir));
     let mut items = Vec::new();
     for app in &config.apps {
         if config.hide_missing && !app.command.is_empty() && !installed(&app.command[0], &dirs) {
@@ -130,22 +141,31 @@ pub fn menu(config: &Launcher) -> Menu {
         } else {
             app.command.join(" ")
         };
-        items.push(MenuItem::new(
-            &app.name,
-            detail,
-            MenuAction::Open {
-                argv: app.command.clone(),
-                float: app.float,
-            },
-        ));
+        let program = app.command.first().map(|p| program_name(p));
+        let icon = icons.find(&[app.name.as_str(), program.unwrap_or("")]);
+        items.push(MenuItem {
+            icon,
+            ..MenuItem::new(
+                &app.name,
+                detail,
+                MenuAction::Open {
+                    argv: app.command.clone(),
+                    float: app.float,
+                },
+            )
+        });
     }
+    let size = MenuSize {
+        width: config.width,
+        height: config.height,
+    };
     let mut menu = if config.path_commands {
         // Programs the list already has are not listed twice.
         let listed: BTreeSet<&str> = config
             .apps
             .iter()
             .filter_map(|a| a.command.first())
-            .map(|p| p.as_str())
+            .map(|p| program_name(p))
             .collect();
         for program in programs(&dirs) {
             if listed.contains(program.as_str()) {
@@ -153,6 +173,7 @@ pub fn menu(config: &Launcher) -> Menu {
             }
             items.push(MenuItem {
                 hidden: true,
+                icon: icons.find(&[&program]),
                 ..MenuItem::new(
                     &program,
                     "program",
@@ -166,11 +187,17 @@ pub fn menu(config: &Launcher) -> Menu {
         Menu::new("Apps", items).with_typed(typed)
     } else {
         Menu::new("Apps", items)
-    };
+    }
+    .with_size(size);
     if menu.shown().next().is_none() && !config.path_commands {
         menu.set_error("no apps: add some under [launcher] in the config");
     }
     menu
+}
+
+/// `/usr/bin/htop` -> `htop`.
+fn program_name(program: &str) -> &str {
+    program.rsplit('/').next().unwrap_or(program)
 }
 
 /// "Run what I typed", listed after the matches.
@@ -277,8 +304,9 @@ mod tests {
             ],
             hide_missing: true,
             path_commands: false,
+            ..Launcher::default()
         };
-        let m = menu(&config);
+        let m = menu(&config, None);
         let labels: Vec<_> = m.shown().map(|i| i.label.as_str()).collect();
         assert_eq!(labels, ["Shell", "sh"]);
         assert_eq!(m.shown().next().unwrap().detail, "shell");
@@ -286,7 +314,7 @@ mod tests {
             hide_missing: false,
             ..config
         };
-        assert_eq!(menu(&shown).shown().count(), 3);
+        assert_eq!(menu(&shown, None).shown().count(), 3);
     }
 
     #[test]
@@ -295,8 +323,9 @@ mod tests {
             apps: vec![App::new("Shell", "", "")],
             hide_missing: false,
             path_commands: true,
+            ..Launcher::default()
         };
-        let mut m = menu(&config);
+        let mut m = menu(&config, None);
         for c in "termos-xyz --flag".chars() {
             m.key(&ratatui::crossterm::event::KeyEvent::from(
                 ratatui::crossterm::event::KeyCode::Char(c),

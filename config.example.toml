@@ -106,6 +106,7 @@ menu_title = { fg = "black", bg = "cyan", bold = true }  # the title on its fram
 menu_selected = { fg = "black", bg = "cyan", bold = true }  # the picked line
 menu_detail = "dark-gray"                             # the grey text on the right
 menu_error = { fg = "red", bold = true }              # e.g. "cannot run foo"
+menu_icon = {}                                        # the picked app's icon
 
 [launcher]
 # Leave out apps that are not installed, so one list works on every machine.
@@ -113,6 +114,19 @@ hide_missing = true
 # While you type, also list every program on $PATH, and offer to run
 # exactly what you typed ("run: htop -d 10").
 path_commands = true
+
+# The menu's size (every menu takes these): a number of cells with the
+# frame, such as 60, a share of the screen such as "50%", or "auto" to fit
+# the apps. It never grows past the screen.
+width = "auto"
+height = "auto"
+
+# Icons: a text file (any ASCII art) per app in this directory, shown
+# beside the list for the picked app. A relative path is next to this
+# file. Name it after the app ("Midnight Commander.txt"), in lower case
+# with dashes ("midnight-commander.txt"), or after its program ("mc.txt").
+# Big icons are cut to fit. "" turns icons off.
+icons = "icons"
 
 # The apps, in menu order. Setting apps replaces this whole list.
 #   name         what the menu says

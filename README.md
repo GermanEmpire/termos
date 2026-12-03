@@ -87,6 +87,22 @@ apps = [
 ]
 ```
 
+The menu's size is `width` and `height` under `[launcher]`: a number of
+cells (frame included) such as `60`, a share of the screen such as
+`"50%"`, or `"auto"` (the default) to fit the apps. Every menu takes
+these two settings in its own table.
+
+Apps can have icons: put any ASCII art in
+`~/.config/termos/icons/<app>.txt` and it shows beside the list while that
+app is picked. The file is named after the app (`htop.txt`,
+`Midnight Commander.txt`), the name in lower case with dashes
+(`midnight-commander.txt`), or the program (`mc.txt`). Programs found on
+`$PATH` get their icon by program name too. Icons bigger than the space
+are cut evenly from the sides, control characters are dropped so an icon
+can't mess up the screen, and an app without an icon just shows an empty
+panel. `icons = "other/dir"` under `[launcher]` uses another directory,
+and `icons = ""` turns them off.
+
 The menu is the base for the other menus termos will get (power
 controls and so on): each is a list of items with an action, sharing the
 same filter, keys, look and colours (`menu*` under `[colors]`).
@@ -152,8 +168,8 @@ for its directions.
 Colour entries are `border`, `border_focused`, `title`, `title_focused`,
 `badge`, `bar`, `bar_key`, `bar_armed`, `top_bar`, `workspace_empty`,
 `workspace_occupied`, `workspace_active`, `wallpaper`, and for menus
-`menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail` and
-`menu_error`. Each is a colour for the text,
+`menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail`,
+`menu_error` and `menu_icon`. Each is a colour for the text,
 or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
 (`black` ... `white`, `light-red`, `dark-gray`, `default`), palette
 numbers 0-255, or `#rrggbb`; termos fits them to the terminal, so a bare

@@ -16,13 +16,21 @@
 - While typing, the menu also lists every program on `$PATH` and offers
   to run exactly what was typed (`path_commands`). A program that does
   not exist shows an error in the menu.
+- Menu size: `width` and `height` under `[launcher]` take a number of
+  cells (`60`), a share of the screen (`"50%"`) or `"auto"` to fit. Every
+  menu gets these two settings in its own table.
+- Icons: ASCII art in `~/.config/termos/icons/<app>.txt` (the app's name,
+  the name in lower case with dashes, or its program) shows beside the
+  list for the picked app. Big icons are cut evenly to fit, and control
+  characters are dropped. `[launcher] icons` sets another directory, `""`
+  turns icons off; `menu_icon` under `[colors]` colours them.
 - A reusable menu framework (`src/menu/`) that the next menus, such as
   power controls, build on: a menu is a title and items with actions,
   and shares filtering, keys, scrolling and drawing (plain ASCII on a
   bare TTY).
 - New config: the `launcher` key under `[keys]`, the `[launcher]` table,
   and the colours `menu`, `menu_border`, `menu_title`, `menu_selected`,
-  `menu_detail` and `menu_error`. A config file from 0.0.4 keeps working
+  `menu_detail`, `menu_error` and `menu_icon`. A config file from 0.0.4 keeps working
   and gets these at their defaults.
 
 ## 0.0.4: window controls

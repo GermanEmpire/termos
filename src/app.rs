@@ -58,11 +58,16 @@ type HostTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 /// showing the wallpaper, or with a first window running `argv` when that
 /// is not empty, and keeps running when the last window closes. Returns
 /// the exit code termos should exit with.
-pub async fn run(argv: Vec<String>, config: Config, wallpaper: Vec<String>) -> Result<i32> {
+pub async fn run(
+    argv: Vec<String>,
+    config: Config,
+    config_dir: Option<PathBuf>,
+    wallpaper: Vec<String>,
+) -> Result<i32> {
     let info = HostInfo::from_env();
     let depth = ColorDepth::from_env();
     let hints = HintBar::new(&config.keys);
-    let menus = MenuConfig::from_config(&config);
+    let menus = MenuConfig::from_config(&config, config_dir);
     let theme = config.colors.fit(depth);
     let (cols, rows) = terminal::size().context("reading the terminal size")?;
 
