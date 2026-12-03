@@ -125,6 +125,8 @@ pub fn draw_frame(frame: &Frame, area: Rect, buf: &mut Buffer) {
 pub struct HintBar {
     /// The prefix key's name, e.g. `Ctrl-a`.
     pub prefix: String,
+    /// The prefix turns toggle mode on and off.
+    toggles: bool,
     /// The key, then what it does.
     hints: Vec<(String, String)>,
     /// Extra hints while the prefix waits for its key.
@@ -229,7 +231,12 @@ impl HintBar {
         }
         send.push(("Esc".into(), "cancel".into()));
 
-        let mut command = vec![("Esc".to_string(), "leave".to_string())];
+        let leave = if keys.prefix_toggles {
+            format!("Esc/{prefix}")
+        } else {
+            "Esc".to_string()
+        };
+        let mut command = vec![(leave, "leave".to_string())];
         command.extend(
             hints
                 .iter()
@@ -238,6 +245,7 @@ impl HintBar {
         );
         Self {
             prefix,
+            toggles: keys.prefix_toggles,
             hints,
             armed,
             resize,
@@ -297,6 +305,7 @@ pub fn draw_hints(hints: &HintBar, state: &BarState, theme: &Theme, area: Rect, 
     let width = (area.width - right_width) as usize;
 
     let (lead, list): (String, &[(String, String)]) = match mode {
+        Mode::Normal if hints.toggles => (format!(" {} toggles ", hints.prefix), &hints.hints),
         Mode::Normal => (format!(" {} then ", hints.prefix), &hints.hints),
         Mode::Prefix => (format!(" {} ... ", hints.prefix), &hints.hints),
         Mode::Resize => (" resize ".into(), &hints.resize),
@@ -582,6 +591,35 @@ mod tests {
             " TOGGLE MODE  Esc leave  Enter new  x close  hjkl focus"
         );
         assert_eq!(buf[(1, 0)].bg, Color::Yellow);
+    }
+
+    #[test]
+    fn hint_bar_when_the_prefix_toggles() {
+        let keys = crate::config::Config::parse("[keys]\nprefix_toggles = true\n")
+            .unwrap()
+            .keys;
+        let bar = HintBar::new(&keys);
+        let area = Rect::new(0, 0, 40, 1);
+        let mut buf = Buffer::empty(area);
+        draw_hints(
+            &bar,
+            &state(Mode::Normal),
+            &Theme::default(),
+            area,
+            &mut buf,
+        );
+        assert_eq!(
+            row(&buf, 0).trim_end(),
+            " Ctrl-a toggles  Enter new  x close"
+        );
+        draw_hints(
+            &bar,
+            &state(Mode::Command),
+            &Theme::default(),
+            area,
+            &mut buf,
+        );
+        assert_eq!(row(&buf, 0).trim_end(), " TOGGLE MODE  Esc/Ctrl-a leave");
     }
 
     #[test]

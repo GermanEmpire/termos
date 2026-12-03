@@ -377,6 +377,8 @@ fn one_or_many<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Key>, D::Error> {
 #[serde(default, deny_unknown_fields)]
 pub struct Keymap {
     pub prefix: Key,
+    /// The prefix turns toggle mode on and off, instead of taking one key.
+    pub prefix_toggles: bool,
     #[serde(deserialize_with = "one_or_many")]
     pub send_prefix: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
@@ -432,6 +434,7 @@ impl Default for Keymap {
         let k = Key::named;
         Self {
             prefix: Key::new(Char('a'), KeyModifiers::CONTROL),
+            prefix_toggles: false,
             send_prefix: vec![c('a')],
             new_window: vec![k(Enter), c('c')],
             close: vec![c('x')],

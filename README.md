@@ -38,7 +38,7 @@ these keys, and lights up (as does the focused window's title bar) while
 | `f` | Float the focused window above the others, or tile it again |
 | `1` to `9` | Show that workspace |
 | `m`, then `1` to `9` | Send the focused window to that workspace |
-| `t` | Toggle mode: every key is a termos command without `Ctrl-a`, until `Esc` |
+| `t` | Toggle mode: every key is a termos command without `Ctrl-a`, until `Esc` (or set `prefix_toggles = true` and `Ctrl-a` itself turns it on and off) |
 | `q` | Quit termos, closing every window |
 | `Ctrl-a` or `a` | Send `Ctrl-a` to the app |
 

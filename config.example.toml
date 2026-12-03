@@ -19,6 +19,12 @@ wallpaper = "wallpaper.txt"
 # "Shift-" in front. Each command takes one key or a list; [] unbinds it.
 prefix = "Ctrl-a"
 
+# true: the prefix turns toggle mode on and off (see command_mode below)
+# instead of taking one key, so every key after it is a termos command
+# until you press the prefix again or Esc. Send the prefix key itself to
+# the app with send_prefix while toggle mode is on.
+prefix_toggles = false
+
 # Send the prefix key itself to the app (pressing the prefix twice does too).
 send_prefix = "a"
 
@@ -53,7 +59,8 @@ send_to_workspace = "m"
 
 # Toggle mode: every key is a termos command without pressing the prefix
 # first, so you can focus, move and resize in a row. Esc turns it off (as
-# do the prefix and this key again).
+# do the prefix and this key again). Set prefix_toggles above to make the
+# prefix itself switch it.
 command_mode = "t"
 
 quit = "q"                   # quit termos, closing every window

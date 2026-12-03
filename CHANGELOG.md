@@ -28,7 +28,9 @@
   `1`-`9` ... one after another) until `Esc` turns it off. Keys that are
   not bound do nothing instead of reaching the app. The bar shows
   `TOGGLE MODE` and `Esc leave`, and resize mode or send-to started from it
-  come back to it. The key is `command_mode` in the config.
+  come back to it. The key is `command_mode` in the config. With
+  `prefix_toggles = true` under `[keys]`, the prefix itself turns toggle
+  mode on and off (Esc still leaves).
 - termos starts on an empty desktop instead of opening a shell (give it
   a command, as in `termos -- htop`, to start with that in a window), and
   keeps running when the last window closes. `Ctrl-a q` quits.

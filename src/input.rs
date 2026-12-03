@@ -122,7 +122,12 @@ impl Router {
         };
         match self.mode {
             Mode::Normal if is_prefix => {
-                self.mode = Mode::Prefix;
+                if self.keys.prefix_toggles {
+                    self.mode = Mode::Command;
+                    self.sticky = true;
+                } else {
+                    self.mode = Mode::Prefix;
+                }
                 Action::None
             }
             Mode::Normal => encode_key(&key, mode).map_or(Action::None, Action::Write),
@@ -146,17 +151,23 @@ impl Router {
                 if let Some(dir) = self.keys.direction(&key) {
                     return Action::Command(Command::Resize(dir));
                 }
-                // Any other key ends resize mode; the prefix starts a
-                // command straight away.
-                self.mode = if is_prefix && !self.sticky {
-                    Mode::Prefix
+                // Any other key ends resize mode. The prefix turns toggle
+                // mode off, or starts a command straight away.
+                if is_prefix && self.sticky {
+                    self.leave_command_mode();
+                } else if is_prefix {
+                    self.mode = Mode::Prefix;
                 } else {
-                    home
-                };
+                    self.mode = home;
+                }
                 Action::None
             }
             Mode::SendTo => {
                 self.mode = home;
+                if is_prefix && self.sticky {
+                    self.leave_command_mode();
+                    return Action::None;
+                }
                 match self.keys.workspace(&key) {
                     Some(n) => Action::Command(Command::SendToWorkspace(n)),
                     None => Action::None,
@@ -590,6 +601,47 @@ mod tests {
         r.key(key(KeyCode::Char('r'), NONE), mode);
         r.key(key(KeyCode::Esc, NONE), mode);
         assert_eq!(r.mode(), Mode::Normal);
+    }
+
+    #[test]
+    fn prefix_can_toggle_command_mode() {
+        let mode = TermMode::empty();
+        let keys = crate::config::Config::parse("[keys]\nprefix_toggles = true\n")
+            .unwrap()
+            .keys;
+        let mut r = Router::new(keys);
+        let prefix = || key(KeyCode::Char('a'), CTRL);
+        assert_eq!(r.key(prefix(), mode), Action::None);
+        assert_eq!(r.mode(), Mode::Command);
+        assert_eq!(
+            r.key(key(KeyCode::Char('l'), NONE), mode),
+            Action::Command(Command::Focus(Dir::Right))
+        );
+        assert_eq!(
+            r.key(key(KeyCode::Char('z'), NONE), mode),
+            Action::Command(Command::Zoom)
+        );
+        // The prefix again turns it off.
+        r.key(prefix(), mode);
+        assert_eq!(r.mode(), Mode::Normal);
+        assert_eq!(
+            r.key(key(KeyCode::Char('l'), NONE), mode),
+            Action::Write(b"l".to_vec())
+        );
+        // Esc does too, and the prefix also leaves from resize mode.
+        r.key(prefix(), mode);
+        r.key(key(KeyCode::Esc, NONE), mode);
+        assert_eq!(r.mode(), Mode::Normal);
+        r.key(prefix(), mode);
+        r.key(key(KeyCode::Char('r'), NONE), mode);
+        r.key(prefix(), mode);
+        assert_eq!(r.mode(), Mode::Normal);
+        // `a` in toggle mode sends the prefix key to the app.
+        r.key(prefix(), mode);
+        assert_eq!(
+            r.key(key(KeyCode::Char('a'), NONE), mode),
+            Action::Write(vec![1])
+        );
     }
 
     #[test]
