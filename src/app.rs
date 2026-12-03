@@ -22,12 +22,13 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio::time::Instant;
 
 use crate::color::ColorDepth;
+use crate::config::{Config, Theme};
 use crate::host::{HostGuard, HostInfo};
 use crate::input::{self, Action, Command, Router};
 use crate::layout::{self, Layout, WindowId};
 use crate::pane::{Pane, Size};
 use crate::pty::{self, Pty, PtyEvent};
-use crate::render;
+use crate::render::{self, HintBar};
 
 /// At most one redraw per this long (about 60 frames a second).
 const FRAME: Duration = Duration::from_millis(16);
@@ -54,9 +55,11 @@ type HostTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 /// Run termos with a first window running `argv` (or the user's shell)
 /// until the last window closes. Returns the exit code termos should exit
 /// with.
-pub async fn run(argv: Vec<String>) -> Result<i32> {
+pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
     let info = HostInfo::from_env();
     let depth = ColorDepth::from_env();
+    let hints = HintBar::new(&config.keys);
+    let theme = config.colors.fit(depth);
     let (cols, rows) = terminal::size().context("reading the terminal size")?;
 
     let guard = HostGuard::enter(info)?;
@@ -74,7 +77,9 @@ pub async fn run(argv: Vec<String>) -> Result<i32> {
         next_id: 1,
         area: Rect::default(),
         bar: None,
-        router: Router::default(),
+        router: Router::new(config.keys),
+        hints,
+        theme,
         info,
         depth,
         cursor_shape: None,
@@ -191,6 +196,9 @@ struct App {
     /// The shortcut bar's line at the bottom, when the screen has room.
     bar: Option<Rect>,
     router: Router,
+    /// What the shortcut bar lists, from the key bindings.
+    hints: HintBar,
+    theme: Theme,
     info: HostInfo,
     depth: ColorDepth,
     cursor_shape: Option<CursorShape>,
@@ -318,7 +326,7 @@ impl App {
     fn draw(&mut self, host: &mut HostTerminal) -> Result<()> {
         let focus = self.layout.focused();
         let rects = self.layout.rects(self.area);
-        let badge = self.router.armed().then_some("Ctrl-a");
+        let badge = self.router.armed().then_some(self.hints.prefix.as_str());
         let mut cursor = None;
         host.draw(|frame| {
             let buf = frame.buffer_mut();
@@ -333,6 +341,7 @@ impl App {
                     focused,
                     badge: badge.filter(|_| focused),
                     unicode: self.info.unicode,
+                    theme: &self.theme,
                 };
                 render::draw_frame(&chrome, rect, buf);
                 let inner = layout::inner(rect);
@@ -346,7 +355,7 @@ impl App {
                 }
             }
             if let Some(bar) = self.bar {
-                render::draw_hints(self.router.armed(), bar, buf);
+                render::draw_hints(&self.hints, self.router.armed(), &self.theme, bar, buf);
             }
             if let Some((x, y, _)) = cursor {
                 frame.set_cursor_position(Position::new(x, y));

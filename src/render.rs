@@ -4,12 +4,13 @@
 use alacritty_terminal::term::cell::Flags;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::Modifier;
 use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Widget};
 
 use crate::color::{self, ColorDepth};
+use crate::config::{Key, Keymap, Theme};
 use crate::pane::Pane;
 
 pub fn draw_pane(pane: &Pane, area: Rect, buf: &mut Buffer, depth: ColorDepth) {
@@ -87,19 +88,18 @@ pub struct Frame<'a> {
     /// Shown on the right of the title bar, e.g. that the prefix is armed.
     pub badge: Option<&'a str>,
     pub unicode: bool,
+    pub theme: &'a Theme,
 }
 
 /// Draw a window's frame around `area`: the top edge is its title bar.
-/// The focused window gets a bright, bold frame and a reversed title, which
-/// still stands out on an 8-colour console.
+/// By default the focused window gets a bright, bold frame and a reversed
+/// title, which still stands out on an 8-colour console.
 pub fn draw_frame(frame: &Frame, area: Rect, buf: &mut Buffer) {
+    let theme = frame.theme;
     let (border, title) = if frame.focused {
-        (
-            Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
-            Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD),
-        )
+        (theme.border_focused, theme.title_focused)
     } else {
-        (Style::new().fg(Color::DarkGray), Style::new())
+        (theme.border, theme.title)
     };
     let mut block = Block::bordered()
         .border_set(if frame.unicode {
@@ -113,64 +113,113 @@ pub fn draw_frame(frame: &Frame, area: Rect, buf: &mut Buffer) {
             title,
         )));
     if let Some(badge) = frame.badge {
-        block = block.title_top(
-            Line::from(Span::styled(
-                format!(" {badge} "),
-                Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD),
-            ))
-            .right_aligned(),
-        );
+        block = block
+            .title_top(Line::from(Span::styled(format!(" {badge} "), theme.badge)).right_aligned());
     }
     block.render(area, buf);
 }
 
-/// Key hints on the bar at the bottom: the key, then what it does.
-const HINTS: &[(&str, &str)] = &[
-    ("Enter", "new"),
-    ("x", "close"),
-    ("hjkl", "focus"),
-    ("o", "next"),
-    ("v", "split"),
-    ("q", "quit"),
-];
+/// What the shortcut bar says, worked out once from the key bindings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HintBar {
+    /// The prefix key's name, e.g. `Ctrl-a`.
+    pub prefix: String,
+    /// The key, then what it does.
+    hints: Vec<(String, &'static str)>,
+    /// Extra hints while the prefix waits for its key.
+    armed: Vec<(String, String)>,
+}
 
-/// Extra hints while the prefix waits for its key.
-const ARMED_HINTS: &[(&str, &str)] = &[("a", "send Ctrl-a"), ("Esc", "cancel")];
+impl HintBar {
+    pub fn new(keys: &Keymap) -> Self {
+        let first = |list: &[Key]| list.first().map(Key::to_string);
+        let mut hints = Vec::new();
+        let mut push = |list: &[Key], what| {
+            if let Some(k) = first(list) {
+                hints.push((k, what));
+            }
+        };
+        push(&keys.new_window, "new");
+        push(&keys.close, "close");
+        // The four focus keys share one hint: `hjkl`, or `Left/Down/...`.
+        let focus: Vec<String> = [
+            &keys.focus_left,
+            &keys.focus_down,
+            &keys.focus_up,
+            &keys.focus_right,
+        ]
+        .into_iter()
+        .filter_map(|l| first(l))
+        .collect();
+        if !focus.is_empty() {
+            let sep = if focus.iter().all(|k| k.chars().count() == 1) {
+                ""
+            } else {
+                "/"
+            };
+            hints.push((focus.join(sep), "focus"));
+        }
+        let mut push = |list: &[Key], what| {
+            if let Some(k) = first(list) {
+                hints.push((k, what));
+            }
+        };
+        push(&keys.focus_next, "next");
+        push(&keys.toggle_split, "split");
+        push(&keys.quit, "quit");
+
+        let prefix = keys.prefix.to_string();
+        let mut armed = Vec::new();
+        if let Some(k) = first(&keys.send_prefix) {
+            armed.push((k, format!("send {prefix}")));
+        }
+        let esc =
+            ratatui::crossterm::event::KeyEvent::from(ratatui::crossterm::event::KeyCode::Esc);
+        if keys.lookup(&esc).is_none() && !keys.prefix.matches(&esc) {
+            armed.push(("Esc".into(), "cancel".into()));
+        }
+        Self {
+            prefix,
+            hints,
+            armed,
+        }
+    }
+}
 
 /// Draw the shortcut bar along `area` (one line). It lists the commands
-/// that follow `Ctrl-a`, and lights up while `Ctrl-a` waits for its key.
-/// Hints that do not fit are left off from the end. Plain ASCII and the
-/// eight basic colours, so it reads the same on a bare console.
-pub fn draw_hints(armed: bool, area: Rect, buf: &mut Buffer) {
-    let bar = Style::new().fg(Color::White).bg(Color::Blue);
-    let key = bar.fg(Color::Yellow).add_modifier(Modifier::BOLD);
-    let label = if armed {
-        Style::new()
-            .fg(Color::Black)
-            .bg(Color::Yellow)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        key
-    };
+/// that follow the prefix, and lights up while the prefix waits for its
+/// key. Hints that do not fit are left off from the end. With the default
+/// colours it uses plain ASCII and the eight basic colours, so it reads the
+/// same on a bare console.
+pub fn draw_hints(hints: &HintBar, armed: bool, theme: &Theme, area: Rect, buf: &mut Buffer) {
+    let bar = theme.bar;
+    let key = bar.patch(theme.bar_key);
+    let label = if armed { theme.bar_armed } else { key };
     buf.set_style(area, bar);
 
-    let width = area.width as usize;
+    let width = area.width;
     let lead = if armed {
-        " Ctrl-a ... "
+        format!(" {} ... ", hints.prefix)
     } else {
-        " Ctrl-a then "
+        format!(" {} then ", hints.prefix)
     };
+    let mut used = Line::from(lead.as_str()).width() + 1;
     let mut spans = vec![Span::styled(lead, label), Span::styled(" ", bar)];
-    let mut used = lead.len() + 1;
-    let extra = if armed { ARMED_HINTS } else { &[] };
-    for (k, what) in HINTS.iter().chain(extra) {
-        let len = k.len() + 1 + what.len() + 2;
-        if used + len > width {
+    let extra = if armed { hints.armed.as_slice() } else { &[] };
+    let all = hints
+        .hints
+        .iter()
+        .map(|(k, what)| (k.as_str(), *what))
+        .chain(extra.iter().map(|(k, what)| (k.as_str(), what.as_str())));
+    for (k, what) in all {
+        let text = format!(" {what}  ");
+        let len = Line::from(k).width() + Line::from(text.as_str()).width();
+        if used + len > width as usize {
             break;
         }
         used += len;
-        spans.push(Span::styled(*k, key));
-        spans.push(Span::styled(format!(" {what}  "), bar));
+        spans.push(Span::styled(k.to_string(), key));
+        spans.push(Span::styled(text, bar));
     }
     Line::from(spans).render(area, buf);
 }
@@ -205,6 +254,7 @@ fn modifiers(flags: Flags) -> Modifier {
 mod tests {
     use super::*;
     use crate::pane::Size;
+    use ratatui::style::Color;
 
     fn render(pane: &Pane) -> Buffer {
         let size = pane.size();
@@ -267,6 +317,7 @@ mod tests {
             focused,
             badge: None,
             unicode,
+            theme: &Theme::default(),
         };
         draw_frame(&f, area, &mut buf);
         buf
@@ -303,6 +354,7 @@ mod tests {
             focused: true,
             badge: Some("^A"),
             unicode: false,
+            theme: &Theme::default(),
         };
         draw_frame(&f, area, &mut buf);
         assert_eq!(row(&buf, 0), "+ sh ---------- ^A +");
@@ -311,8 +363,35 @@ mod tests {
     fn hints(armed: bool, width: u16) -> Buffer {
         let area = Rect::new(0, 0, width, 1);
         let mut buf = Buffer::empty(area);
-        draw_hints(armed, area, &mut buf);
+        let bar = HintBar::new(&Keymap::default());
+        draw_hints(&bar, armed, &Theme::default(), area, &mut buf);
         buf
+    }
+
+    #[test]
+    fn hint_bar_follows_the_config() {
+        let config = crate::config::Config::parse(
+            "[keys]\nprefix = \"Ctrl-b\"\nnew_window = \"n\"\nclose = []\n\
+             focus_left = \"Left\"\nfocus_right = \"Right\"\n\
+             [colors]\nbar = { bg = \"red\" }\nbar_key = \"green\"\n",
+        )
+        .unwrap();
+        let bar = HintBar::new(&config.keys);
+        let area = Rect::new(0, 0, 100, 1);
+        let mut buf = Buffer::empty(area);
+        draw_hints(&bar, false, &config.colors, area, &mut buf);
+        assert_eq!(
+            row(&buf, 0).trim_end(),
+            " Ctrl-b then  n new  Left/j/k/Right focus  o next  v split  q quit"
+        );
+        assert_eq!(buf[(99, 0)].bg, Color::Red);
+        // Keys keep the bar's background under their own colour.
+        assert_eq!(
+            (buf[(14, 0)].fg, buf[(14, 0)].bg),
+            (Color::Green, Color::Red)
+        );
+        draw_hints(&bar, true, &config.colors, area, &mut buf);
+        assert!(row(&buf, 0).contains("a send Ctrl-b"));
     }
 
     #[test]

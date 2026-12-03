@@ -4,6 +4,7 @@
 use alacritty_terminal::term::TermMode;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+use crate::config::{Binding, Keymap};
 use crate::layout::Dir;
 
 /// What a key press means.
@@ -34,47 +35,24 @@ pub enum Command {
     ToggleSplit,
 }
 
-/// The command bound to a key pressed after the prefix.
-fn command_for(key: &KeyEvent) -> Option<Command> {
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    if ctrl {
-        return None;
-    }
-    Some(match key.code {
-        KeyCode::Char('q') => Command::Quit,
-        KeyCode::Enter | KeyCode::Char('c') => Command::NewWindow,
-        KeyCode::Char('x') => Command::Close,
-        KeyCode::Char('h') | KeyCode::Left => Command::Focus(Dir::Left),
-        KeyCode::Char('j') | KeyCode::Down => Command::Focus(Dir::Down),
-        KeyCode::Char('k') | KeyCode::Up => Command::Focus(Dir::Up),
-        KeyCode::Char('l') | KeyCode::Right => Command::Focus(Dir::Right),
-        KeyCode::Char('o') | KeyCode::Tab => Command::FocusCycle { forward: true },
-        KeyCode::BackTab => Command::FocusCycle { forward: false },
-        KeyCode::Char('v') => Command::ToggleSplit,
-        _ => return None,
-    })
-}
-
-/// Routes keys: a prefix key followed by a command key is a command for
+/// Routes keys: the prefix key followed by a bound key is a command for
 /// termos; everything else goes to the app. Pressing the prefix twice, or
-/// `prefix a`, sends the prefix key itself to the app.
+/// the prefix and a `send_prefix` key, sends the prefix key itself to the
+/// app. Any other key after the prefix (such as Esc) cancels it.
 pub struct Router {
-    prefix: KeyEvent,
+    keys: Keymap,
     armed: bool,
 }
 
 impl Default for Router {
     fn default() -> Self {
-        Self::new(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL))
+        Self::new(Keymap::default())
     }
 }
 
 impl Router {
-    pub fn new(prefix: KeyEvent) -> Self {
-        Self {
-            prefix,
-            armed: false,
-        }
+    pub fn new(keys: Keymap) -> Self {
+        Self { keys, armed: false }
     }
 
     /// True between the prefix key and the command key.
@@ -86,13 +64,19 @@ impl Router {
         if key.kind == KeyEventKind::Release {
             return Action::None;
         }
-        let is_prefix = same_key(&key, &self.prefix);
+        let is_prefix = self.keys.prefix.matches(&key);
         if self.armed {
             self.armed = false;
-            if is_prefix || key.code == KeyCode::Char('a') && key.modifiers.is_empty() {
-                return encode_key(&self.prefix, mode).map_or(Action::None, Action::Write);
+            let send_prefix =
+                || encode_key(&self.keys.prefix.event(), mode).map_or(Action::None, Action::Write);
+            if is_prefix {
+                return send_prefix();
             }
-            return command_for(&key).map_or(Action::None, Action::Command);
+            return match self.keys.lookup(&key) {
+                Some(Binding::Command(cmd)) => Action::Command(cmd),
+                Some(Binding::SendPrefix) => send_prefix(),
+                None => Action::None,
+            };
         }
         if is_prefix {
             self.armed = true;
@@ -100,14 +84,6 @@ impl Router {
         }
         encode_key(&key, mode).map_or(Action::None, Action::Write)
     }
-}
-
-fn same_key(a: &KeyEvent, b: &KeyEvent) -> bool {
-    let norm = |k: &KeyEvent| match k.code {
-        KeyCode::Char(c) => KeyCode::Char(c.to_ascii_lowercase()),
-        other => other,
-    };
-    norm(a) == norm(b) && a.modifiers - KeyModifiers::SHIFT == b.modifiers - KeyModifiers::SHIFT
 }
 
 /// The xterm modifier parameter: 1 + shift + 2·alt + 4·ctrl.
@@ -354,6 +330,41 @@ mod tests {
         assert_eq!(
             r.key(key(KeyCode::Char('x'), NONE), mode),
             Action::Write(b"x".to_vec())
+        );
+    }
+
+    #[test]
+    fn configured_keys() {
+        let mode = TermMode::empty();
+        let keys = crate::config::Config::parse(
+            "[keys]\nprefix = \"Ctrl-b\"\nquit = \"Q\"\nnew_window = \"n\"\nsend_prefix = \"b\"\n",
+        )
+        .unwrap()
+        .keys;
+        let mut r = Router::new(keys);
+        // The old prefix is just a key now.
+        assert_eq!(
+            r.key(key(KeyCode::Char('a'), CTRL), mode),
+            Action::Write(vec![1])
+        );
+        r.key(key(KeyCode::Char('b'), CTRL), mode);
+        assert_eq!(
+            r.key(key(KeyCode::Char('Q'), KeyModifiers::SHIFT), mode),
+            Action::Command(Command::Quit)
+        );
+        r.key(key(KeyCode::Char('b'), CTRL), mode);
+        assert_eq!(r.key(key(KeyCode::Char('q'), NONE), mode), Action::None);
+        r.key(key(KeyCode::Char('b'), CTRL), mode);
+        assert_eq!(
+            r.key(key(KeyCode::Char('n'), NONE), mode),
+            Action::Command(Command::NewWindow)
+        );
+        r.key(key(KeyCode::Char('b'), CTRL), mode);
+        assert_eq!(r.key(key(KeyCode::Enter, NONE), mode), Action::None);
+        r.key(key(KeyCode::Char('b'), CTRL), mode);
+        assert_eq!(
+            r.key(key(KeyCode::Char('b'), NONE), mode),
+            Action::Write(vec![2])
         );
     }
 

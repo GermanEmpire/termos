@@ -4,11 +4,11 @@ A keyboard-first window manager for terminal (TUI) apps, written in Rust.
 Each app runs in its own PTY and is shown in a tiled or floating window.
 termos works inside a normal terminal emulator and on a bare Linux TTY.
 
-**Status: version 0.0.2 (tiling).** termos takes over the terminal and
-shows each program in its own tiled window, with its own PTY and terminal
-emulator. It exits when the last window closes. Window controls (move,
-resize, zoom, floating, workspaces), config, menus and the systemd unit
-come in later versions. See [CHANGELOG.md](CHANGELOG.md).
+**Status: version 0.0.3 (configuration).** termos takes over the terminal
+and shows each program in its own tiled window, with its own PTY and
+terminal emulator. It exits when the last window closes. Colours and keys
+come from a config file. Window controls (move, resize, zoom, floating,
+workspaces), menus and the systemd unit come in later versions. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Build and run
 
@@ -18,7 +18,8 @@ cargo build --release
 ./target/release/termos -- htop    # runs a given program in the first window
 ```
 
-Press `Ctrl-a`, then a key. The bar along the bottom of the screen lists
+Press `Ctrl-a`, then a key (these are the defaults; see
+[Configuration](#configuration) to change them). The bar along the bottom of the screen lists
 these keys, and lights up (as does the focused window's title bar) while
 `Ctrl-a` waits for its key. Any other key, such as `Esc`, cancels.
 
@@ -44,6 +45,61 @@ and `COLORTERM=truecolor`; termos fits colours to the host itself (16 on the
 Linux console, 256 or true colour in emulators). Set `TERMOS_COLORS` to
 `16`, `256` or `truecolor` to override the detection.
 
+## Configuration
+
+termos reads `~/.config/termos/config.toml` (or
+`$XDG_CONFIG_HOME/termos/config.toml`, or the file given with
+`--config FILE`). The first time termos runs it creates that file with
+the defaults above, every setting commented, ready to edit. It never
+replaces a file that is already there. To check your changes without
+starting termos:
+
+```sh
+termos --check-config
+```
+
+Every setting is optional. A small example:
+
+```toml
+[keys]
+prefix = "Ctrl-b"           # instead of Ctrl-a
+send_prefix = "b"           # Ctrl-b b sends Ctrl-b to the app
+new_window = ["n", "Enter"]
+quit = "Q"
+close = []                  # no key closes windows
+
+[colors]
+border_focused = { fg = "magenta", bold = true }
+bar = { fg = "black", bg = "green" }
+bar_key = "red"
+```
+
+Keys are written like `x`, `Q`, `Enter`, `Tab`, `Shift-Tab`, `Esc`,
+`Space`, `Left`, `PageUp`, `F5`, with `Ctrl-`, `Alt-` or `Shift-` in
+front. The commands are `new_window`, `close`, `focus_left`,
+`focus_down`, `focus_up`, `focus_right`, `focus_next`, `focus_prev`,
+`toggle_split`, `quit` and `send_prefix`; each takes a key or a list.
+
+Colour entries are `border`, `border_focused`, `title`, `title_focused`,
+`badge`, `bar`, `bar_key` and `bar_armed`. Each is a colour for the text,
+or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
+(`black` ... `white`, `light-red`, `dark-gray`, `default`), palette
+numbers 0-255, or `#rrggbb`; termos fits them to the terminal, so a bare
+Linux console gets the nearest of its 16 colours.
+[config.example.toml](config.example.toml) lists every setting with its
+default.
+
+A mistake in the file stops termos before it takes over the screen, and
+says where:
+
+```
+termos: in the config file /home/you/.config/termos/config.toml: TOML parse error at line 3, column 8
+  |
+3 | quit = "Hyper-q"
+  |        ^^^^^^^^^
+unknown modifier `hyper` in `Hyper-q` (use Ctrl, Alt or Shift)
+```
+
 ## How it fits together
 
 | Module | Job |
@@ -52,6 +108,7 @@ Linux console, 256 or true colour in emulators). Set `TERMOS_COLORS` to
 | `pane` | One window's screen state: an `alacritty_terminal::Term` fed by the app's output. No I/O. |
 | `render` | Draws panes and window frames into a ratatui buffer; ratatui sends only changed cells. |
 | `color` | Maps terminal colours to the host's colour depth. |
+| `config` | Reads `config.toml`: key bindings and the colour theme, with clear errors. |
 | `input` | Prefix key routing and xterm key encoding for the PTY. |
 | `pty` | Spawns the app in a PTY (portable-pty), with reader and wait threads. |
 | `host` | Raw mode, alternate screen, restoring the terminal on exit, signal or panic. |
@@ -63,5 +120,5 @@ Linux console, 256 or true colour in emulators). Set `TERMOS_COLORS` to
 cargo test
 ```
 
-Unit tests cover the layout tree, the emulator glue, rendering, colour
+Unit tests cover the config file, the layout tree, the emulator glue, rendering, colour
 mapping, key encoding and spawning a real PTY.
