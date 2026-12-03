@@ -13,7 +13,8 @@ shell = ""
 [desktop]
 # A text file drawn in the middle of the empty desktop (any ASCII art).
 # A relative path is next to this file; "~/" is your home directory.
-# Without the file the desktop just says "termos". Its colour is
+# Without the file the desktop shows the termos logo with the version under
+# it (plain "termos" on a screen too small for the logo). Its colour is
 # `wallpaper` in the colour scheme (see [colors] below).
 wallpaper = "wallpaper.txt"
 # The shortcut bar along the bottom. false hides it completely and gives

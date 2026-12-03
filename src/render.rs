@@ -10,7 +10,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Widget};
 
 use crate::color::{self, ColorDepth};
-use crate::config::{Key, Keymap, Theme};
+use crate::config::{self as cfg, Key, Keymap, Theme, Wallpaper};
 use crate::input::Mode;
 use crate::pane::Pane;
 
@@ -460,6 +460,45 @@ pub fn draw_top_bar(bar: &TopBar, theme: &Theme, area: Rect, buf: &mut Buffer) {
         let x = ((total - mw) / 2).clamp(lw, total - rw - mw);
         middle.render(Rect::new(area.x + x, area.y, mw, 1), buf);
     }
+}
+
+/// Draw the desktop's wallpaper on `area`: the user's picture as it is,
+/// or the built-in logo with the termos version under it. When the logo
+/// (and its version line) does not fit, plain `termos` stands in.
+pub fn draw_desktop(wallpaper: &Wallpaper, style: Style, area: Rect, buf: &mut Buffer) {
+    match wallpaper {
+        Wallpaper::Custom(lines) => draw_wallpaper(lines, style, area, buf),
+        Wallpaper::Builtin => draw_wallpaper(&builtin_wallpaper(area), style, area, buf),
+    }
+}
+
+/// The built-in wallpaper's lines for a screen of `area`'s size: the logo,
+/// a blank line and the version, or `termos` and the version when the
+/// logo would not fit whole.
+fn builtin_wallpaper(area: Rect) -> Vec<String> {
+    static LOGO: std::sync::LazyLock<Vec<String>> =
+        std::sync::LazyLock::new(|| cfg::wallpaper_lines(cfg::DEFAULT_WALLPAPER));
+    let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+    let width = |lines: &[String]| {
+        lines
+            .iter()
+            .map(|l| Line::from(l.as_str()).width())
+            .max()
+            .unwrap_or(0)
+    };
+    let logo_width = width(&LOGO);
+    let (mut lines, gap) =
+        if logo_width <= area.width as usize && LOGO.len() + 2 <= area.height as usize {
+            (LOGO.clone(), true)
+        } else {
+            (cfg::wallpaper_lines(cfg::DEFAULT_WALLPAPER_SMALL), false)
+        };
+    let w = width(&lines).max(version.len());
+    if gap {
+        lines.push(String::new());
+    }
+    lines.push(format!("{}{version}", " ".repeat((w - version.len()) / 2)));
+    lines
 }
 
 /// Draw the wallpaper centred on `area`. A picture bigger than the area is
@@ -989,6 +1028,25 @@ mod tests {
         for (x, y) in [(2, 0), (1, 1), (2, 1), (4, 1)] {
             assert_eq!(buf[(x, y)].fg, Color::Green, "({x}, {y})");
             assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
+        }
+    }
+
+    #[test]
+    fn builtin_wallpaper_falls_back_to_the_name() {
+        let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+        // Big enough: the logo, a blank line, the version centred under it.
+        let lines = builtin_wallpaper(Rect::new(0, 0, 200, 50));
+        assert!(lines.len() > 3);
+        assert!(lines[lines.len() - 2].is_empty());
+        let last = lines.last().unwrap();
+        assert_eq!(last.trim_start(), version);
+        assert!(last.len() > 40, "version is centred under the logo");
+        // Too narrow, or too short: just the name and the version.
+        for area in [Rect::new(0, 0, 80, 50), Rect::new(0, 0, 200, 10)] {
+            let lines = builtin_wallpaper(area);
+            assert_eq!(lines[0], "termos");
+            assert_eq!(lines[1].trim_start(), version);
+            assert_eq!(lines.len(), 2);
         }
     }
 
