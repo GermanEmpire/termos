@@ -1667,7 +1667,7 @@ dependencies = [
 
 [[package]]
 name = "termos"
-version = "0.2.0-beta.2"
+version = "0.2.0-beta.3"
 dependencies = [
  "alacritty_terminal",
  "anyhow",

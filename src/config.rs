@@ -41,6 +41,8 @@ pub struct Config {
     pub console: crate::console::ConsoleConfig,
     /// The bar along the top and its modules.
     pub bar: BarConfig,
+    /// `[notifications]`: popups for battery, network, volume, config.
+    pub notifications: crate::notify::NotifyConfig,
     pub keys: Keymap,
     /// `[colors]` as written: a scheme name and the entries set on top.
     #[serde(rename = "colors")]
@@ -264,6 +266,7 @@ impl Config {
         config.keys.check()?;
         config.console.check()?;
         config.bar.check()?;
+        config.notifications.check()?;
         config.launcher.check()?;
         config.power.check()?;
         Ok(config)
@@ -836,6 +839,11 @@ theme_entries!(
     menu_detail,
     menu_error,
     menu_icon,
+    notification,
+    notification_border,
+    notification_title,
+    notification_warning,
+    notification_bar,
 );
 
 fn opt_style<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Style>, D::Error> {
@@ -894,6 +902,17 @@ impl Default for Theme {
             menu_detail: Style::new().fg(Color::DarkGray),
             menu_error: Style::new().fg(Color::Red).add_modifier(bold),
             menu_icon: Style::new(),
+            notification: Style::new(),
+            notification_border: Style::new().fg(Color::Cyan).add_modifier(bold),
+            notification_title: Style::new()
+                .fg(Color::Black)
+                .bg(Color::Cyan)
+                .add_modifier(bold),
+            notification_warning: Style::new()
+                .fg(Color::White)
+                .bg(Color::Red)
+                .add_modifier(bold),
+            notification_bar: Style::new().fg(Color::Cyan),
         }
     }
 }
