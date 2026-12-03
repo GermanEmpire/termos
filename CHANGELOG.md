@@ -1,12 +1,18 @@
 # Changelog
 
-## 0.0.9: colour schemes, black-and-white mode, more apps
+## 0.0.9: colour schemes, black-and-white mode, more apps, config reload
 
 - Colour schemes: the colours now live in their own files,
   `~/.config/termos/colors/<name>.toml`, and `scheme = "<name>"` under
   `[colors]` picks one. Keep as many as you like and switch with one
   line. A scheme file only needs the entries it changes. Entries under
   `[colors]` itself still work and win over the scheme.
+- Reload the config without restarting: `Ctrl-a R` (new `reload_config`
+  key, listed in `Ctrl-a ?`) reads config.toml, its colour scheme and
+  the wallpaper again and applies them, keeping every window. Keys,
+  colours, bars, clock, menus and launcher apps all change live; only
+  `[session] shell` needs a restart. A mistake shows on the shortcut bar
+  with its line and keeps the old settings.
 - termos writes two schemes to `colors/` on its first run, or when that
   directory is missing (so existing setups get them too), and never
   replaces them: `default` (the colours so far) and `black-white`.

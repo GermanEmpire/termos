@@ -54,6 +54,7 @@ fn describe(name: &str) -> &'static str {
         "windows" => "windows menu",
         "help" => "this list of keys",
         "redraw" => "draw the whole screen again",
+        "reload_config" => "read the config file again",
         "quit" => "quit termos",
         "send_prefix" => "send the prefix key to the app",
         _ => "",

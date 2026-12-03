@@ -290,6 +290,18 @@ impl Config {
     }
 }
 
+/// An error in one line, for the shortcut bar: the TOML message with
+/// its line, without the file excerpt.
+pub fn one_line(err: &anyhow::Error) -> String {
+    let text = err.root_cause().to_string();
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let what = lines.last().map_or("", |l| l.trim());
+    match lines.first().and_then(|l| l.split(" at ").nth(1)) {
+        Some(at) if lines.len() > 1 && at.starts_with("line") => format!("{at}: {what}"),
+        _ => what.to_string(),
+    }
+}
+
 /// Write the example config to `path`, creating its directory. Never
 /// replaces a file that is already there.
 pub fn write_default(path: &Path) -> std::io::Result<()> {
@@ -548,6 +560,8 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub redraw: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub reload_config: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
 }
 
@@ -587,6 +601,7 @@ impl Default for Keymap {
             windows: vec![c('w')],
             help: vec![c('?')],
             redraw: vec![Key::new(Char('l'), KeyModifiers::CONTROL)],
+            reload_config: vec![Key::plain('R')],
             quit: vec![c('q')],
         }
     }
@@ -658,6 +673,7 @@ impl Keymap {
             ),
             ("help", cmd(C::OpenMenu(MenuKind::Help)), &self.help),
             ("redraw", cmd(C::Redraw), &self.redraw),
+            ("reload_config", cmd(C::ReloadConfig), &self.reload_config),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
         ];

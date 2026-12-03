@@ -221,7 +221,8 @@ front. The commands are `new_window`, `close`, `focus_left`,
 `focus_down`, `focus_up`, `focus_right`, `focus_next`, `focus_prev`,
 `toggle_split`, `move_left`, `move_down`, `move_up`, `move_right`,
 `resize`, `zoom`, `toggle_floating`, `send_to_workspace`,
-`command_mode`, `launcher`, `power`, `windows`, `help`, `redraw`, `quit` and
+`command_mode`, `launcher`, `power`, `windows`, `help`, `redraw`,
+`reload_config`, `quit` and
 `send_prefix`; each takes a key or a list. `workspaces` is a list of up
 to nine keys, the first for workspace 1. Resize mode uses the focus keys
 for its directions.
@@ -269,8 +270,16 @@ Linux console gets the nearest of its 16 colours.
 [config.example.toml](config.example.toml) lists every setting with its
 default.
 
-A mistake in the file stops termos before it takes over the screen, and
-says where:
+`Ctrl-a R` (`reload_config`) reads the file again while termos runs,
+with its colour scheme and wallpaper, and applies it without closing a
+window: keys, colours, bars, clock, menus, launcher apps and icons all
+change at once, and the bar says `config reloaded` for a moment. Only
+`[session] shell` waits for a restart. A mistake in the file at that
+point shows on the shortcut bar with its line, and the settings in force
+stay as they were.
+
+A mistake in the file at startup stops termos before it takes over the
+screen, and says where:
 
 ```
 termos: in the config file /home/you/.config/termos/config.toml: TOML parse error at line 3, column 8

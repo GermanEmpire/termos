@@ -108,6 +108,11 @@ help = "?"
 # on the Linux console.
 redraw = "Ctrl-l"
 
+# Read this file again, with its colour scheme and wallpaper, and apply
+# it without closing any window. A mistake in it shows on the shortcut bar
+# and keeps the settings in force. Only [session] shell needs a restart.
+reload_config = "R"
+
 quit = "q"                   # quit termos, closing every window
 
 [colors]
