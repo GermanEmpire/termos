@@ -57,7 +57,7 @@ jobs:
           strip "$name/termos"
           install -m644 packaging/systemd/termos@.service "$name/systemd/"
           install -m644 packaging/profile.d/termos.sh "$name/profile.d/"
-          install -m644 README.md CHANGELOG.md config.example.toml "$name/"
+          install -m644 README.md CHANGELOG.md LICENSE config.example.toml "$name/"
           install -m644 docs/*.md "$name/docs/"
           file "$name/termos" | grep -q 'static'
           "$name/termos" --version

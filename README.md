@@ -141,3 +141,8 @@ are in [docs/login.md](docs/login.md).
 - [Starting at login](docs/login.md): the systemd service, login shell and profile setups
 - [Architecture](docs/architecture.md): how the code fits together, and tests
 - [Changelog](CHANGELOG.md)
+
+## License
+
+termos is free software under the [GNU General Public License v3.0](LICENSE)
+or (at your option) any later version.

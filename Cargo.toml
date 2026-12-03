@@ -3,6 +3,7 @@ name = "termos"
 version = "0.2.0-beta.1"
 edition = "2024"
 authors = ["GermanEmpire"]
+license = "GPL-3.0-or-later"
 description = "A keyboard-first window manager for terminal apps"
 repository = "https://github.com/GermanEmpire/termos"
 readme = "README.md"
@@ -38,5 +39,6 @@ assets = [
     ["config.example.toml", "usr/share/doc/termos/", "644"],
     ["README.md", "usr/share/doc/termos/", "644"],
     ["CHANGELOG.md", "usr/share/doc/termos/", "644"],
+    ["LICENSE", "usr/share/doc/termos/", "644"],
     ["docs/*.md", "usr/share/doc/termos/docs/", "644"],
 ]
