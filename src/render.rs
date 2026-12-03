@@ -671,7 +671,7 @@ mod tests {
         assert_eq!(
             row(&buf, 0).trim_end(),
             " Ctrl-b then  n new  Space apps  ? keys  Left/j/k/Right focus  z zoom  f float  r resize  \
-             F1-F3 workspace  m send to  t toggle mode  o next  v split  w windows  p power  q quit"
+             F1-F3 workspace  m send to  t toggle mode  o next  v split  w windows  p power  Q quit"
         );
         assert_eq!(buf[(199, 0)].bg, Color::Red);
         // Keys keep the bar's background under their own colour.
@@ -693,9 +693,9 @@ mod tests {
         let buf = hints(Mode::Normal, 200);
         assert_eq!(
             row(&buf, 0).trim_end(),
-            " Ctrl-a then  Enter new  Space apps  ? keys  x close  hjkl focus  HJKL move  z zoom  f float  \
+            " Ctrl-a then  Enter new  Space apps  ? keys  q close  hjkl focus  HJKL move  z zoom  f float  \
              r resize  1-9 workspace  m send to  t toggle mode  o next  v split  w windows  \
-             p power  q quit"
+             p power  Q quit"
         );
         // The whole line is the bar's colour, padding included.
         assert_eq!(buf[(199, 0)].bg, Color::Blue);

@@ -578,7 +578,7 @@ impl Default for Keymap {
             prefix_toggles: true,
             send_prefix: vec![c('a')],
             new_window: vec![k(Enter), c('c')],
-            close: vec![c('x')],
+            close: vec![c('q')],
             focus_left: vec![c('h'), k(Left)],
             focus_down: vec![c('j'), k(Down)],
             focus_up: vec![c('k'), k(Up)],
@@ -602,7 +602,7 @@ impl Default for Keymap {
             help: vec![c('?')],
             redraw: vec![Key::new(Char('l'), KeyModifiers::CONTROL)],
             reload_config: vec![Key::plain('R')],
-            quit: vec![c('q')],
+            quit: vec![c('Q')],
         }
     }
 }
@@ -1306,6 +1306,10 @@ mod tests {
         let ev = |code| KeyEvent::new(code, KeyModifiers::NONE);
         assert_eq!(
             keys.lookup(&ev(KeyCode::Char('q'))),
+            Some(Binding::Command(Command::Close))
+        );
+        assert_eq!(
+            keys.lookup(&KeyEvent::new(KeyCode::Char('Q'), KeyModifiers::SHIFT)),
             Some(Binding::Command(Command::Quit))
         );
         assert_eq!(
@@ -1317,15 +1321,15 @@ mod tests {
 
     #[test]
     fn rejects_a_key_bound_twice() {
-        let err = Config::parse("[keys]\nquit = \"x\"\n").unwrap_err();
+        let err = Config::parse("[keys]\nquit = \"q\"\n").unwrap_err();
         assert_eq!(
             err.to_string(),
-            "[keys]: `x` is bound to both close and quit"
+            "[keys]: `q` is bound to both close and quit"
         );
         let err = Config::parse("[keys]\nprefix = \"Ctrl-b\"\nclose = \"Ctrl-b\"\n").unwrap_err();
         assert!(err.to_string().contains("is the prefix key"), "{err}");
         // The same key twice in one list is fine.
-        Config::parse("[keys]\nquit = [\"q\", \"q\"]\n").unwrap();
+        Config::parse("[keys]\nquit = [\"Q\", \"Q\"]\n").unwrap();
         // But not for two workspaces.
         let err = Config::parse("[keys]\nworkspaces = [\"1\", \"1\"]\n").unwrap_err();
         assert!(err.to_string().contains("listed twice"), "{err}");

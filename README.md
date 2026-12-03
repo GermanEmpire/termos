@@ -38,7 +38,7 @@ any key.)
 | `w` | Open the windows menu: jump to any window on any workspace |
 | `p` | Open the power menu: log out, suspend, reboot, shut down |
 | `?` | Open the help menu: every key binding and what it does |
-| `x` | Close the focused window |
+| `q` | Close the focused window |
 | `h` `j` `k` `l` or arrows | Focus the window to the left, below, above, right |
 | `o` or `Tab` | Focus the next window (`Shift-Tab`: the previous one) |
 | `v` | Flip the focused window's split between side by side and stacked |
@@ -49,7 +49,7 @@ any key.)
 | `1` to `9` | Show that workspace |
 | `m`, then `1` to `9` | Send the focused window to that workspace |
 | `Ctrl-l` | Draw the whole screen again (when kernel messages wrote over it on the console) |
-| `q` | Quit termos, closing every window |
+| `Q` (`Shift-q`) | Quit termos, closing every window |
 | `a` | Send `Ctrl-a` to the app |
 | `Ctrl-a`, `Esc` or `t` | Leave toggle mode |
 
@@ -75,7 +75,7 @@ otherwise. `bottom_bar = false` hides the shortcut bar completely and
 gives its line to the windows; it only comes back to show a config error
 until the next key. Programs on other workspaces
 keep running. termos keeps running when the last window closes; quit it
-with `Ctrl-a q`.
+with `Ctrl-a Q`.
 
 ## Menus
 
@@ -367,7 +367,7 @@ boots straight into termos.
 
 What happens when:
 
-- **You quit termos** (`Ctrl-a q`, or Log out in the power menu): the TTY
+- **You quit termos** (`Ctrl-a Q`, or Log out in the power menu): the TTY
   shows the normal login prompt until the next boot.
 - **Shutdown, reboot, or `systemctl stop`:** termos closes every window
   (the programs get a hang-up, as when a terminal closes) and puts the

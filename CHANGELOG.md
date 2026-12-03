@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.1: q closes, Q quits
+
+- `Ctrl-a q` now closes the focused window (was `x`), and `Ctrl-a Q`
+  (`Shift-q`) quits termos (was `q`). `x` is free again. The help menu
+  (`Ctrl-a ?`), the shortcut bar, `termos --help` and the example config
+  show the new keys.
+- If your config.toml sets `quit = "q"` or `close = "x"` itself, those
+  lines still win; remove them to get the new defaults. A config that
+  sets `quit = "q"` but not `close` now clashes with the new `close`
+  default and termos says so with the line; set `close` too, or drop it.
+
 ## 0.0.9: colour schemes, black-and-white mode, more apps, config reload
 
 - Colour schemes: the colours now live in their own files,

@@ -27,7 +27,7 @@ Usage: termos [OPTIONS] [--] [COMMAND [ARGS...]]
 
 Starts on an empty desktop with the wallpaper, or with COMMAND in the
 first window when one is given. New windows run $SHELL. termos keeps
-running when the last window closes; Ctrl-a q quits.
+running when the last window closes; Ctrl-a Q quits.
 
 Ctrl-a turns toggle mode on: every key below is then a termos command,
 until Ctrl-a or Esc turns it off. (prefix_toggles = false in the config
@@ -38,7 +38,7 @@ makes Ctrl-a take one key instead.) Default keys, all changeable:
   p               open the power menu: log out, suspend, reboot, shut down
   Ctrl-l          draw the whole screen again
   R               read the config file again (keeps every window)
-  x               close the focused window
+  q               close the focused window
   h j k l         focus the window left, down, up, right (arrows too)
   o, Tab          focus the next window (Shift-Tab: previous)
   v               flip the focused split: side by side or stacked
@@ -48,7 +48,7 @@ makes Ctrl-a take one key instead.) Default keys, all changeable:
   f               float the focused window, or tile it again
   1 to 9          show that workspace
   m, then 1 to 9  send the focused window to that workspace
-  q               quit termos, closing every window
+  Q               quit termos, closing every window
   a               send Ctrl-a to the app
   Ctrl-a, Esc, t  leave toggle mode
 
