@@ -200,7 +200,7 @@ quit = "Q"                   # quit termos, closing every window
 #   "default"      cyan and yellow on blue bars
 #   "black-white"  no colour: black, white, grey, bold and reverse video
 #   "purple"       violet bars, pink-violet focus, gold highlights
-#   "green"        green bars, bright green focus, lime highlights
+#   "green"        green bars with black text, bright green focus
 #   "blue"         deep blue bars, sky-blue focus, aqua highlights
 #   "red"          dark red bars, bright red focus, amber highlights
 #   "orange"       rust bars, orange focus, sky-blue highlights

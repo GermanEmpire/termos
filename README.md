@@ -275,7 +275,8 @@ termos writes its schemes there the first time it runs (or when the
   picked menu line are in reverse video; workspaces with windows are
   bold, empty ones grey.
 - `purple`: violet bars, pink-violet focus and gold highlights.
-- `green`: green bars, bright green focus and lime highlights.
+- `green`: green bars with black text, bright green focus and lime
+  highlights.
 - `blue`: deep blue bars, sky-blue focus and aqua highlights.
 - `red`: dark red bars, bright red focus and amber highlights.
 - `orange`: rust bars, orange focus and sky-blue highlights.

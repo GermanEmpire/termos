@@ -1,4 +1,5 @@
-# termos colour scheme "green": green bars, bright green focus and lime highlights.
+# termos colour scheme "green": green bars with black text, bright green focus
+# and lime highlights.
 #
 # Pick it with `scheme = "green"` under [colors] in config.toml. The
 # colours are #rrggbb; termos fits them to the terminal, so on a bare
@@ -12,22 +13,22 @@ border_focused = { fg = "#50f050", bold = true }      # the focused window's fra
 title = {}                                            # unfocused window titles
 title_focused = { fg = "black", bg = "#50f050", bold = true }  # the focused window's title
 badge = { fg = "#e6f05a", bold = true }               # "Ctrl-a" on the title while it waits
-bar = { fg = "#eaf2ec", bg = "#1a7f37" }              # the shortcut bar
-bar_key = { fg = "#e6f05a", bold = true }             # keys on the shortcut bar
+bar = { fg = "black", bg = "#2ea043" }                # the shortcut bar
+bar_key = { fg = "black", bold = true }               # keys on the shortcut bar
 bar_armed = { fg = "black", bg = "#e6f05a", bold = true }  # the bar's start while termos waits for a key
-top_bar = { fg = "#eaf2ec", bg = "#1a7f37" }          # the workspace bar along the top
-workspace_empty = "#7a8a7e"                           # a workspace with no windows
-workspace_occupied = { fg = "#e6f05a", bold = true }  # a workspace with windows
+top_bar = { fg = "black", bg = "#2ea043" }            # the workspace bar along the top
+workspace_empty = "#4d6653"                           # a workspace with no windows
+workspace_occupied = { fg = "black", bold = true }    # a workspace with windows
 workspace_active = { fg = "black", bg = "#50f050", bold = true }  # the workspace on screen
 mode = { fg = "black", bg = "#e6f05a", bold = true }  # the mode indicator on the top bar
-clock = { fg = "#e6f05a", bold = true }               # the clock on the top bar
-cpu = "#eaf2ec"                                       # the cpu module on the top bar
-ram = "#eaf2ec"                                       # the ram module
-storage = "#eaf2ec"                                   # the storage module
-network = "#eaf2ec"                                   # the network module
-battery = "#eaf2ec"                                   # the battery module
-volume = "#eaf2ec"                                    # the volume module
-volume_muted = "#7a8a7e"                              # the volume module while muted
+clock = { fg = "black", bold = true }                 # the clock on the top bar
+cpu = "black"                                         # the cpu module on the top bar
+ram = "black"                                         # the ram module
+storage = "black"                                     # the storage module
+network = "black"                                     # the network module
+battery = "black"                                     # the battery module
+volume = "black"                                      # the volume module
+volume_muted = "#4d6653"                              # the volume module while muted
 bar_warning = { fg = "white", bg = "#d7263d", bold = true }  # a module past its warn level, or offline
 wallpaper = "#50f050"                                 # the desktop's picture
 
