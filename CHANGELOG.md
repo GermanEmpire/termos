@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.0.5: app launcher
+
+- App launcher: `Ctrl-a Space` (or `Ctrl-a d`) opens a menu of apps in
+  the middle of the screen. Type to filter it (best matches first),
+  `Up`/`Down` to pick, `Enter` to open the app in a new window, `Esc` to
+  close it. Toggle mode turns off after an app opens, so typing goes to
+  it. The shortcut bar shows the menu's keys while it is open.
+- The apps come from `[launcher] apps` in the config, each a name, a
+  command (a string or a list; `""` is your shell), an optional
+  description and `float = true` to open it floating. The default list
+  is a shell, htop, btop, top, Midnight Commander, ranger, nano, Vim,
+  Neovim and w3m; apps that are not installed are left out
+  (`hide_missing`).
+- While typing, the menu also lists every program on `$PATH` and offers
+  to run exactly what was typed (`path_commands`). A program that does
+  not exist shows an error in the menu.
+- A reusable menu framework (`src/menu/`) that the next menus, such as
+  power controls, build on: a menu is a title and items with actions,
+  and shares filtering, keys, scrolling and drawing (plain ASCII on a
+  bare TTY).
+- New config: the `launcher` key under `[keys]`, the `[launcher]` table,
+  and the colours `menu`, `menu_border`, `menu_title`, `menu_selected`,
+  `menu_detail` and `menu_error`. A config file from 0.0.4 keeps working
+  and gets these at their defaults.
+
 ## 0.0.4: window controls
 
 - Move windows: `Ctrl-a` then `H` `J` `K` `L` (or `Shift`-arrows) swaps

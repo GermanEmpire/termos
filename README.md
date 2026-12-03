@@ -4,13 +4,14 @@ A keyboard-first window manager for terminal (TUI) apps, written in Rust.
 Each app runs in its own PTY and is shown in a tiled or floating window.
 termos works inside a normal terminal emulator and on a bare Linux TTY.
 
-**Status: version 0.0.4 (window controls).** termos takes over the
+**Status: version 0.0.5 (app launcher).** termos takes over the
 terminal and shows each program in its own tiled or floating window, with
 its own PTY and terminal emulator, on nine workspaces. Windows can be
-moved, resized and zoomed. It starts on an empty desktop with an ASCII
-wallpaper and runs until you quit it. Colours
-and keys come from a config file. Menus and the systemd unit come in
-later versions. See [CHANGELOG.md](CHANGELOG.md).
+moved, resized and zoomed, and an app launcher menu opens programs. It
+starts on an empty desktop with an ASCII wallpaper and runs until you
+quit it. Colours, keys and the launcher's apps come from a config file.
+More menus (such as power controls) and the systemd unit come in later
+versions. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Build and run
 
@@ -31,6 +32,7 @@ any key.)
 | Key | Action |
 | --- | --- |
 | `Enter` or `c` | Open a new window (your shell) next to the focused one, in the same directory |
+| `Space` or `d` | Open the app launcher (see [App launcher](#app-launcher)) |
 | `x` | Close the focused window |
 | `h` `j` `k` `l` or arrows | Focus the window to the left, below, above, right |
 | `o` or `Tab` | Focus the next window (`Shift-Tab`: the previous one) |
@@ -59,6 +61,35 @@ ones (`top_bar = false` under `[desktop]` hides it; the shortcut bar then
 lists the workspaces in use on its right). Programs on other workspaces
 keep running. termos keeps running when the last window closes; quit it
 with `Ctrl-a q`.
+
+## App launcher
+
+`Ctrl-a Space` (or `Ctrl-a d`) opens the app launcher, a menu in the
+middle of the screen. Type to filter it, pick with `Up`/`Down` (also
+`Tab`, `Ctrl-n`/`Ctrl-p`, `PageUp`/`PageDown`, `Home`/`End`), and press
+`Enter` to open the app in a new window next to the focused one. `Esc`
+(or `Ctrl-a`) closes the menu. `Backspace` deletes a letter, `Ctrl-w` a
+word and `Ctrl-u` the whole filter. After an app opens, toggle mode is
+off, so you can type into it straight away.
+
+The menu lists the apps under `[launcher]` in the config, leaving out
+those that are not installed. While you type it also lists every program
+on `$PATH`, and its last line runs exactly what you typed (`run: htop -d
+10`). A program that does not exist shows an error in the menu instead.
+Add your own apps like this (setting `apps` replaces the default list):
+
+```toml
+[launcher]
+apps = [
+  { name = "Shell", command = "" },             # "" is your shell
+  { name = "htop", command = "htop -d 10", description = "processes" },
+  { name = "Notes", command = ["nano", "/home/you/notes.txt"], float = true },
+]
+```
+
+The menu is the base for the other menus termos will get (power
+controls and so on): each is a list of items with an action, sharing the
+same filter, keys, look and colours (`menu*` under `[colors]`).
 
 ## Wallpaper
 
@@ -113,15 +144,16 @@ front. The commands are `new_window`, `close`, `focus_left`,
 `focus_down`, `focus_up`, `focus_right`, `focus_next`, `focus_prev`,
 `toggle_split`, `move_left`, `move_down`, `move_up`, `move_right`,
 `resize`, `zoom`, `toggle_floating`, `send_to_workspace`,
-`command_mode`, `quit` and
+`command_mode`, `launcher`, `quit` and
 `send_prefix`; each takes a key or a list. `workspaces` is a list of up
 to nine keys, the first for workspace 1. Resize mode uses the focus keys
 for its directions.
 
 Colour entries are `border`, `border_focused`, `title`, `title_focused`,
 `badge`, `bar`, `bar_key`, `bar_armed`, `top_bar`, `workspace_empty`,
-`workspace_occupied`, `workspace_active`
-and `wallpaper`. Each is a colour for the text,
+`workspace_occupied`, `workspace_active`, `wallpaper`, and for menus
+`menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail` and
+`menu_error`. Each is a colour for the text,
 or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
 (`black` ... `white`, `light-red`, `dark-gray`, `default`), palette
 numbers 0-255, or `#rrggbb`; termos fits them to the terminal, so a bare
@@ -151,6 +183,7 @@ unknown modifier `hyper` in `Hyper-q` (use Ctrl, Alt or Shift)
 | `color` | Maps terminal colours to the host's colour depth. |
 | `config` | Reads `config.toml`: key bindings and the colour theme, with clear errors. |
 | `input` | Prefix key routing and xterm key encoding for the PTY. |
+| `menu` | The menu framework (filter, pick, draw) and the app launcher built on it (`menu/launcher.rs`). |
 | `pty` | Spawns the app in a PTY (portable-pty), with reader and wait threads. |
 | `host` | Raw mode, alternate screen, restoring the terminal on exit, signal or panic. |
 | `app` | The windows and the tokio event loop: one channel, one redraw per frame at most. |

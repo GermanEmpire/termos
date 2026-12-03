@@ -1,0 +1,324 @@
+//! The application launcher: a menu of the apps listed under `[launcher]`
+//! in the config, plus (when typing) every program on `$PATH`, plus "run
+//! what I typed". Picking one opens it in a new window.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::path::Path;
+
+use serde::Deserialize;
+use serde::de::{self, Deserializer, SeqAccess, Visitor};
+
+use super::{Menu, MenuAction, MenuItem};
+
+/// The `[launcher]` table.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Launcher {
+    /// The apps listed, in this order. Setting `apps` replaces the whole
+    /// default list.
+    pub apps: Vec<App>,
+    /// Leave out apps whose program is not installed.
+    pub hide_missing: bool,
+    /// While typing, also list every program on `$PATH`, and offer to run
+    /// exactly what was typed.
+    pub path_commands: bool,
+}
+
+/// One app in the launcher.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct App {
+    /// What the menu says.
+    pub name: String,
+    /// The program and its arguments: a string split at spaces, or a list.
+    /// Empty runs the shell (`$SHELL`).
+    #[serde(default, deserialize_with = "argv")]
+    pub command: Vec<String>,
+    /// Grey text next to the name; the command when empty.
+    #[serde(default)]
+    pub description: String,
+    /// Open it in a floating window instead of a tiled one.
+    #[serde(default)]
+    pub float: bool,
+}
+
+impl App {
+    fn new(name: &str, command: &str, description: &str) -> Self {
+        Self {
+            name: name.into(),
+            command: split(command),
+            description: description.into(),
+            float: false,
+        }
+    }
+}
+
+impl Default for Launcher {
+    fn default() -> Self {
+        Self {
+            apps: vec![
+                App::new("Shell", "", "a new shell"),
+                App::new("htop", "htop", "processes"),
+                App::new("btop", "btop", "processes"),
+                App::new("top", "top", "processes"),
+                App::new("Midnight Commander", "mc", "files"),
+                App::new("ranger", "ranger", "files"),
+                App::new("nano", "nano", "editor"),
+                App::new("Vim", "vim", "editor"),
+                App::new("Neovim", "nvim", "editor"),
+                App::new("w3m", "w3m https://duckduckgo.com/lite", "web browser"),
+            ],
+            hide_missing: true,
+            path_commands: true,
+        }
+    }
+}
+
+impl Launcher {
+    /// Check what serde cannot: every app has a name.
+    pub fn check(&self) -> anyhow::Result<()> {
+        for (i, app) in self.apps.iter().enumerate() {
+            if app.name.trim().is_empty() {
+                anyhow::bail!("[launcher] apps: app {} has no name", i + 1);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Split a command line at spaces.
+fn split(command: &str) -> Vec<String> {
+    command.split_whitespace().map(str::to_string).collect()
+}
+
+/// Deserialize a command: a string split at spaces, or a list of strings.
+fn argv<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    struct V;
+    impl<'de> Visitor<'de> for V {
+        type Value = Vec<String>;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str(r#"a command such as "htop -d 10", or a list such as ["htop", "-d", "10"]"#)
+        }
+        fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(split(v))
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some(arg) = seq.next_element::<String>()? {
+                out.push(arg);
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_any(V)
+}
+
+/// Build the launcher menu. Looks at `$PATH` once, when it opens, so newly
+/// installed programs show up the next time.
+pub fn menu(config: &Launcher) -> Menu {
+    let dirs = path_dirs();
+    let mut items = Vec::new();
+    for app in &config.apps {
+        if config.hide_missing && !app.command.is_empty() && !installed(&app.command[0], &dirs) {
+            continue;
+        }
+        let detail = if !app.description.is_empty() {
+            app.description.clone()
+        } else if app.command.is_empty() {
+            "shell".into()
+        } else {
+            app.command.join(" ")
+        };
+        items.push(MenuItem::new(
+            &app.name,
+            detail,
+            MenuAction::Open {
+                argv: app.command.clone(),
+                float: app.float,
+            },
+        ));
+    }
+    let mut menu = if config.path_commands {
+        // Programs the list already has are not listed twice.
+        let listed: BTreeSet<&str> = config
+            .apps
+            .iter()
+            .filter_map(|a| a.command.first())
+            .map(|p| p.as_str())
+            .collect();
+        for program in programs(&dirs) {
+            if listed.contains(program.as_str()) {
+                continue;
+            }
+            items.push(MenuItem {
+                hidden: true,
+                ..MenuItem::new(
+                    &program,
+                    "program",
+                    MenuAction::Open {
+                        argv: vec![program.clone()],
+                        float: false,
+                    },
+                )
+            });
+        }
+        Menu::new("Apps", items).with_typed(typed)
+    } else {
+        Menu::new("Apps", items)
+    };
+    if menu.shown().next().is_none() && !config.path_commands {
+        menu.set_error("no apps: add some under [launcher] in the config");
+    }
+    menu
+}
+
+/// "Run what I typed", listed after the matches.
+fn typed(text: &str) -> Option<MenuItem> {
+    let argv = split(text);
+    if argv.is_empty() {
+        return None;
+    }
+    Some(MenuItem::new(
+        format!("run: {}", argv.join(" ")),
+        "command",
+        MenuAction::Open { argv, float: false },
+    ))
+}
+
+/// The `$PATH` directories.
+pub fn path_dirs() -> Vec<std::path::PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).collect()
+}
+
+/// Whether `program` can be run: a path to an executable, or the name of
+/// one in a `$PATH` directory.
+pub fn installed(program: &str, dirs: &[std::path::PathBuf]) -> bool {
+    if program.contains('/') {
+        return is_executable(Path::new(program));
+    }
+    dirs.iter().any(|d| is_executable(&d.join(program)))
+}
+
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// Every program in the `$PATH` directories, sorted, each name once.
+fn programs(dirs: &[std::path::PathBuf]) -> Vec<String> {
+    let mut names = BTreeSet::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if !name.starts_with('.') && is_executable(&entry.path()) {
+                names.insert(name);
+            }
+        }
+    }
+    names.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_split_or_list() {
+        #[derive(Deserialize)]
+        struct T {
+            apps: Vec<App>,
+        }
+        let t: T = toml::from_str(
+            r#"apps = [
+                { name = "a", command = "htop  -d 10" },
+                { name = "b", command = ["sh", "-c", "echo hi; read"], float = true },
+                { name = "c" },
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(t.apps[0].command, ["htop", "-d", "10"]);
+        assert_eq!(t.apps[1].command, ["sh", "-c", "echo hi; read"]);
+        assert!(t.apps[1].float);
+        assert!(t.apps[2].command.is_empty());
+    }
+
+    #[test]
+    fn finds_programs_on_the_path() {
+        let dir = std::env::temp_dir().join(format!("termos-launcher-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("frob");
+        std::fs::write(&exe, "#!/bin/sh\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.join("notes.txt"), "").unwrap();
+        let dirs = vec![dir.clone()];
+        assert!(installed("frob", &dirs));
+        assert!(!installed("notes.txt", &dirs));
+        assert!(!installed("missing", &dirs));
+        assert!(installed(exe.to_str().unwrap(), &[]));
+        assert_eq!(programs(&dirs), ["frob"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn missing_apps_are_hidden() {
+        let config = Launcher {
+            apps: vec![
+                App::new("Shell", "", ""),
+                App::new("Nope", "termos-no-such-program", ""),
+                App::new("sh", "sh", ""),
+            ],
+            hide_missing: true,
+            path_commands: false,
+        };
+        let m = menu(&config);
+        let labels: Vec<_> = m.shown().map(|i| i.label.as_str()).collect();
+        assert_eq!(labels, ["Shell", "sh"]);
+        assert_eq!(m.shown().next().unwrap().detail, "shell");
+        let shown = Launcher {
+            hide_missing: false,
+            ..config
+        };
+        assert_eq!(menu(&shown).shown().count(), 3);
+    }
+
+    #[test]
+    fn typing_offers_to_run_it() {
+        let config = Launcher {
+            apps: vec![App::new("Shell", "", "")],
+            hide_missing: false,
+            path_commands: true,
+        };
+        let mut m = menu(&config);
+        for c in "termos-xyz --flag".chars() {
+            m.key(&ratatui::crossterm::event::KeyEvent::from(
+                ratatui::crossterm::event::KeyCode::Char(c),
+            ));
+        }
+        let last = m.shown().last().unwrap();
+        assert_eq!(last.label, "run: termos-xyz --flag");
+        assert_eq!(
+            last.action,
+            MenuAction::Open {
+                argv: vec!["termos-xyz".into(), "--flag".into()],
+                float: false
+            }
+        );
+    }
+
+    #[test]
+    fn empty_names_are_an_error() {
+        let config = Launcher {
+            apps: vec![App::new(" ", "htop", "")],
+            ..Launcher::default()
+        };
+        assert!(config.check().is_err());
+    }
+}

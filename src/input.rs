@@ -6,6 +6,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::config::{Binding, Keymap};
 use crate::layout::Dir;
+use crate::menu::MenuKind;
 
 /// What a key press means.
 #[derive(Debug, PartialEq, Eq)]
@@ -46,6 +47,8 @@ pub enum Command {
     Workspace(u8),
     /// Send the focused window to workspace 1 to 9.
     SendToWorkspace(u8),
+    /// Open a menu, such as the app launcher.
+    OpenMenu(MenuKind),
 }
 
 /// What the router is waiting for.
@@ -200,6 +203,17 @@ impl Router {
             }
             None => Action::None,
         }
+    }
+
+    /// Whether a key press is the prefix key.
+    pub fn is_prefix(&self, key: &KeyEvent) -> bool {
+        self.keys.prefix.matches(key)
+    }
+
+    /// Go back to passing keys to the app, leaving toggle mode too (after
+    /// an app is launched from a menu, so typing reaches it).
+    pub fn reset(&mut self) {
+        self.leave_command_mode();
     }
 
     fn leave_command_mode(&mut self) {

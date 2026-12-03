@@ -67,6 +67,10 @@ send_to_workspace = "m"
 # prefix itself switch it.
 command_mode = "t"
 
+# The app launcher: a menu of the apps under [launcher] below. Type to
+# filter, Up/Down to pick, Enter to open it in a new window, Esc to close.
+launcher = ["Space", "d"]
+
 quit = "q"                   # quit termos, closing every window
 
 [colors]
@@ -94,3 +98,37 @@ workspace_active = { fg = "black", bg = "cyan", bold = true }  # the workspace o
 # there is no wallpaper file). "default" is the terminal's own text colour;
 # try "cyan", "dark-gray" or { fg = "green", bold = true }.
 wallpaper = "default"
+
+# Menus, such as the app launcher.
+menu = {}                                             # the menu's text and background
+menu_border = { fg = "cyan", bold = true }            # its frame and the "> " prompt
+menu_title = { fg = "black", bg = "cyan", bold = true }  # the title on its frame
+menu_selected = { fg = "black", bg = "cyan", bold = true }  # the picked line
+menu_detail = "dark-gray"                             # the grey text on the right
+menu_error = { fg = "red", bold = true }              # e.g. "cannot run foo"
+
+[launcher]
+# Leave out apps that are not installed, so one list works on every machine.
+hide_missing = true
+# While you type, also list every program on $PATH, and offer to run
+# exactly what you typed ("run: htop -d 10").
+path_commands = true
+
+# The apps, in menu order. Setting apps replaces this whole list.
+#   name         what the menu says
+#   command      the program and its arguments, as "htop -d 10" or as a
+#                list ["sh", "-c", "echo hi; read"]; "" is your shell
+#   description  grey text next to the name (default: the command)
+#   float        true opens it in a floating window
+apps = [
+  { name = "Shell", command = "", description = "a new shell" },
+  { name = "htop", command = "htop", description = "processes" },
+  { name = "btop", command = "btop", description = "processes" },
+  { name = "top", command = "top", description = "processes" },
+  { name = "Midnight Commander", command = "mc", description = "files" },
+  { name = "ranger", command = "ranger", description = "files" },
+  { name = "nano", command = "nano", description = "editor" },
+  { name = "Vim", command = "vim", description = "editor" },
+  { name = "Neovim", command = "nvim", description = "editor" },
+  { name = "w3m", command = "w3m https://duckduckgo.com/lite", description = "web browser" },
+]

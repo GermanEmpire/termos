@@ -22,6 +22,8 @@ use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use crate::color::{self, ColorDepth};
 use crate::input::Command;
 use crate::layout::Dir;
+use crate::menu::MenuKind;
+use crate::menu::launcher::Launcher;
 
 /// The example config, which is also exactly the defaults.
 pub const EXAMPLE: &str = include_str!("../config.example.toml");
@@ -32,6 +34,7 @@ pub struct Config {
     pub desktop: Desktop,
     pub keys: Keymap,
     pub colors: Theme,
+    pub launcher: Launcher,
 }
 
 /// The empty desktop.
@@ -172,6 +175,7 @@ impl Config {
         let config: Self = toml::from_str(text)
             .map_err(|err| anyhow::anyhow!("{}", err.to_string().trim_end()))?;
         config.keys.check()?;
+        config.launcher.check()?;
         Ok(config)
     }
 }
@@ -424,6 +428,8 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub command_mode: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub launcher: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
 }
 
@@ -458,6 +464,7 @@ impl Default for Keymap {
             workspaces: ('1'..='9').map(c).collect(),
             send_to_workspace: vec![c('m')],
             command_mode: vec![c('t')],
+            launcher: vec![c(' '), c('d')],
             quit: vec![c('q')],
         }
     }
@@ -516,6 +523,11 @@ impl Keymap {
                 &self.send_to_workspace,
             ),
             ("command_mode", Binding::CommandMode, &self.command_mode),
+            (
+                "launcher",
+                cmd(C::OpenMenu(MenuKind::Launcher)),
+                &self.launcher,
+            ),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
         ];
@@ -629,6 +641,18 @@ pub struct Theme {
     pub workspace_active: Style,
     #[serde(deserialize_with = "style")]
     pub wallpaper: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu_border: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu_title: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu_selected: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu_detail: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu_error: Style,
 }
 
 impl Default for Theme {
@@ -654,6 +678,18 @@ impl Default for Theme {
                 .bg(Color::Cyan)
                 .add_modifier(bold),
             wallpaper: Style::new().fg(Color::Reset),
+            menu: Style::new(),
+            menu_border: Style::new().fg(Color::Cyan).add_modifier(bold),
+            menu_title: Style::new()
+                .fg(Color::Black)
+                .bg(Color::Cyan)
+                .add_modifier(bold),
+            menu_selected: Style::new()
+                .fg(Color::Black)
+                .bg(Color::Cyan)
+                .add_modifier(bold),
+            menu_detail: Style::new().fg(Color::DarkGray),
+            menu_error: Style::new().fg(Color::Red).add_modifier(bold),
         }
     }
 }
@@ -675,6 +711,12 @@ impl Theme {
             &mut self.workspace_occupied,
             &mut self.workspace_active,
             &mut self.wallpaper,
+            &mut self.menu,
+            &mut self.menu_border,
+            &mut self.menu_title,
+            &mut self.menu_selected,
+            &mut self.menu_detail,
+            &mut self.menu_error,
         ] {
             style.fg = style.fg.map(|c| color::fit(c, depth));
             style.bg = style.bg.map(|c| color::fit(c, depth));

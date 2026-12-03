@@ -71,7 +71,7 @@ pub fn draw_pane(pane: &Pane, area: Rect, buf: &mut Buffer, depth: ColorDepth) {
 }
 
 /// Frame characters for consoles and locales without Unicode.
-const ASCII_BORDER: border::Set<'static> = border::Set {
+pub const ASCII_BORDER: border::Set<'static> = border::Set {
     top_left: "+",
     top_right: "+",
     bottom_left: "+",
@@ -166,6 +166,7 @@ impl HintBar {
             }
         };
         push(&[&keys.new_window], "new");
+        push(&[&keys.launcher], "apps");
         push(&[&keys.close], "close");
         let focus: [&[Key]; 4] = [
             &keys.focus_left,
@@ -264,6 +265,8 @@ pub struct BarState {
     pub workspaces: Vec<(u8, bool)>,
     /// The focused window is zoomed.
     pub zoomed: bool,
+    /// A menu is open and takes the keys.
+    pub menu: bool,
 }
 
 /// Draw the shortcut bar along `area` (one line). It lists the commands
@@ -277,7 +280,7 @@ pub fn draw_hints(hints: &HintBar, state: &BarState, theme: &Theme, area: Rect, 
     let bar = theme.bar;
     let key = bar.patch(theme.bar_key);
     let mode = state.mode.unwrap_or(Mode::Normal);
-    let armed = mode != Mode::Normal;
+    let armed = mode != Mode::Normal || state.menu;
     let label = if armed { theme.bar_armed } else { key };
     Clear.render(area, buf);
     buf.set_style(area, bar);
@@ -304,7 +307,14 @@ pub fn draw_hints(hints: &HintBar, state: &BarState, theme: &Theme, area: Rect, 
     }
     let width = (area.width - right_width) as usize;
 
+    let menu_keys = [
+        ("Enter".to_string(), "open".to_string()),
+        ("Up/Down".into(), "pick".into()),
+        ("type".into(), "to filter".into()),
+        ("Esc".into(), "close".into()),
+    ];
     let (lead, list): (String, &[(String, String)]) = match mode {
+        _ if state.menu => (" MENU ".into(), &menu_keys),
         Mode::Normal if hints.toggles => (format!(" {} toggles ", hints.prefix), &hints.hints),
         Mode::Normal => (format!(" {} then ", hints.prefix), &hints.hints),
         Mode::Prefix => (format!(" {} ... ", hints.prefix), &hints.hints),
@@ -317,7 +327,7 @@ pub fn draw_hints(hints: &HintBar, state: &BarState, theme: &Theme, area: Rect, 
         return;
     }
     let mut spans = vec![Span::styled(lead, label), Span::styled(" ", bar)];
-    let extra = if mode == Mode::Prefix {
+    let extra = if mode == Mode::Prefix && !state.menu {
         hints.armed.as_slice()
     } else {
         &[]
@@ -572,7 +582,7 @@ mod tests {
         draw_hints(&bar, &state(Mode::Normal), &config.colors, area, &mut buf);
         assert_eq!(
             row(&buf, 0).trim_end(),
-            " Ctrl-b then  n new  Left/j/k/Right focus  z zoom  f float  r resize  \
+            " Ctrl-b then  n new  Space apps  Left/j/k/Right focus  z zoom  f float  r resize  \
              F1-F3 workspace  m send to  t toggle mode  o next  v split  q quit"
         );
         assert_eq!(buf[(179, 0)].bg, Color::Red);
@@ -595,7 +605,7 @@ mod tests {
         let buf = hints(Mode::Normal, 180);
         assert_eq!(
             row(&buf, 0).trim_end(),
-            " Ctrl-a then  Enter new  x close  hjkl focus  HJKL move  z zoom  f float  \
+            " Ctrl-a then  Enter new  Space apps  x close  hjkl focus  HJKL move  z zoom  f float  \
              r resize  1-9 workspace  m send to  t toggle mode  o next  v split  q quit"
         );
         // The whole line is the bar's colour, padding included.
@@ -627,7 +637,7 @@ mod tests {
         let buf = hints(Mode::Command, 60);
         assert_eq!(
             row(&buf, 0).trim_end(),
-            " TOGGLE MODE  Esc leave  Enter new  x close  hjkl focus"
+            " TOGGLE MODE  Esc leave  Enter new  Space apps  x close"
         );
         assert_eq!(buf[(1, 0)].bg, Color::Yellow);
     }
@@ -649,7 +659,7 @@ mod tests {
         );
         assert_eq!(
             row(&buf, 0).trim_end(),
-            " Ctrl-a toggles  Enter new  x close"
+            " Ctrl-a toggles  Enter new  Space apps"
         );
         draw_hints(
             &bar,
@@ -676,6 +686,7 @@ mod tests {
             mode: Some(Mode::Normal),
             workspaces: vec![(1, false), (3, true)],
             zoomed: true,
+            menu: false,
         };
         draw_hints(&bar, &state, &Theme::default(), area, &mut buf);
         assert_eq!(row(&buf, 0), " Ctrl-a then  Enter new      zoom  1  3 ");

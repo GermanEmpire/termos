@@ -1,9 +1,10 @@
 //! termos: a keyboard-first window manager for terminal apps.
 //!
-//! Version 0.0.4: window controls. termos takes over the terminal it runs
+//! Version 0.0.5: app launcher. termos takes over the terminal it runs
 //! in and shows each program in its own tiled or floating window, each with
 //! its own PTY and terminal emulator (alacritty_terminal), on nine
-//! workspaces over an ASCII wallpaper, until it is told to quit.
+//! workspaces over an ASCII wallpaper, until it is told to quit. Programs
+//! open from an app launcher menu.
 
 mod app;
 mod color;
@@ -11,6 +12,7 @@ mod config;
 mod host;
 mod input;
 mod layout;
+mod menu;
 mod pane;
 mod pty;
 mod render;
@@ -29,6 +31,7 @@ Ctrl-a turns toggle mode on: every key below is then a termos command,
 until Ctrl-a or Esc turns it off. (prefix_toggles = false in the config
 makes Ctrl-a take one key instead.) Default keys, all changeable:
   Enter, c        open a new window next to the focused one
+  Space, d        open the app launcher (type to filter, Enter opens)
   x               close the focused window
   h j k l         focus the window left, down, up, right (arrows too)
   o, Tab          focus the next window (Shift-Tab: previous)
