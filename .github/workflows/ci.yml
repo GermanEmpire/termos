@@ -29,6 +29,7 @@ jobs:
       - run: sudo apt-get install -y ./target/debian/*.deb
       - run: systemd-analyze verify --man=no termos@tty3.service
       - run: grep -x /usr/bin/termos /etc/shells
+      - run: sh -n /etc/profile.d/termos.sh /usr/bin/termos-service
       - uses: actions/upload-artifact@v4
         with:
           name: termos-deb

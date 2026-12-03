@@ -71,7 +71,8 @@ Config file:
   desktop shows \"termos\".
 
 Starting at login:
-  As a systemd service on a TTY (sudo termos-service enable tty2 USER),
+  Logged in at boot (sudo termos-service enable tty3 USER), after the
+  normal login prompt (sudo termos-service enable tty3 --login),
   as your login shell (chsh -s /usr/bin/termos), or with exec termos in
   ~/.bash_profile. See the README.
 

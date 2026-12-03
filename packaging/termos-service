@@ -1,9 +1,11 @@
 #!/bin/sh
-# termos-service: start termos on a TTY at boot, in place of the login
-# prompt there, through the termos@.service systemd unit.
+# termos-service: start termos on a TTY: logged in already at boot,
+# through the termos@.service systemd unit, or after the normal login
+# prompt, through /etc/profile.d/termos.sh.
 #
-#   sudo termos-service enable tty2 USER [--now] [--switch]
-#   sudo termos-service disable tty2
+#   sudo termos-service enable tty3 USER [--now] [--switch]
+#   sudo termos-service enable tty3 --login
+#   sudo termos-service disable tty3
 #   termos-service status
 set -eu
 
@@ -12,12 +14,15 @@ usage() {
 Usage:
   termos-service enable TTY USER [--now] [--switch]
       Run termos as USER on TTY (tty1 to tty12) from the next boot on,
-      instead of the login prompt there.
+      already logged in, instead of the login prompt there.
         --now     start it right away too (not from TTY itself)
         --switch  show that TTY when it starts, so the machine boots
                   straight into termos
+  termos-service enable TTY --login
+      Keep the normal login prompt on TTY: anyone who logs in there with
+      their user name and password gets termos. Quitting termos logs out.
   termos-service disable TTY
-      Stop termos on TTY and give it back to the login prompt.
+      Stop termos on TTY and give it back to the plain login prompt.
   termos-service status
       Show which TTYs run termos.
 
@@ -43,11 +48,53 @@ check_tty() {
     esac
 }
 
+LOGIN_TTYS=/etc/termos/login-ttys
+
+# Add or remove a TTY in the list the profile hook reads.
+login_tty_add() {
+    mkdir -p "${LOGIN_TTYS%/*}"
+    if ! grep -qx "$1" "$LOGIN_TTYS" 2>/dev/null; then
+        echo "$1" >>"$LOGIN_TTYS"
+    fi
+}
+
+login_tty_remove() {
+    [ -f "$LOGIN_TTYS" ] || return 0
+    grep -vx "$1" "$LOGIN_TTYS" >"$LOGIN_TTYS.new" || true
+    mv "$LOGIN_TTYS.new" "$LOGIN_TTYS"
+}
+
+# Turn the autologin unit off on a TTY (for --login and disable).
+autologin_off() {
+    systemctl disable --now "termos@$1.service" 2>/dev/null || true
+    dir=$(dropin_dir "$1")
+    if [ -f "$dir/user.conf" ]; then
+        rm -f "$dir/user.conf"
+        rmdir "$dir" 2>/dev/null || true
+    fi
+    systemctl daemon-reload
+}
+
 dropin_dir() {
     echo "/etc/systemd/system/termos@$1.service.d"
 }
 
+cmd_enable_login() {
+    tty=$1
+    check_tty "$tty"
+    need_root
+    [ -r /etc/profile.d/termos.sh ] || die "/etc/profile.d/termos.sh is missing; reinstall termos"
+    autologin_off "$tty"
+    login_tty_add "$tty"
+    echo "Log in on $tty (Ctrl-Alt-F${tty#tty}) with your user name and password to start termos."
+    echo "Quitting termos logs you out. root gets a normal shell there."
+}
+
 cmd_enable() {
+    if [ $# -eq 2 ] && [ "$2" = --login ]; then
+        cmd_enable_login "$1"
+        return
+    fi
     [ $# -ge 2 ] || { usage >&2; exit 2; }
     tty=$1
     user=$2
@@ -63,6 +110,7 @@ cmd_enable() {
     done
     check_tty "$tty"
     need_root
+    case "$user" in -*) die "unknown option $user (see termos-service --help)" ;; esac
     entry=$(getent passwd "$user") || die "there is no user $user"
     uid=$(echo "$entry" | cut -d: -f3)
     [ "$uid" != 0 ] || die "termos does not run as root; pick your own user"
@@ -78,6 +126,7 @@ cmd_enable() {
             echo "ExecStartPre=+-/bin/chvt ${tty#tty}"
         fi
     } >"$dir/user.conf"
+    login_tty_remove "$tty"
     systemctl daemon-reload
     systemctl enable "termos@$tty.service"
 
@@ -100,13 +149,8 @@ cmd_disable() {
     tty=$1
     check_tty "$tty"
     need_root
-    systemctl disable --now "termos@$tty.service" || true
-    dir=$(dropin_dir "$tty")
-    if [ -f "$dir/user.conf" ]; then
-        rm -f "$dir/user.conf"
-        rmdir "$dir" 2>/dev/null || true
-    fi
-    systemctl daemon-reload
+    autologin_off "$tty"
+    login_tty_remove "$tty"
     echo "termos no longer starts on $tty; it shows the login prompt again."
 }
 
@@ -120,8 +164,17 @@ cmd_status() {
         user=$(sed -n 's/^User=//p' "$dir/user.conf")
         enabled=$(systemctl is-enabled "$unit" 2>/dev/null || true)
         active=$(systemctl is-active "$unit" 2>/dev/null || true)
-        echo "$unit: user $user, $enabled, $active"
+        tty=${unit#termos@}
+        tty=${tty%.service}
+        echo "$tty: logged in as $user at boot, $enabled, $active"
     done
+    if [ -f "$LOGIN_TTYS" ]; then
+        while read -r tty; do
+            [ -n "$tty" ] || continue
+            found=yes
+            echo "$tty: termos after the normal login"
+        done <"$LOGIN_TTYS"
+    fi
     [ "$found" = yes ] || echo "termos is not set up on any TTY."
 }
 

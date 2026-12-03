@@ -32,6 +32,7 @@ assets = [
     ["target/release/termos", "usr/bin/", "755"],
     ["packaging/termos-service", "usr/bin/", "755"],
     ["packaging/systemd/termos@.service", "usr/lib/systemd/system/", "644"],
+    ["packaging/profile.d/termos.sh", "etc/profile.d/", "644"],
     ["config.example.toml", "usr/share/doc/termos/", "644"],
     ["README.md", "usr/share/doc/termos/", "644"],
     ["CHANGELOG.md", "usr/share/doc/termos/", "644"],

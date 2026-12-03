@@ -245,7 +245,8 @@ systemd service is the one to use; the other two need no root.
 ### Install
 
 On Ubuntu or Debian, build and install the package (it holds `termos`,
-`termos-service` and the systemd unit):
+`termos-service`, the systemd unit and the login hook
+`/etc/profile.d/termos.sh`):
 
 ```sh
 cargo install cargo-deb      # once
@@ -259,12 +260,34 @@ Elsewhere, copy the files by hand:
 cargo build --release
 sudo install -m755 target/release/termos packaging/termos-service /usr/bin/
 sudo install -m644 packaging/systemd/termos@.service /usr/lib/systemd/system/
+sudo install -m644 packaging/profile.d/termos.sh /etc/profile.d/
 sudo systemctl daemon-reload
 ```
 
-### 1. As a systemd service on a TTY (recommended)
+### 1. On a TTY at boot, logged in or after the login prompt (recommended)
 
-`termos@ttyN.service` runs termos on that TTY instead of the login
+`termos-service` sets a TTY up one of two ways:
+
+| | Command | On that TTY |
+| --- | --- | --- |
+| Logged in | `sudo termos-service enable tty3 YOUR_USER` | termos, already logged in as you, no password |
+| Normal login | `sudo termos-service enable tty3 --login` | the usual login prompt; whoever logs in gets termos |
+
+Running `enable` again with the other form switches the TTY over.
+`termos-service status` lists the TTYs and how each is set up, and
+`sudo termos-service disable tty3` gives the TTY back to the plain login
+prompt.
+
+**Normal login** keeps the system's own login prompt, so it asks for your
+user name and password as always. When you log in there, the hook
+`/etc/profile.d/termos.sh` starts termos; quitting termos logs you out and
+the login prompt comes back. It only acts on the TTYs listed in
+`/etc/termos/login-ttys`, so other TTYs, SSH logins and your desktop are
+untouched, and root gets a normal shell there (a way in if termos ever
+breaks). It works for bash and sh login shells; other shells read
+`/etc/profile` only if their own profile includes it.
+
+**Logged in:** `termos@ttyN.service` runs termos on that TTY instead of the login
 prompt, as your user, in a normal login session (PAM and logind, so
 `systemctl suspend`, sound and USB drives work as at any login). It
 never runs as root. To set it up:

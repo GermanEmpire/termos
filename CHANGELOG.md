@@ -8,6 +8,11 @@
   `sudo termos-service enable tty3 USER` sets it up (`--now` starts it
   straight away, `--switch` shows that TTY when termos starts, so a
   machine boots straight into it); `disable` and `status` too.
+- Or keep the normal login prompt: `sudo termos-service enable tty3
+  --login` lists the TTY in `/etc/termos/login-ttys`, and
+  `/etc/profile.d/termos.sh` starts termos after you log in there with
+  your user name and password (not for root, not over SSH, not on other
+  TTYs). Quitting termos logs you out.
 - Quitting termos under the service gives the TTY back to the login
   prompt. A crash restarts termos; after 3 crashes in a minute the login
   prompt comes back instead, so a broken termos cannot lock you out.
