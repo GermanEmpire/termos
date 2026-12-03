@@ -50,8 +50,10 @@ instead (as it does for a move or resize that cannot happen).
 Floating windows sit above the tiled ones; `h` `j` `k` `l` move the focus
 within the layer that has it, and `o`/`Tab` goes through every window on
 the workspace. While a window is zoomed, `o`/`Tab` flips through the
-windows one at a time. The bar shows the workspaces that have windows on
-its right, with the current one highlighted. Programs on other workspaces
+windows one at a time. A bar along the top lists workspaces 1 to 9 in
+three colours: the one on screen, the ones with windows, and the empty
+ones (`top_bar = false` under `[desktop]` hides it; the shortcut bar then
+lists the workspaces in use on its right). Programs on other workspaces
 keep running. termos keeps running when the last window closes; quit it
 with `Ctrl-a q`.
 
@@ -114,7 +116,8 @@ to nine keys, the first for workspace 1. Resize mode uses the focus keys
 for its directions.
 
 Colour entries are `border`, `border_focused`, `title`, `title_focused`,
-`badge`, `bar`, `bar_key`, `bar_armed`, `workspace`, `workspace_active`
+`badge`, `bar`, `bar_key`, `bar_armed`, `top_bar`, `workspace_empty`,
+`workspace_occupied`, `workspace_active`
 and `wallpaper`. Each is a colour for the text,
 or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
 (`black` ... `white`, `light-red`, `dark-gray`, `default`), palette

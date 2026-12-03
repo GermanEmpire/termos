@@ -80,6 +80,8 @@ pub async fn run(argv: Vec<String>, config: Config, wallpaper: Vec<String>) -> R
         next_id: 1,
         area: Rect::default(),
         bar: None,
+        top: None,
+        show_top: config.desktop.top_bar,
         router: Router::new(config.keys),
         hints,
         wallpaper,
@@ -195,6 +197,9 @@ struct App {
     area: Rect,
     /// The shortcut bar's line at the bottom, when the screen has room.
     bar: Option<Rect>,
+    /// The workspace bar's line at the top, when it is on and fits.
+    top: Option<Rect>,
+    show_top: bool,
     router: Router,
     /// What the shortcut bar lists, from the key bindings.
     hints: HintBar,
@@ -208,16 +213,15 @@ struct App {
 }
 
 impl App {
-    /// Share the host screen between the windows and the shortcut bar on
-    /// its last line. A one-line screen gives it all to the windows.
+    /// Share the host screen between the windows, the workspace bar on
+    /// its first line and the shortcut bar on its last. A screen too small
+    /// for them gives the windows what the bars would take.
     fn set_screen(&mut self, cols: u16, rows: u16) {
-        if rows >= 2 {
-            self.area = Rect::new(0, 0, cols, rows - 1);
-            self.bar = Some(Rect::new(0, rows - 1, cols, 1));
-        } else {
-            self.area = Rect::new(0, 0, cols, rows);
-            self.bar = None;
-        }
+        let top = u16::from(self.show_top && rows >= 3);
+        let bottom = u16::from(rows >= 2);
+        self.top = (top == 1).then(|| Rect::new(0, 0, cols, 1));
+        self.bar = (bottom == 1).then(|| Rect::new(0, rows - 1, cols, 1));
+        self.area = Rect::new(0, top, cols, rows - top - bottom);
     }
 
     fn ws(&self) -> &Workspace {
@@ -402,10 +406,12 @@ impl App {
     }
 
     fn bar_state(&self) -> BarState {
+        // With the top bar on, the workspaces are listed there instead.
         let workspaces = self
             .workspaces
             .iter()
             .enumerate()
+            .filter(|_| self.top.is_none())
             .filter(|&(i, ws)| i == self.current || !ws.is_empty())
             .map(|(i, _)| (i as u8 + 1, i == self.current))
             .collect();
@@ -469,6 +475,19 @@ impl App {
                 {
                     cursor = Some((inner.x + x, inner.y + y, shape));
                 }
+            }
+            if let Some(top) = self.top {
+                let tags: Vec<_> = self
+                    .workspaces
+                    .iter()
+                    .enumerate()
+                    .map(|(i, ws)| render::WorkspaceTag {
+                        number: i as u8 + 1,
+                        occupied: !ws.is_empty(),
+                        active: i == self.current,
+                    })
+                    .collect();
+                render::draw_workspace_bar(&tags, &self.theme, top, buf);
             }
             if let Some(bar) = self.bar {
                 render::draw_hints(&self.hints, &bar_state, &self.theme, bar, buf);

@@ -20,9 +20,13 @@
 - Workspaces 1 to 9: `Ctrl-a 1` ... `Ctrl-a 9` switches, and `Ctrl-a m`
   then a number sends the focused window there. Windows on other
   workspaces keep running.
-- The shortcut bar lists the new keys, shows the workspaces in use on its
-  right (the current one highlighted) and `zoom` while zoomed, and changes
-  to the resize or send-to keys in those modes.
+- A workspace bar along the top lists workspaces 1 to 9, coloured by
+  state: the one on screen (black on cyan), ones with windows (bold
+  yellow) and empty ones (black), all on blue by default and plain ASCII,
+  so it reads on a bare TTY. `[desktop] top_bar = false` turns it off;
+  the shortcut bar then lists the workspaces in use on its right.
+- The shortcut bar lists the new keys, shows `zoom` while zoomed, and
+  changes to the resize or send-to keys in those modes.
 - Toggle mode: `Ctrl-a t` keeps termos listening, so every key is a
   command without `Ctrl-a` first (`h` `j` `k` `l`, `H` `J` `K` `L`, `z`,
   `1`-`9` ... one after another) until `Esc` turns it off. Keys that are
@@ -46,8 +50,10 @@
   it).
 - New config keys: `move_left`, `move_down`, `move_up`, `move_right`,
   `resize`, `zoom`, `toggle_floating`, `workspaces` (a list, one key per
-  workspace), `send_to_workspace` and `command_mode`; new colours `workspace` and
-  `workspace_active` and `wallpaper`; and `[desktop] wallpaper`. All are
+  workspace), `send_to_workspace`, `command_mode` and `prefix_toggles`;
+  new colours `top_bar`, `workspace_empty`, `workspace_occupied`,
+  `workspace_active` and `wallpaper`; and `[desktop] wallpaper` and
+  `top_bar`. All are
   in the default config. An existing config
   file keeps working and gets the new keys at their defaults.
 

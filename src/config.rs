@@ -42,12 +42,15 @@ pub struct Desktop {
     /// Relative to the config file's directory; `~/` means the home
     /// directory.
     pub wallpaper: String,
+    /// Show the workspace bar along the top of the screen.
+    pub top_bar: bool,
 }
 
 impl Default for Desktop {
     fn default() -> Self {
         Self {
             wallpaper: "wallpaper.txt".into(),
+            top_bar: true,
         }
     }
 }
@@ -617,7 +620,11 @@ pub struct Theme {
     #[serde(deserialize_with = "style")]
     pub bar_armed: Style,
     #[serde(deserialize_with = "style")]
-    pub workspace: Style,
+    pub top_bar: Style,
+    #[serde(deserialize_with = "style")]
+    pub workspace_empty: Style,
+    #[serde(deserialize_with = "style")]
+    pub workspace_occupied: Style,
     #[serde(deserialize_with = "style")]
     pub workspace_active: Style,
     #[serde(deserialize_with = "style")]
@@ -639,7 +646,9 @@ impl Default for Theme {
                 .fg(Color::Black)
                 .bg(Color::Yellow)
                 .add_modifier(bold),
-            workspace: Style::new(),
+            top_bar: Style::new().fg(Color::White).bg(Color::Blue),
+            workspace_empty: Style::new().fg(Color::Black),
+            workspace_occupied: Style::new().fg(Color::Yellow).add_modifier(bold),
             workspace_active: Style::new()
                 .fg(Color::Black)
                 .bg(Color::Cyan)
@@ -661,7 +670,9 @@ impl Theme {
             &mut self.bar,
             &mut self.bar_key,
             &mut self.bar_armed,
-            &mut self.workspace,
+            &mut self.top_bar,
+            &mut self.workspace_empty,
+            &mut self.workspace_occupied,
             &mut self.workspace_active,
             &mut self.wallpaper,
         ] {

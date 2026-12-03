@@ -292,7 +292,7 @@ pub fn draw_hints(hints: &HintBar, state: &BarState, theme: &Theme, area: Rect, 
         let style = if current {
             bar.patch(theme.workspace_active)
         } else {
-            bar.patch(theme.workspace)
+            bar.patch(theme.workspace_occupied)
         };
         right.push(Span::styled(format!(" {n} "), style));
     }
@@ -334,6 +334,37 @@ pub fn draw_hints(hints: &HintBar, state: &BarState, theme: &Theme, area: Rect, 
     }
     let left = Rect::new(area.x, area.y, width as u16, 1);
     Line::from(spans).render(left, buf);
+}
+
+/// One workspace on the top bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkspaceTag {
+    pub number: u8,
+    pub occupied: bool,
+    pub active: bool,
+}
+
+/// Draw the workspace bar along `area` (one line): every workspace's
+/// number, coloured by whether it has windows and whether it is on
+/// screen, so it reads on a bare console too. Workspaces that do not fit
+/// are left off from the end.
+pub fn draw_workspace_bar(tags: &[WorkspaceTag], theme: &Theme, area: Rect, buf: &mut Buffer) {
+    Clear.render(area, buf);
+    buf.set_style(area, theme.top_bar);
+    let spans: Vec<Span> = tags
+        .iter()
+        .map(|tag| {
+            let style = if tag.active {
+                theme.workspace_active
+            } else if tag.occupied {
+                theme.workspace_occupied
+            } else {
+                theme.workspace_empty
+            };
+            Span::styled(format!(" {} ", tag.number), theme.top_bar.patch(style))
+        })
+        .collect();
+    Line::from(spans).render(area, buf);
 }
 
 /// Draw the wallpaper centred on `area`. A picture bigger than the area is
@@ -651,6 +682,27 @@ mod tests {
         let mut buf = Buffer::empty(area);
         draw_wallpaper(&lines, Style::new(), area, &mut buf);
         buf
+    }
+
+    #[test]
+    fn top_bar_colours_each_workspace() {
+        let area = Rect::new(0, 0, 30, 1);
+        let mut buf = Buffer::empty(area);
+        let tags: Vec<WorkspaceTag> = (1..=9)
+            .map(|n| WorkspaceTag {
+                number: n,
+                occupied: n == 1 || n == 4,
+                active: n == 2,
+            })
+            .collect();
+        draw_workspace_bar(&tags, &Theme::default(), area, &mut buf);
+        assert_eq!(row(&buf, 0), " 1  2  3  4  5  6  7  8  9    ");
+        let fg = |x: u16| buf[(x, 0)].fg;
+        assert_eq!(fg(1), Color::Yellow); // occupied
+        assert_eq!(buf[(4, 0)].bg, Color::Cyan); // on screen
+        assert_eq!(fg(7), Color::Black); // empty
+        assert_eq!(fg(10), Color::Yellow);
+        assert_eq!(buf[(29, 0)].bg, Color::Blue);
     }
 
     #[test]

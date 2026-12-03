@@ -10,6 +10,9 @@
 # Without the file the desktop just says "termos". Its colour is
 # `wallpaper` under [colors] below.
 wallpaper = "wallpaper.txt"
+# The bar along the top that lists workspaces 1 to 9. With it off, the
+# workspaces in use are listed on the right of the shortcut bar instead.
+top_bar = true
 
 [keys]
 # The key that starts every termos command. Press it, then a key below.
@@ -82,7 +85,9 @@ badge = { fg = "yellow", bold = true }                # "Ctrl-a" on the title wh
 bar = { fg = "white", bg = "blue" }                   # the shortcut bar
 bar_key = { fg = "yellow", bold = true }              # keys on the shortcut bar
 bar_armed = { fg = "black", bg = "yellow", bold = true }  # the bar's start while termos waits for a key
-workspace = {}                                        # workspace numbers on the bar
+top_bar = { fg = "white", bg = "blue" }               # the workspace bar along the top
+workspace_empty = "black"                             # a workspace with no windows
+workspace_occupied = { fg = "yellow", bold = true }   # a workspace with windows
 workspace_active = { fg = "black", bg = "cyan", bold = true }  # the workspace on screen
 # The wallpaper's colour, for the whole picture (or the "termos" text when
 # there is no wallpaper file). "default" is the terminal's own text colour;
