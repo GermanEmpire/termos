@@ -471,6 +471,11 @@ before termos sees them. Programs in termos keep running while you are
 away. If anything (such as a kernel message) draws over termos, `Ctrl-a`
 then `Ctrl-l` draws the screen again.
 
+After a suspend, termos draws the whole screen again by itself as the
+machine wakes, and again 2, 5 and 10 seconds later, wiping the messages
+the kernel and systemd print on the console while going to sleep and
+waking up.
+
 ## How it fits together
 
 | Module | Job |
