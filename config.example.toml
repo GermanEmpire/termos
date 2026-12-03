@@ -51,6 +51,11 @@ workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
 # Then a workspace key: send the focused window to that workspace.
 send_to_workspace = "m"
 
+# Toggle mode: every key is a termos command without pressing the prefix
+# first, so you can focus, move and resize in a row. Esc turns it off (as
+# do the prefix and this key again).
+command_mode = "t"
+
 quit = "q"                   # quit termos, closing every window
 
 [colors]

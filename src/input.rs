@@ -59,6 +59,9 @@ pub enum Mode {
     Resize,
     /// The next key picks the workspace to send the focused window to.
     SendTo,
+    /// Toggle (command) mode: every key is a termos command, without the
+    /// prefix, until Esc.
+    Command,
 }
 
 /// Routes keys: the prefix key followed by a bound key is a command for
@@ -69,9 +72,16 @@ pub enum Mode {
 /// Two commands wait for more keys: resize mode takes direction keys (the
 /// focus keys) until any other key ends it, and send-to-workspace takes
 /// one workspace key.
+///
+/// Command mode (`command_mode`, `t` by default) stays on: every key is
+/// read as if the prefix came before it, so several commands run in a row,
+/// until Esc (or the prefix, or the toggle key again) turns it off. Resize
+/// mode and send-to started from it go back to it when they end.
 pub struct Router {
     keys: Keymap,
     mode: Mode,
+    /// Command mode is on, under resize mode or send-to.
+    sticky: bool,
 }
 
 impl Default for Router {
@@ -85,6 +95,7 @@ impl Router {
         Self {
             keys,
             mode: Mode::Normal,
+            sticky: false,
         }
     }
 
@@ -103,6 +114,12 @@ impl Router {
             return Action::None;
         }
         let is_prefix = self.keys.prefix.matches(&key);
+        // Where resize mode and send-to go back to when they end.
+        let home = if self.sticky {
+            Mode::Command
+        } else {
+            Mode::Normal
+        };
         match self.mode {
             Mode::Normal if is_prefix => {
                 self.mode = Mode::Prefix;
@@ -111,25 +128,19 @@ impl Router {
             Mode::Normal => encode_key(&key, mode).map_or(Action::None, Action::Write),
             Mode::Prefix => {
                 self.mode = Mode::Normal;
-                let send_prefix = || {
-                    encode_key(&self.keys.prefix.event(), mode).map_or(Action::None, Action::Write)
-                };
                 if is_prefix {
-                    return send_prefix();
+                    return self.send_prefix(mode);
                 }
-                match self.keys.lookup(&key) {
-                    Some(Binding::Command(cmd)) => Action::Command(cmd),
-                    Some(Binding::SendPrefix) => send_prefix(),
-                    Some(Binding::ResizeMode) => {
-                        self.mode = Mode::Resize;
-                        Action::None
-                    }
-                    Some(Binding::SendToWorkspace) => {
-                        self.mode = Mode::SendTo;
-                        Action::None
-                    }
-                    None => Action::None,
+                self.binding(&key, mode)
+            }
+            Mode::Command => {
+                // Esc, the prefix or the toggle key again turns it off.
+                let esc = key.code == KeyCode::Esc && key.modifiers.is_empty();
+                if esc || is_prefix {
+                    self.leave_command_mode();
+                    return Action::None;
                 }
+                self.binding(&key, mode)
             }
             Mode::Resize => {
                 if let Some(dir) = self.keys.direction(&key) {
@@ -137,21 +148,56 @@ impl Router {
                 }
                 // Any other key ends resize mode; the prefix starts a
                 // command straight away.
-                self.mode = if is_prefix {
+                self.mode = if is_prefix && !self.sticky {
                     Mode::Prefix
                 } else {
-                    Mode::Normal
+                    home
                 };
                 Action::None
             }
             Mode::SendTo => {
-                self.mode = Mode::Normal;
+                self.mode = home;
                 match self.keys.workspace(&key) {
                     Some(n) => Action::Command(Command::SendToWorkspace(n)),
                     None => Action::None,
                 }
             }
         }
+    }
+
+    /// Act on a key after the prefix, or in command mode.
+    fn binding(&mut self, key: &KeyEvent, mode: TermMode) -> Action {
+        match self.keys.lookup(key) {
+            Some(Binding::Command(cmd)) => Action::Command(cmd),
+            Some(Binding::SendPrefix) => self.send_prefix(mode),
+            Some(Binding::ResizeMode) => {
+                self.mode = Mode::Resize;
+                Action::None
+            }
+            Some(Binding::SendToWorkspace) => {
+                self.mode = Mode::SendTo;
+                Action::None
+            }
+            Some(Binding::CommandMode) if self.mode == Mode::Command => {
+                self.leave_command_mode();
+                Action::None
+            }
+            Some(Binding::CommandMode) => {
+                self.mode = Mode::Command;
+                self.sticky = true;
+                Action::None
+            }
+            None => Action::None,
+        }
+    }
+
+    fn leave_command_mode(&mut self) {
+        self.mode = Mode::Normal;
+        self.sticky = false;
+    }
+
+    fn send_prefix(&self, mode: TermMode) -> Action {
+        encode_key(&self.keys.prefix.event(), mode).map_or(Action::None, Action::Write)
     }
 }
 
@@ -472,6 +518,77 @@ mod tests {
         r.key(key(KeyCode::Char('a'), CTRL), mode);
         r.key(key(KeyCode::Char('m'), NONE), mode);
         assert_eq!(r.key(key(KeyCode::Esc, NONE), mode), Action::None);
+        assert_eq!(r.mode(), Mode::Normal);
+    }
+
+    #[test]
+    fn command_mode_keeps_going_until_esc() {
+        let mode = TermMode::empty();
+        let mut r = Router::default();
+        r.key(key(KeyCode::Char('a'), CTRL), mode);
+        assert_eq!(r.key(key(KeyCode::Char('t'), NONE), mode), Action::None);
+        assert_eq!(r.mode(), Mode::Command);
+        // Commands without the prefix, one after another.
+        assert_eq!(
+            r.key(key(KeyCode::Char('l'), NONE), mode),
+            Action::Command(Command::Focus(Dir::Right))
+        );
+        assert_eq!(
+            r.key(key(KeyCode::Char('H'), KeyModifiers::SHIFT), mode),
+            Action::Command(Command::Move(Dir::Left))
+        );
+        assert_eq!(
+            r.key(key(KeyCode::Char('2'), NONE), mode),
+            Action::Command(Command::Workspace(2))
+        );
+        // Unbound keys do nothing and do not reach the app.
+        assert_eq!(r.key(key(KeyCode::Char('y'), NONE), mode), Action::None);
+        assert_eq!(r.mode(), Mode::Command);
+        // Resize mode comes back to command mode.
+        r.key(key(KeyCode::Char('r'), NONE), mode);
+        assert_eq!(
+            r.key(key(KeyCode::Char('l'), NONE), mode),
+            Action::Command(Command::Resize(Dir::Right))
+        );
+        r.key(key(KeyCode::Esc, NONE), mode);
+        assert_eq!(r.mode(), Mode::Command);
+        // So does send-to.
+        r.key(key(KeyCode::Char('m'), NONE), mode);
+        assert_eq!(
+            r.key(key(KeyCode::Char('3'), NONE), mode),
+            Action::Command(Command::SendToWorkspace(3))
+        );
+        assert_eq!(r.mode(), Mode::Command);
+        // The send_prefix key still sends the prefix.
+        assert_eq!(
+            r.key(key(KeyCode::Char('a'), NONE), mode),
+            Action::Write(vec![1])
+        );
+        // Esc turns it off; keys go to the app again.
+        r.key(key(KeyCode::Esc, NONE), mode);
+        assert_eq!(r.mode(), Mode::Normal);
+        assert_eq!(
+            r.key(key(KeyCode::Char('l'), NONE), mode),
+            Action::Write(b"l".to_vec())
+        );
+    }
+
+    #[test]
+    fn command_mode_toggles_off_with_its_key_or_the_prefix() {
+        let mode = TermMode::empty();
+        let mut r = Router::default();
+        r.key(key(KeyCode::Char('a'), CTRL), mode);
+        r.key(key(KeyCode::Char('t'), NONE), mode);
+        r.key(key(KeyCode::Char('t'), NONE), mode);
+        assert_eq!(r.mode(), Mode::Normal);
+        r.key(key(KeyCode::Char('a'), CTRL), mode);
+        r.key(key(KeyCode::Char('t'), NONE), mode);
+        r.key(key(KeyCode::Char('a'), CTRL), mode);
+        assert_eq!(r.mode(), Mode::Normal);
+        // A resize started outside command mode ends in normal mode.
+        r.key(key(KeyCode::Char('a'), CTRL), mode);
+        r.key(key(KeyCode::Char('r'), NONE), mode);
+        r.key(key(KeyCode::Esc, NONE), mode);
         assert_eq!(r.mode(), Mode::Normal);
     }
 

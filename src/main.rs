@@ -37,6 +37,7 @@ Default keys (press Ctrl-a, then the key; change them in the config file):
   f               float the focused window, or tile it again
   1 to 9          show that workspace
   m, then 1 to 9  send the focused window to that workspace
+  t               toggle mode: keys are commands without Ctrl-a, until Esc
   q               quit termos, closing every window
   Ctrl-a, a       send Ctrl-a to the app
 

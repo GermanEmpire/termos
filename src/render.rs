@@ -133,6 +133,8 @@ pub struct HintBar {
     resize: Vec<(String, String)>,
     /// Hints while waiting for the workspace to send a window to.
     send: Vec<(String, String)>,
+    /// Hints in toggle (command) mode: how to leave, then every command.
+    command: Vec<(String, String)>,
 }
 
 /// The first key of each list, joined: `hjkl` when they are all single
@@ -196,6 +198,7 @@ impl HintBar {
             }
         };
         push(&[&keys.send_to_workspace], "send to");
+        push(&[&keys.command_mode], "toggle mode");
         push(&[&keys.focus_next], "next");
         push(&[&keys.toggle_split], "split");
         push(&[&keys.quit], "quit");
@@ -225,12 +228,21 @@ impl HintBar {
             send.push((k, "workspace".into()));
         }
         send.push(("Esc".into(), "cancel".into()));
+
+        let mut command = vec![("Esc".to_string(), "leave".to_string())];
+        command.extend(
+            hints
+                .iter()
+                .filter(|(_, what)| what != "toggle mode")
+                .cloned(),
+        );
         Self {
             prefix,
             hints,
             armed,
             resize,
             send,
+            command,
         }
     }
 }
@@ -289,6 +301,7 @@ pub fn draw_hints(hints: &HintBar, state: &BarState, theme: &Theme, area: Rect, 
         Mode::Prefix => (format!(" {} ... ", hints.prefix), &hints.hints),
         Mode::Resize => (" resize ".into(), &hints.resize),
         Mode::SendTo => (" send to ".into(), &hints.send),
+        Mode::Command => (" TOGGLE MODE ".into(), &hints.command),
     };
     let mut used = Line::from(lead.as_str()).width() + 1;
     if used > width {
@@ -506,15 +519,15 @@ mod tests {
         )
         .unwrap();
         let bar = HintBar::new(&config.keys);
-        let area = Rect::new(0, 0, 150, 1);
+        let area = Rect::new(0, 0, 180, 1);
         let mut buf = Buffer::empty(area);
         draw_hints(&bar, &state(Mode::Normal), &config.colors, area, &mut buf);
         assert_eq!(
             row(&buf, 0).trim_end(),
             " Ctrl-b then  n new  Left/j/k/Right focus  z zoom  f float  r resize  \
-             F1-F3 workspace  m send to  o next  v split  q quit"
+             F1-F3 workspace  m send to  t toggle mode  o next  v split  q quit"
         );
-        assert_eq!(buf[(149, 0)].bg, Color::Red);
+        assert_eq!(buf[(179, 0)].bg, Color::Red);
         // Keys keep the bar's background under their own colour.
         assert_eq!(
             (buf[(14, 0)].fg, buf[(14, 0)].bg),
@@ -531,14 +544,14 @@ mod tests {
 
     #[test]
     fn hint_bar_lists_the_keys() {
-        let buf = hints(Mode::Normal, 160);
+        let buf = hints(Mode::Normal, 180);
         assert_eq!(
             row(&buf, 0).trim_end(),
             " Ctrl-a then  Enter new  x close  hjkl focus  HJKL move  z zoom  f float  \
-             r resize  1-9 workspace  m send to  o next  v split  q quit"
+             r resize  1-9 workspace  m send to  t toggle mode  o next  v split  q quit"
         );
         // The whole line is the bar's colour, padding included.
-        assert_eq!(buf[(159, 0)].bg, Color::Blue);
+        assert_eq!(buf[(179, 0)].bg, Color::Blue);
         assert_eq!(buf[(14, 0)].fg, Color::Yellow);
     }
 
@@ -557,6 +570,16 @@ mod tests {
         assert_eq!(
             row(&buf, 0).trim_end(),
             " resize  lj wider/taller  hk narrower/shorter  Esc done"
+        );
+        assert_eq!(buf[(1, 0)].bg, Color::Yellow);
+    }
+
+    #[test]
+    fn hint_bar_in_toggle_mode() {
+        let buf = hints(Mode::Command, 60);
+        assert_eq!(
+            row(&buf, 0).trim_end(),
+            " TOGGLE MODE  Esc leave  Enter new  x close  hjkl focus"
         );
         assert_eq!(buf[(1, 0)].bg, Color::Yellow);
     }

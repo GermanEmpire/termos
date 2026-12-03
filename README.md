@@ -38,6 +38,7 @@ these keys, and lights up (as does the focused window's title bar) while
 | `f` | Float the focused window above the others, or tile it again |
 | `1` to `9` | Show that workspace |
 | `m`, then `1` to `9` | Send the focused window to that workspace |
+| `t` | Toggle mode: every key is a termos command without `Ctrl-a`, until `Esc` |
 | `q` | Quit termos, closing every window |
 | `Ctrl-a` or `a` | Send `Ctrl-a` to the app |
 
@@ -106,7 +107,8 @@ Keys are written like `x`, `Q`, `Enter`, `Tab`, `Shift-Tab`, `Esc`,
 front. The commands are `new_window`, `close`, `focus_left`,
 `focus_down`, `focus_up`, `focus_right`, `focus_next`, `focus_prev`,
 `toggle_split`, `move_left`, `move_down`, `move_up`, `move_right`,
-`resize`, `zoom`, `toggle_floating`, `send_to_workspace`, `quit` and
+`resize`, `zoom`, `toggle_floating`, `send_to_workspace`,
+`command_mode`, `quit` and
 `send_prefix`; each takes a key or a list. `workspaces` is a list of up
 to nine keys, the first for workspace 1. Resize mode uses the focus keys
 for its directions.

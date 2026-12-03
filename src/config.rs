@@ -417,6 +417,8 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub send_to_workspace: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub command_mode: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
 }
 
@@ -449,6 +451,7 @@ impl Default for Keymap {
             toggle_floating: vec![c('f')],
             workspaces: ('1'..='9').map(c).collect(),
             send_to_workspace: vec![c('m')],
+            command_mode: vec![c('t')],
             quit: vec![c('q')],
         }
     }
@@ -463,6 +466,8 @@ pub enum Binding {
     ResizeMode,
     /// Wait for a workspace key, and send the focused window there.
     SendToWorkspace,
+    /// Turn command (toggle) mode on, or off.
+    CommandMode,
 }
 
 impl Keymap {
@@ -504,6 +509,7 @@ impl Keymap {
                 Binding::SendToWorkspace,
                 &self.send_to_workspace,
             ),
+            ("command_mode", Binding::CommandMode, &self.command_mode),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
         ];

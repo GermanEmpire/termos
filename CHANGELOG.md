@@ -23,6 +23,12 @@
 - The shortcut bar lists the new keys, shows the workspaces in use on its
   right (the current one highlighted) and `zoom` while zoomed, and changes
   to the resize or send-to keys in those modes.
+- Toggle mode: `Ctrl-a t` keeps termos listening, so every key is a
+  command without `Ctrl-a` first (`h` `j` `k` `l`, `H` `J` `K` `L`, `z`,
+  `1`-`9` ... one after another) until `Esc` turns it off. Keys that are
+  not bound do nothing instead of reaching the app. The bar shows
+  `TOGGLE MODE` and `Esc leave`, and resize mode or send-to started from it
+  come back to it. The key is `command_mode` in the config.
 - termos starts on an empty desktop instead of opening a shell (give it
   a command, as in `termos -- htop`, to start with that in a window), and
   keeps running when the last window closes. `Ctrl-a q` quits.
@@ -38,7 +44,7 @@
   it).
 - New config keys: `move_left`, `move_down`, `move_up`, `move_right`,
   `resize`, `zoom`, `toggle_floating`, `workspaces` (a list, one key per
-  workspace) and `send_to_workspace`; new colours `workspace` and
+  workspace), `send_to_workspace` and `command_mode`; new colours `workspace` and
   `workspace_active` and `wallpaper`; and `[desktop] wallpaper`. All are
   in the default config. An existing config
   file keeps working and gets the new keys at their defaults.

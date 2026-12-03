@@ -426,6 +426,7 @@ impl App {
             Mode::Prefix => Some(self.hints.prefix.as_str()),
             Mode::Resize => Some("resize"),
             Mode::SendTo => Some("send to"),
+            Mode::Command => Some("toggle mode"),
         };
         // The wallpaper shows wherever no tiled window covers the screen.
         let bare = !ws.has_tiled() && !ws.is_zoomed();
