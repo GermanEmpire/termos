@@ -7,6 +7,7 @@ Everything here is optional: termos works out of the box. [config.example.toml](
 - [The top bar](#the-top-bar)
 - [Menus](#menus)
 - [Wallpaper and display](#wallpaper-and-display)
+- [Console font (bare TTY)](#console-font-bare-tty)
 
 ## The config file
 
@@ -283,3 +284,49 @@ example on a Linux console without a UTF-8 locale). Set `TERMOS_BORDERS` to
 and `COLORTERM=truecolor`; termos fits colours to the host itself (16 on the
 Linux console, 256 or true colour in emulators). Set `TERMOS_COLORS` to
 `16`, `256` or `truecolor` to override the detection.
+
+## Console font (bare TTY)
+
+On a bare Linux TTY termos can set the console font, and with it the
+size of the text:
+
+```toml
+[console]
+size = 32                   # Terminus, 32 pixels high: big text
+```
+
+```toml
+[console]
+font = "Uni2-Terminus"      # the family
+size = 24                   # Uni2-Terminus24x12
+```
+
+`font` is a family name together with `size`, a whole font name such as
+`Lat2-Terminus16` (with `size` left at 0), or a path to a font file
+(`~/` is your home directory, a relative path is next to the config
+file). With only `size`, termos picks Terminus (`Uni2-Terminus`, else
+`Lat2-Terminus`, else Fedora's `ter-v`).
+
+- Console fonts are bitmaps in fixed sizes, so `size` is the height in
+  pixels of a font file that exists. Terminus comes in 12, 14, 16, 20, 22,
+  24, 28 and 32. Asking for a size that is not there shows the sizes that
+  are on the bar. A bigger font means fewer rows and columns; termos lays
+  the windows out again.
+- The fonts are in `/usr/share/consolefonts` (Debian, Ubuntu),
+  `/usr/share/kbd/consolefonts` (Arch) or `/usr/lib/kbd/consolefonts`
+  (Fedora). termos loads them with `setfont` from the kbd package.
+- It works on the TTY you are logged in on (termos as your session or
+  started there). In a terminal emulator, over SSH or in tmux the setting
+  is skipped without a word: there the emulator's own settings set the
+  font.
+- The font is for the whole console, not just termos. When termos quits
+  it puts back the font that was there before; `restore_font = false`
+  keeps the new one.
+- `Ctrl-a R` (reload) applies a changed font at once; removing the
+  setting puts the console's own font back.
+
+To change the font for every TTY, also outside termos, use the system's
+own setting instead: on Debian and Ubuntu `sudo dpkg-reconfigure
+console-setup` (or `FONTFACE` and `FONTSIZE` in
+`/etc/default/console-setup`), on Fedora, Arch and other systemd
+distributions `FONT=` in `/etc/vconsole.conf`.

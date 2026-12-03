@@ -23,6 +23,25 @@ wallpaper = "wallpaper.txt"
 # bar to see when termos takes your keys.
 bottom_bar = true
 
+[console]
+# The font on a bare Linux TTY (the console you get with Ctrl-Alt-F3).
+# In a terminal emulator the emulator owns the font, so termos leaves this
+# alone there. Console fonts are pictures of a fixed size: a bigger text
+# size is another font file. Set `size` (the height in pixels, such as 16,
+# 20, 24, 28 or 32) to pick the font of that size in the `font` family,
+# or name the whole font in `font` and leave `size` at 0. Examples:
+#   size = 32                                   (Terminus, 32 pixels high)
+#   font = "Uni2-Terminus"   with   size = 24
+#   font = "Lat2-Terminus16"                    (name with the size in it)
+#   font = "~/fonts/myfont.psf"                 (a font file)
+# Fonts live in /usr/share/consolefonts (Debian, Ubuntu) or
+# /usr/lib/kbd/consolefonts (Fedora). termos loads them with `setfont`
+# (the kbd package). Empty font and size 0: the console keeps its font.
+font = ""
+size = 0
+# Put back the font the console had before when termos quits.
+restore_font = true
+
 [bar]
 # The bar along the top of the screen. false hides it and gives its line
 # to the windows; the shortcut bar then lists the workspaces in use.

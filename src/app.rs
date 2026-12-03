@@ -26,6 +26,7 @@ use crate::bar::{BarConfig, Module, Status};
 use crate::color::ColorDepth;
 use crate::config::MAX_WORKSPACES;
 use crate::config::{Config, Theme, Wallpaper};
+use crate::console::ConsoleFont;
 use crate::host::{HostGuard, HostInfo};
 use crate::input::{self, Action, Command, Mode, Router};
 use crate::layout::{self, WindowId};
@@ -77,6 +78,12 @@ pub async fn run(
     let info = HostInfo::from_env();
     let depth = ColorDepth::from_env();
     let hints = HintBar::new(&config.keys);
+    // The console font first: it decides how many cells the screen has.
+    let mut console_font = ConsoleFont::default();
+    let mut notice = notice;
+    if let Err(err) = console_font.apply(&config.console, config_dir.as_deref()) {
+        notice.get_or_insert(format!("console font: {err}"));
+    }
     let menus = MenuConfig::from_config(&config, config_dir, depth);
     let theme = config.colors.fit(depth);
     let (cols, rows) = terminal::size().context("reading the terminal size")?;
@@ -118,6 +125,7 @@ pub async fn run(
         config_path,
         session: config.session.clone(),
         clock_running: false,
+        console_font,
         tx,
     };
     app.set_screen(cols, rows);
@@ -240,6 +248,8 @@ pub async fn run(
     for window in app.windows.values_mut() {
         window.pty.kill();
     }
+    // Back to the console's own font before the login prompt returns.
+    app.console_font.quit();
     drop(app);
     drop(host);
     drop(guard);
@@ -304,6 +314,8 @@ struct App {
     session: crate::config::Session,
     /// Whether the once-a-second tick task runs.
     clock_running: bool,
+    /// The bare TTY's font from `[console]`, and the one to put back.
+    console_font: ConsoleFont,
     tx: UnboundedSender<AppEvent>,
 }
 
@@ -351,6 +363,24 @@ impl App {
         self.top_config = config.bar;
         self.wallpaper = wallpaper;
         self.start_clock();
+        let font = self
+            .console_font
+            .apply(&config.console, self.menus.dir.as_deref());
+        if let Ok(true) = font {
+            // Another font size gives the screen another number of cells.
+            if let Ok((cols, rows)) = terminal::size() {
+                self.screen = (cols, rows);
+            }
+            let _ = self.tx.send(AppEvent::Repaint);
+        }
+        if let Err(err) = font {
+            self.flash = None;
+            self.notice = Some(format!("config reloaded, but the console font: {err}"));
+            let (cols, rows) = self.screen;
+            self.set_screen(cols, rows);
+            self.relayout();
+            return;
+        }
         let mut text = String::from("config reloaded");
         if config.session != self.session {
             text.push_str(" ([session] shell takes a restart)");
