@@ -1,8 +1,9 @@
 //! termos: a keyboard-first window manager for terminal apps.
 //!
-//! Version 0.0.3: configuration. termos takes over the terminal it runs in and
-//! shows each program in its own tiled window, each with its own PTY and
-//! terminal emulator (alacritty_terminal), until the last window closes.
+//! Version 0.0.4: window controls. termos takes over the terminal it runs
+//! in and shows each program in its own tiled or floating window, each with
+//! its own PTY and terminal emulator (alacritty_terminal), on nine
+//! workspaces over an ASCII wallpaper, until it is told to quit.
 
 mod app;
 mod color;
@@ -13,23 +14,34 @@ mod layout;
 mod pane;
 mod pty;
 mod render;
+mod workspace;
 
 const USAGE: &str = "\
 termos - a window manager for terminal apps
 
 Usage: termos [OPTIONS] [--] [COMMAND [ARGS...]]
 
-Runs COMMAND (default: $SHELL) in the first window. New windows run
-$SHELL. termos exits when the last window closes.
+Starts on an empty desktop with the wallpaper, or with COMMAND in the
+first window when one is given. New windows run $SHELL. termos keeps
+running when the last window closes; Ctrl-a q quits.
 
-Default keys (press Ctrl-a, then the key; change them in the config file):
+Ctrl-a turns toggle mode on: every key below is then a termos command,
+until Ctrl-a or Esc turns it off. (prefix_toggles = false in the config
+makes Ctrl-a take one key instead.) Default keys, all changeable:
   Enter, c        open a new window next to the focused one
   x               close the focused window
   h j k l         focus the window left, down, up, right (arrows too)
   o, Tab          focus the next window (Shift-Tab: previous)
   v               flip the focused split: side by side or stacked
+  H J K L         move the focused window (Shift-arrows too)
+  r               resize mode: h j k l or arrows resize, Esc ends it
+  z               zoom the focused window to fill the screen, or stop
+  f               float the focused window, or tile it again
+  1 to 9          show that workspace
+  m, then 1 to 9  send the focused window to that workspace
   q               quit termos, closing every window
-  Ctrl-a, a       send Ctrl-a to the app
+  a               send Ctrl-a to the app
+  Ctrl-a, Esc, t  leave toggle mode
 
 Options:
   -c, --config FILE   read the config from FILE
@@ -42,7 +54,9 @@ Options:
 Config file:
   $XDG_CONFIG_HOME/termos/config.toml, else ~/.config/termos/config.toml.
   It sets the colours and every key, including the prefix. termos creates
-  it with the commented defaults the first time it runs.
+  it with the commented defaults the first time it runs. The wallpaper is
+  wallpaper.txt next to it (any text, drawn centred); without one the
+  desktop shows \"termos\".
 
 Environment:
   TERMOS_COLORS   force the host colour depth: 16, 256 or truecolor
@@ -103,6 +117,17 @@ fn main() {
             std::process::exit(1);
         }
     };
+    let config_dir = config_path
+        .clone()
+        .or_else(config::Config::default_path)
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let wallpaper = match config.desktop.load_wallpaper(config_dir.as_deref()) {
+        Ok(lines) => lines,
+        Err(err) => {
+            eprintln!("termos: {err:#}");
+            std::process::exit(1);
+        }
+    };
     if check_only {
         match config_path.or_else(config::Config::default_path) {
             Some(path) if path.exists() => println!("termos: {} is fine", path.display()),
@@ -122,7 +147,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let result = runtime.block_on(app::run(argv, config));
+    let result = runtime.block_on(app::run(argv, config, wallpaper));
     // Reader threads may still be blocked on the PTY or the keyboard; do not
     // wait for them.
     runtime.shutdown_background();

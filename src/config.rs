@@ -29,8 +29,104 @@ pub const EXAMPLE: &str = include_str!("../config.example.toml");
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub desktop: Desktop,
     pub keys: Keymap,
     pub colors: Theme,
+}
+
+/// The empty desktop.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Desktop {
+    /// A text file whose contents are drawn centred on the empty desktop.
+    /// Relative to the config file's directory; `~/` means the home
+    /// directory.
+    pub wallpaper: String,
+    /// Show the workspace bar along the top of the screen.
+    pub top_bar: bool,
+}
+
+impl Default for Desktop {
+    fn default() -> Self {
+        Self {
+            wallpaper: "wallpaper.txt".into(),
+            top_bar: true,
+        }
+    }
+}
+
+/// What the desktop shows without a wallpaper file.
+pub const DEFAULT_WALLPAPER: &str = "termos";
+
+impl Desktop {
+    /// Where the wallpaper file is. `config_dir` is the config file's
+    /// directory, for a relative path.
+    pub fn wallpaper_path(&self, config_dir: Option<&Path>) -> Option<PathBuf> {
+        let name = self.wallpaper.trim();
+        if name.is_empty() {
+            return None;
+        }
+        if let Some(rest) = name.strip_prefix("~/") {
+            let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
+            return Some(PathBuf::from(home).join(rest));
+        }
+        let path = Path::new(name);
+        if path.is_absolute() {
+            Some(path.to_path_buf())
+        } else {
+            Some(config_dir?.join(path))
+        }
+    }
+
+    /// The wallpaper's lines: the file's, or `termos` when there is no
+    /// file. A file that is there but cannot be read is an error.
+    pub fn load_wallpaper(&self, config_dir: Option<&Path>) -> Result<Vec<String>> {
+        let Some(path) = self.wallpaper_path(config_dir) else {
+            return Ok(wallpaper_lines(DEFAULT_WALLPAPER));
+        };
+        match std::fs::read(&path) {
+            Ok(bytes) => Ok(wallpaper_lines(&String::from_utf8_lossy(&bytes))),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                Ok(wallpaper_lines(DEFAULT_WALLPAPER))
+            }
+            Err(err) => {
+                Err(err).with_context(|| format!("reading the wallpaper {}", path.display()))
+            }
+        }
+    }
+}
+
+/// Split wallpaper text into lines: tabs become spaces (to the next
+/// multiple of 8), control characters go, and blank lines at the top and
+/// bottom are dropped so the picture itself is centred.
+pub fn wallpaper_lines(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = text
+        .lines()
+        .map(|line| {
+            let mut out = String::new();
+            let mut col = 0;
+            for c in line.chars() {
+                if c == '\t' {
+                    let n = 8 - col % 8;
+                    out.extend(std::iter::repeat_n(' ', n));
+                    col += n;
+                } else if !c.is_control() {
+                    out.push(c);
+                    col += 1;
+                }
+            }
+            out.trim_end().to_string()
+        })
+        .collect();
+    while lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    let first = lines
+        .iter()
+        .position(|l| !l.is_empty())
+        .unwrap_or(lines.len());
+    lines.drain(..first);
+    lines
 }
 
 impl Config {
@@ -284,6 +380,8 @@ fn one_or_many<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Key>, D::Error> {
 #[serde(default, deny_unknown_fields)]
 pub struct Keymap {
     pub prefix: Key,
+    /// The prefix turns toggle mode on and off, instead of taking one key.
+    pub prefix_toggles: bool,
     #[serde(deserialize_with = "one_or_many")]
     pub send_prefix: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
@@ -305,8 +403,32 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub toggle_split: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub move_left: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub move_down: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub move_up: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub move_right: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub resize: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub zoom: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub toggle_floating: Vec<Key>,
+    /// One key per workspace: the first switches to workspace 1, and so on.
+    #[serde(deserialize_with = "one_or_many")]
+    pub workspaces: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub send_to_workspace: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub command_mode: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
 }
+
+/// The most workspaces there are.
+pub const MAX_WORKSPACES: usize = 9;
 
 impl Default for Keymap {
     fn default() -> Self {
@@ -315,6 +437,7 @@ impl Default for Keymap {
         let k = Key::named;
         Self {
             prefix: Key::new(Char('a'), KeyModifiers::CONTROL),
+            prefix_toggles: true,
             send_prefix: vec![c('a')],
             new_window: vec![k(Enter), c('c')],
             close: vec![c('x')],
@@ -325,6 +448,16 @@ impl Default for Keymap {
             focus_next: vec![c('o'), k(Tab)],
             focus_prev: vec![Key::new(BackTab, KeyModifiers::SHIFT)],
             toggle_split: vec![c('v')],
+            move_left: vec![c('H'), Key::new(Left, KeyModifiers::SHIFT)],
+            move_down: vec![c('J'), Key::new(Down, KeyModifiers::SHIFT)],
+            move_up: vec![c('K'), Key::new(Up, KeyModifiers::SHIFT)],
+            move_right: vec![c('L'), Key::new(Right, KeyModifiers::SHIFT)],
+            resize: vec![c('r')],
+            zoom: vec![c('z')],
+            toggle_floating: vec![c('f')],
+            workspaces: ('1'..='9').map(c).collect(),
+            send_to_workspace: vec![c('m')],
+            command_mode: vec![c('t')],
             quit: vec![c('q')],
         }
     }
@@ -335,14 +468,20 @@ impl Default for Keymap {
 pub enum Binding {
     Command(Command),
     SendPrefix,
+    /// Start resize mode: direction keys resize until another key.
+    ResizeMode,
+    /// Wait for a workspace key, and send the focused window there.
+    SendToWorkspace,
+    /// Turn command (toggle) mode on, or off.
+    CommandMode,
 }
 
 impl Keymap {
     /// Every binding after the prefix, with its name in the config file.
-    pub fn bindings(&self) -> [(&'static str, Binding, &[Key]); 11] {
+    pub fn bindings(&self) -> Vec<(&'static str, Binding, &[Key])> {
         use Command as C;
         let cmd = Binding::Command;
-        [
+        let mut out: Vec<(&'static str, Binding, &[Key])> = vec![
             ("new_window", cmd(C::NewWindow), &self.new_window),
             ("close", cmd(C::Close), &self.close),
             ("focus_left", cmd(C::Focus(Dir::Left)), &self.focus_left),
@@ -360,9 +499,55 @@ impl Keymap {
                 &self.focus_prev,
             ),
             ("toggle_split", cmd(C::ToggleSplit), &self.toggle_split),
+            ("move_left", cmd(C::Move(Dir::Left)), &self.move_left),
+            ("move_down", cmd(C::Move(Dir::Down)), &self.move_down),
+            ("move_up", cmd(C::Move(Dir::Up)), &self.move_up),
+            ("move_right", cmd(C::Move(Dir::Right)), &self.move_right),
+            ("resize", Binding::ResizeMode, &self.resize),
+            ("zoom", cmd(C::Zoom), &self.zoom),
+            (
+                "toggle_floating",
+                cmd(C::ToggleFloating),
+                &self.toggle_floating,
+            ),
+            (
+                "send_to_workspace",
+                Binding::SendToWorkspace,
+                &self.send_to_workspace,
+            ),
+            ("command_mode", Binding::CommandMode, &self.command_mode),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
+        ];
+        for (i, key) in self.workspaces.iter().enumerate() {
+            out.push((
+                "workspaces",
+                cmd(C::Workspace(i as u8 + 1)),
+                std::slice::from_ref(key),
+            ));
+        }
+        out
+    }
+
+    /// Which workspace (1 to 9) a key picks, if it is a workspace key.
+    pub fn workspace(&self, event: &KeyEvent) -> Option<u8> {
+        self.workspaces
+            .iter()
+            .position(|k| k.matches(event))
+            .map(|i| i as u8 + 1)
+    }
+
+    /// Which direction a key names, by the focus keys (used in resize mode).
+    pub fn direction(&self, event: &KeyEvent) -> Option<Dir> {
+        [
+            (Dir::Left, &self.focus_left),
+            (Dir::Down, &self.focus_down),
+            (Dir::Up, &self.focus_up),
+            (Dir::Right, &self.focus_right),
         ]
+        .into_iter()
+        .find(|(_, keys)| keys.iter().any(|k| k.matches(event)))
+        .map(|(dir, _)| dir)
     }
 
     /// What a key pressed after the prefix is bound to.
@@ -376,8 +561,14 @@ impl Keymap {
     /// No key may do two things. The prefix pressed twice always sends the
     /// prefix, so it cannot be a command key.
     fn check(&self) -> Result<()> {
-        let mut seen: Vec<(&Key, &str)> = Vec::new();
-        for (name, _, keys) in self.bindings() {
+        if self.workspaces.len() > MAX_WORKSPACES {
+            bail!(
+                "[keys] workspaces: {} keys, but there are only {MAX_WORKSPACES} workspaces",
+                self.workspaces.len()
+            );
+        }
+        let mut seen: Vec<(&Key, &str, Binding)> = Vec::new();
+        for (name, binding, keys) in self.bindings() {
             for key in keys {
                 let event = key.event();
                 if self.prefix.matches(&event) {
@@ -386,13 +577,16 @@ impl Keymap {
                          twice already sends it to the app"
                     );
                 }
-                if let Some((_, other)) = seen.iter().find(|(k, _)| k.matches(&event)) {
-                    if *other == name {
+                if let Some((_, other, b)) = seen.iter().find(|(k, _, _)| k.matches(&event)) {
+                    if *b == binding {
                         continue;
+                    }
+                    if *other == name {
+                        bail!("[keys] {name}: `{key}` is listed twice");
                     }
                     bail!("[keys]: `{key}` is bound to both {other} and {name}");
                 }
-                seen.push((key, name));
+                seen.push((key, name, binding));
             }
         }
         Ok(())
@@ -425,6 +619,16 @@ pub struct Theme {
     pub bar_key: Style,
     #[serde(deserialize_with = "style")]
     pub bar_armed: Style,
+    #[serde(deserialize_with = "style")]
+    pub top_bar: Style,
+    #[serde(deserialize_with = "style")]
+    pub workspace_empty: Style,
+    #[serde(deserialize_with = "style")]
+    pub workspace_occupied: Style,
+    #[serde(deserialize_with = "style")]
+    pub workspace_active: Style,
+    #[serde(deserialize_with = "style")]
+    pub wallpaper: Style,
 }
 
 impl Default for Theme {
@@ -442,6 +646,14 @@ impl Default for Theme {
                 .fg(Color::Black)
                 .bg(Color::Yellow)
                 .add_modifier(bold),
+            top_bar: Style::new().fg(Color::White).bg(Color::Blue),
+            workspace_empty: Style::new().fg(Color::Black),
+            workspace_occupied: Style::new().fg(Color::Yellow).add_modifier(bold),
+            workspace_active: Style::new()
+                .fg(Color::Black)
+                .bg(Color::Cyan)
+                .add_modifier(bold),
+            wallpaper: Style::new().fg(Color::Reset),
         }
     }
 }
@@ -458,6 +670,11 @@ impl Theme {
             &mut self.bar,
             &mut self.bar_key,
             &mut self.bar_armed,
+            &mut self.top_bar,
+            &mut self.workspace_empty,
+            &mut self.workspace_occupied,
+            &mut self.workspace_active,
+            &mut self.wallpaper,
         ] {
             style.fg = style.fg.map(|c| color::fit(c, depth));
             style.bg = style.bg.map(|c| color::fit(c, depth));
@@ -691,7 +908,7 @@ mod tests {
             keys.lookup(&ev(KeyCode::Char('a'))),
             Some(Binding::SendPrefix)
         );
-        assert_eq!(keys.lookup(&ev(KeyCode::Char('z'))), None);
+        assert_eq!(keys.lookup(&ev(KeyCode::Char('y'))), None);
     }
 
     #[test]
@@ -705,6 +922,56 @@ mod tests {
         assert!(err.to_string().contains("is the prefix key"), "{err}");
         // The same key twice in one list is fine.
         Config::parse("[keys]\nquit = [\"q\", \"q\"]\n").unwrap();
+        // But not for two workspaces.
+        let err = Config::parse("[keys]\nworkspaces = [\"1\", \"1\"]\n").unwrap_err();
+        assert!(err.to_string().contains("listed twice"), "{err}");
+        let err = Config::parse("[keys]\nmove_left = \"h\"\n").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "[keys]: `h` is bound to both focus_left and move_left"
+        );
+    }
+
+    #[test]
+    fn workspace_keys() {
+        let keys = Keymap::default();
+        let ev = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+        assert_eq!(
+            keys.lookup(&ev('3')),
+            Some(Binding::Command(Command::Workspace(3)))
+        );
+        assert_eq!(keys.workspace(&ev('9')), Some(9));
+        assert_eq!(keys.workspace(&ev('0')), None);
+        let config = Config::parse("[keys]\nworkspaces = [\"F1\", \"F2\"]\n").unwrap();
+        assert_eq!(
+            config.keys.workspace(&KeyEvent::from(KeyCode::F(2))),
+            Some(2)
+        );
+        assert_eq!(config.keys.lookup(&ev('3')), None);
+        let too_many = format!("[keys]\nworkspaces = [{}]\n", "\"x\",".repeat(10));
+        assert!(Config::parse(&too_many).is_err());
+    }
+
+    #[test]
+    fn move_keys_need_shift() {
+        let keys = Keymap::default();
+        let ev = |c, m| KeyEvent::new(KeyCode::Char(c), m);
+        assert_eq!(
+            keys.lookup(&ev('H', KeyModifiers::SHIFT)),
+            Some(Binding::Command(Command::Move(Dir::Left)))
+        );
+        assert_eq!(
+            keys.lookup(&ev('h', KeyModifiers::NONE)),
+            Some(Binding::Command(Command::Focus(Dir::Left)))
+        );
+        assert_eq!(
+            keys.lookup(&KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT)),
+            Some(Binding::Command(Command::Move(Dir::Right)))
+        );
+        assert_eq!(
+            keys.direction(&ev('j', KeyModifiers::NONE)),
+            Some(Dir::Down)
+        );
     }
 
     #[test]
@@ -786,6 +1053,43 @@ mod tests {
         std::fs::write(&path, "[keys]\nprefix = \"Ctrl-b\"\n").unwrap();
         assert!(write_default(&path).is_err());
         assert!(std::fs::read_to_string(&path).unwrap().contains("Ctrl-b"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn wallpaper_text() {
+        assert_eq!(
+            wallpaper_lines("\n\n  /\\  \r\n\t|\n\n"),
+            vec!["  /\\".to_string(), "        |".to_string()]
+        );
+        assert!(wallpaper_lines("\n \n").is_empty());
+    }
+
+    #[test]
+    fn wallpaper_file() {
+        let dir = std::env::temp_dir().join(format!("termos-wall-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let desktop = Desktop::default();
+        // No file: just the name.
+        assert_eq!(desktop.load_wallpaper(Some(&dir)).unwrap(), vec!["termos"]);
+        std::fs::write(dir.join("wallpaper.txt"), " _\n|_|\n").unwrap();
+        assert_eq!(
+            desktop.load_wallpaper(Some(&dir)).unwrap(),
+            vec![" _", "|_|"]
+        );
+        let config = Config::parse(&format!(
+            "[desktop]\nwallpaper = \"{}\"\n",
+            dir.join("other.txt").display()
+        ))
+        .unwrap();
+        assert_eq!(
+            config.desktop.wallpaper_path(None),
+            Some(dir.join("other.txt"))
+        );
+        // A directory where the file should be is an error.
+        std::fs::create_dir(dir.join("other.txt")).unwrap();
+        assert!(config.desktop.load_wallpaper(None).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

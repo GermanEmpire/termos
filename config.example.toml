@@ -4,6 +4,16 @@
 # anything you leave out keeps the default shown here.
 # `termos --default-config` prints this file.
 
+[desktop]
+# A text file drawn in the middle of the empty desktop (any ASCII art).
+# A relative path is next to this file; "~/" is your home directory.
+# Without the file the desktop just says "termos". Its colour is
+# `wallpaper` under [colors] below.
+wallpaper = "wallpaper.txt"
+# The bar along the top that lists workspaces 1 to 9. With it off, the
+# workspaces in use are listed on the right of the shortcut bar instead.
+top_bar = true
+
 [keys]
 # The key that starts every termos command. Press it, then a key below.
 # Keys look like: "x", "Q", "Enter", "Tab", "Shift-Tab", "Esc", "Space",
@@ -11,6 +21,13 @@
 # "PageDown", "Insert", "Delete", "F1" to "F12", with "Ctrl-", "Alt-" or
 # "Shift-" in front. Each command takes one key or a list; [] unbinds it.
 prefix = "Ctrl-a"
+
+# true: the prefix turns toggle mode on and off, so every key after it is
+# a termos command until you press the prefix again or Esc. Send the
+# prefix key itself to the app with send_prefix while toggle mode is on.
+# false: the prefix takes one key, as in tmux (toggle mode is then the
+# command_mode key below).
+prefix_toggles = true
 
 # Send the prefix key itself to the app (pressing the prefix twice does too).
 send_prefix = "a"
@@ -24,6 +41,32 @@ focus_right = ["l", "Right"]
 focus_next = ["o", "Tab"]
 focus_prev = "Shift-Tab"
 toggle_split = "v"           # side by side <-> stacked
+
+# Move the focused window: a tiled one swaps places with the window that
+# way, a floating one moves a step.
+move_left = ["H", "Shift-Left"]
+move_down = ["J", "Shift-Down"]
+move_up = ["K", "Shift-Up"]
+move_right = ["L", "Shift-Right"]
+
+# Resize mode: after this key the focus keys above resize the focused
+# window (right/down: wider/taller, left/up: narrower/shorter) as often as
+# you press them. Any other key, such as Esc, ends it.
+resize = "r"
+zoom = "z"                   # fill the screen with the focused window, or stop
+toggle_floating = "f"        # float the focused window above the others, or tile it again
+
+# Workspaces: one key each, the first for workspace 1 (at most 9).
+workspaces = ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+# Then a workspace key: send the focused window to that workspace.
+send_to_workspace = "m"
+
+# Toggle mode: every key is a termos command without pressing the prefix
+# first, so you can focus, move and resize in a row. Esc turns it off (as
+# do the prefix and this key again). Set prefix_toggles above to make the
+# prefix itself switch it.
+command_mode = "t"
+
 quit = "q"                   # quit termos, closing every window
 
 [colors]
@@ -42,4 +85,12 @@ title_focused = { reverse = true, bold = true }       # the focused window's tit
 badge = { fg = "yellow", bold = true }                # "Ctrl-a" on the title while it waits
 bar = { fg = "white", bg = "blue" }                   # the shortcut bar
 bar_key = { fg = "yellow", bold = true }              # keys on the shortcut bar
-bar_armed = { fg = "black", bg = "yellow", bold = true }  # the bar's start while the prefix waits
+bar_armed = { fg = "black", bg = "yellow", bold = true }  # the bar's start while termos waits for a key
+top_bar = { fg = "white", bg = "blue" }               # the workspace bar along the top
+workspace_empty = "black"                             # a workspace with no windows
+workspace_occupied = { fg = "yellow", bold = true }   # a workspace with windows
+workspace_active = { fg = "black", bg = "cyan", bold = true }  # the workspace on screen
+# The wallpaper's colour, for the whole picture (or the "termos" text when
+# there is no wallpaper file). "default" is the terminal's own text colour;
+# try "cyan", "dark-gray" or { fg = "green", bold = true }.
+wallpaper = "default"

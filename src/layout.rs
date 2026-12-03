@@ -3,9 +3,11 @@
 //! tested without a terminal.
 //!
 //! Every node is either a window or a split. A split lays its children out
-//! side by side (horizontal) or stacked (vertical) in equal shares. Opening
-//! a window splits the focused one; closing a window gives its space back
-//! to its siblings, and a split left with one child is replaced by it.
+//! side by side (horizontal) or stacked (vertical), each child getting a
+//! share in proportion to its weight (equal until the user resizes).
+//! Opening a window splits the focused one; closing a window gives its
+//! space back to its siblings, and a split left with one child is replaced
+//! by it.
 
 use ratatui::layout::Rect;
 
@@ -39,11 +41,29 @@ pub enum Dir {
     Down,
 }
 
+impl Dir {
+    /// The split that runs along this direction's axis.
+    fn axis(self) -> Split {
+        match self {
+            Dir::Left | Dir::Right => Split::Horizontal,
+            Dir::Up | Dir::Down => Split::Vertical,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Node {
     Window(WindowId),
-    Split { split: Split, children: Vec<Node> },
+    Split {
+        split: Split,
+        children: Vec<Node>,
+        /// One weight per child: its share of the split's length.
+        weights: Vec<u32>,
+    },
 }
+
+/// The weight of a child in a split nobody has resized.
+const WEIGHT: u32 = 1000;
 
 /// The smallest window, borders included: room for a few columns and one
 /// line of text inside the frame.
@@ -133,6 +153,44 @@ impl Layout {
         }
     }
 
+    /// Swap the focused window with its neighbour in `dir`. The focus
+    /// stays with the window that moved. Returns whether anything moved.
+    pub fn swap_dir(&mut self, dir: Dir, area: Rect) -> bool {
+        let Some(focus) = self.focus else {
+            return false;
+        };
+        let Some(other) = self.neighbour(dir, area) else {
+            return false;
+        };
+        if let Some(root) = &mut self.root {
+            swap_ids(root, focus, other);
+        }
+        true
+    }
+
+    /// Grow (`Right`, `Down`) or shrink (`Left`, `Up`) the focused window by
+    /// `cells` along that axis. The space comes from, or goes to, its
+    /// neighbour in the nearest split that runs along that axis. Returns
+    /// whether anything changed; a resize that would leave any window
+    /// below the minimum size is refused.
+    pub fn resize(&mut self, dir: Dir, cells: u16, area: Rect) -> bool {
+        let (Some(focus), Some(root)) = (self.focus, &self.root) else {
+            return false;
+        };
+        let mut root = root.clone();
+        let grow = matches!(dir, Dir::Right | Dir::Down);
+        if resize_in(&mut root, area, focus, dir.axis(), grow, cells) != Some(true) {
+            return false;
+        }
+        let old = self.root.replace(root);
+        if self.fits(area) {
+            true
+        } else {
+            self.root = old;
+            false
+        }
+    }
+
     /// Where each window goes inside `area`, frame included.
     pub fn rects(&self, area: Rect) -> Vec<(WindowId, Rect)> {
         let mut out = Vec::new();
@@ -170,20 +228,8 @@ impl Layout {
     /// Move the focus to the nearest window in `dir`, if there is one.
     /// Returns whether the focus changed.
     pub fn focus_dir(&mut self, dir: Dir, area: Rect) -> bool {
-        let rects = self.rects(area);
-        let Some(focus) = self.focus else {
-            return false;
-        };
-        let Some(&(_, from)) = rects.iter().find(|(id, _)| *id == focus) else {
-            return false;
-        };
-        let best = rects
-            .iter()
-            .filter(|(id, _)| *id != focus)
-            .filter_map(|&(id, to)| neighbour_score(from, to, dir).map(|score| (score, id)))
-            .min();
-        match best {
-            Some((_, id)) => {
+        match self.neighbour(dir, area) {
+            Some(id) => {
                 self.focus = Some(id);
                 true
             }
@@ -191,8 +237,15 @@ impl Layout {
         }
     }
 
+    /// The nearest window in `dir` from the focused one.
+    fn neighbour(&self, dir: Dir, area: Rect) -> Option<WindowId> {
+        let focus = self.focus?;
+        nearest(&self.rects(area), focus, dir)
+    }
+
     /// Move the focus to the next (or previous) window in reading order,
-    /// wrapping around.
+    /// wrapping around. Workspaces cycle through floating windows too.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn focus_cycle(&mut self, forward: bool) {
         let order = self.windows();
         let Some(pos) = self.focus.and_then(|f| order.iter().position(|&w| w == f)) else {
@@ -206,6 +259,17 @@ impl Layout {
         };
         self.focus = Some(order[next]);
     }
+}
+
+/// The window nearest to window `from` in direction `dir`, among `rects`.
+pub fn nearest(rects: &[(WindowId, Rect)], from: WindowId, dir: Dir) -> Option<WindowId> {
+    let &(_, origin) = rects.iter().find(|(id, _)| *id == from)?;
+    rects
+        .iter()
+        .filter(|(id, _)| *id != from)
+        .filter_map(|&(id, to)| neighbour_score(origin, to, dir).map(|score| (score, id)))
+        .min()
+        .map(|(_, id)| id)
 }
 
 /// The area inside a window's frame, where its app is drawn.
@@ -225,6 +289,7 @@ fn insert_at(node: &mut Node, focus: WindowId, new: Node, split: Split) -> bool 
             *node = Node::Split {
                 split,
                 children: vec![old, new],
+                weights: vec![WEIGHT, WEIGHT],
             };
             true
         }
@@ -232,13 +297,17 @@ fn insert_at(node: &mut Node, focus: WindowId, new: Node, split: Split) -> bool 
         Node::Split {
             split: own,
             children,
+            weights,
         } => {
             // The focused window is a direct child and this split already
-            // runs the right way: add a sibling after it.
+            // runs the right way: add a sibling after it, with the average
+            // share (so equal shares stay equal).
             if *own == split
                 && let Some(i) = children.iter().position(|c| *c == Node::Window(focus))
             {
+                let avg = weights.iter().map(|&w| w as u64).sum::<u64>() / weights.len() as u64;
                 children.insert(i + 1, new);
+                weights.insert(i + 1, (avg as u32).max(1));
                 return true;
             }
             let mut new = Some(new);
@@ -278,48 +347,121 @@ fn remove_from(node: Node, id: WindowId) -> Option<Node> {
     match node {
         Node::Window(w) if w == id => None,
         Node::Window(_) => Some(node),
-        Node::Split { split, children } => {
-            let mut children: Vec<Node> = children
+        Node::Split {
+            split,
+            children,
+            weights,
+        } => {
+            let (mut children, weights): (Vec<Node>, Vec<u32>) = children
                 .into_iter()
-                .filter_map(|c| remove_from(c, id))
-                .collect();
+                .zip(weights)
+                .filter_map(|(c, w)| remove_from(c, id).map(|c| (c, w)))
+                .unzip();
             match children.len() {
                 0 => None,
                 1 => children.pop(),
-                _ => Some(Node::Split { split, children }),
+                _ => Some(Node::Split {
+                    split,
+                    children,
+                    weights,
+                }),
             }
         }
     }
 }
 
+/// Swap two windows' places in the tree.
+fn swap_ids(node: &mut Node, a: WindowId, b: WindowId) {
+    match node {
+        Node::Window(id) if *id == a => *id = b,
+        Node::Window(id) if *id == b => *id = a,
+        Node::Window(_) => {}
+        Node::Split { children, .. } => children.iter_mut().for_each(|c| swap_ids(c, a, b)),
+    }
+}
+
+/// Resize window `focus` inside `node` (which fills `area`) by `cells`
+/// along `axis`, in the deepest split along that axis that holds it.
+/// `None` when no such split holds it; `Some(false)` when the neighbour
+/// has no room to give.
+fn resize_in(
+    node: &mut Node,
+    area: Rect,
+    focus: WindowId,
+    axis: Split,
+    grow: bool,
+    cells: u16,
+) -> Option<bool> {
+    let Node::Split {
+        split,
+        children,
+        weights,
+    } = node
+    else {
+        return None;
+    };
+    let i = children.iter().position(|c| contains(c, focus))?;
+    let rect = divide(area, *split, weights)[i];
+    if let Some(done) = resize_in(&mut children[i], rect, focus, axis, grow, cells) {
+        return Some(done);
+    }
+    if *split != axis {
+        return None;
+    }
+    let len = match axis {
+        Split::Horizontal => area.width,
+        Split::Vertical => area.height,
+    }
+    .max(1) as u64;
+    let total: u64 = weights.iter().map(|&w| w as u64).sum();
+    // At least one weight unit, so a press always does something.
+    let delta = (cells as u64 * total).div_ceil(len).max(1);
+    let j = if i + 1 < weights.len() { i + 1 } else { i - 1 };
+    let (from, to) = if grow { (j, i) } else { (i, j) };
+    if weights[from] as u64 <= delta {
+        return Some(false);
+    }
+    weights[from] -= delta as u32;
+    weights[to] += delta as u32;
+    Some(true)
+}
+
 fn place(node: &Node, area: Rect, out: &mut Vec<(WindowId, Rect)>) {
     match node {
         Node::Window(id) => out.push((*id, area)),
-        Node::Split { split, children } => {
-            for (child, rect) in children.iter().zip(divide(area, *split, children.len())) {
+        Node::Split {
+            split,
+            children,
+            weights,
+        } => {
+            for (child, rect) in children.iter().zip(divide(area, *split, weights)) {
                 place(child, rect, out);
             }
         }
     }
 }
 
-/// Cut `area` into `n` equal parts; the last parts get the leftover cells.
-fn divide(area: Rect, split: Split, n: usize) -> Vec<Rect> {
-    let n = n.max(1) as u16;
+/// Cut `area` into parts in proportion to `weights`. Each edge is rounded
+/// down, so equal weights give the leftover cells to the last parts.
+fn divide(area: Rect, split: Split, weights: &[u32]) -> Vec<Rect> {
     let total = match split {
         Split::Horizontal => area.width,
         Split::Vertical => area.height,
-    };
-    let (base, extra) = (total / n, total % n);
-    let mut offset = 0;
-    (0..n)
-        .map(|i| {
-            let len = base + u16::from(i >= n - extra);
+    } as u64;
+    let sum: u64 = weights.iter().map(|&w| w as u64).sum::<u64>().max(1);
+    let mut acc = 0u64;
+    let mut start = 0u16;
+    weights
+        .iter()
+        .map(|&w| {
+            acc += w as u64;
+            let end = (total * acc / sum) as u16;
+            let len = end - start;
             let rect = match split {
-                Split::Horizontal => Rect::new(area.x + offset, area.y, len, area.height),
-                Split::Vertical => Rect::new(area.x, area.y + offset, area.width, len),
+                Split::Horizontal => Rect::new(area.x + start, area.y, len, area.height),
+                Split::Vertical => Rect::new(area.x, area.y + start, area.width, len),
             };
-            offset += len;
+            start = end;
             rect
         })
         .collect()
@@ -508,6 +650,55 @@ mod tests {
         assert!(l.fits(small));
         l.insert(3, Split::Horizontal);
         assert!(!l.fits(small));
+    }
+
+    #[test]
+    fn swap_moves_the_focused_window() {
+        let mut l = grid(3);
+        // 1 | (2 over 3), focus on 3.
+        assert!(l.swap_dir(Dir::Left, AREA));
+        assert_eq!(l.focused(), Some(3));
+        assert_eq!(rect_of(&l, 3), Rect::new(0, 0, 50, 40));
+        assert_eq!(rect_of(&l, 1), Rect::new(50, 20, 50, 20));
+        assert!(!l.swap_dir(Dir::Left, AREA));
+        assert!(!grid(1).swap_dir(Dir::Right, AREA));
+    }
+
+    #[test]
+    fn resize_grows_and_shrinks() {
+        let mut l = grid(2);
+        assert!(l.resize(Dir::Right, 10, AREA));
+        assert_eq!(rect_of(&l, 2), Rect::new(40, 0, 60, 40));
+        assert!(l.resize(Dir::Left, 20, AREA));
+        assert_eq!(rect_of(&l, 2), Rect::new(60, 0, 40, 40));
+        // No vertical split holds window 2.
+        assert!(!l.resize(Dir::Down, 1, AREA));
+        // Window 1 cannot be squeezed below the minimum.
+        assert!(!l.resize(Dir::Right, 90, AREA));
+        assert_eq!(rect_of(&l, 2), Rect::new(60, 0, 40, 40));
+    }
+
+    #[test]
+    fn resize_uses_the_nearest_split_on_that_axis() {
+        let mut l = grid(3);
+        // 1 | (2 over 3): growing 3 wider takes from 1.
+        assert!(l.resize(Dir::Right, 10, AREA));
+        assert_eq!(rect_of(&l, 1), Rect::new(0, 0, 40, 40));
+        assert_eq!(rect_of(&l, 3), Rect::new(40, 20, 60, 20));
+        assert!(l.resize(Dir::Down, 4, AREA));
+        assert_eq!(rect_of(&l, 3), Rect::new(40, 16, 60, 24));
+    }
+
+    #[test]
+    fn new_siblings_keep_custom_shares() {
+        let mut l = grid(2);
+        l.resize(Dir::Right, 10, AREA);
+        l.set_focus(1);
+        l.insert(3, Split::Horizontal);
+        // Weights 800 | 1000 (the new one gets the average) | 1200.
+        let widths: Vec<u16> = l.rects(AREA).iter().map(|(_, r)| r.width).collect();
+        assert_eq!(widths.iter().sum::<u16>(), 100);
+        assert_eq!(widths, vec![26, 34, 40]);
     }
 
     #[test]

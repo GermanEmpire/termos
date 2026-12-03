@@ -17,18 +17,21 @@ use ratatui::crossterm::cursor::SetCursorStyle;
 use ratatui::crossterm::event::{self, Event as HostEvent};
 use ratatui::crossterm::{queue, terminal};
 use ratatui::layout::{Position, Rect};
+use ratatui::widgets::{Clear, Widget};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio::time::Instant;
 
 use crate::color::ColorDepth;
+use crate::config::MAX_WORKSPACES;
 use crate::config::{Config, Theme};
 use crate::host::{HostGuard, HostInfo};
-use crate::input::{self, Action, Command, Router};
-use crate::layout::{self, Layout, WindowId};
+use crate::input::{self, Action, Command, Mode, Router};
+use crate::layout::{self, WindowId};
 use crate::pane::{Pane, Size};
 use crate::pty::{self, Pty, PtyEvent};
-use crate::render::{self, HintBar};
+use crate::render::{self, BarState, HintBar};
+use crate::workspace::Workspace;
 
 /// At most one redraw per this long (about 60 frames a second).
 const FRAME: Duration = Duration::from_millis(16);
@@ -43,8 +46,6 @@ enum AppEvent {
 
 /// Why the loop ended.
 enum Exit {
-    /// The last window's program exited with this code.
-    Child(u32),
     Quit,
     Signal,
     HostClosed(String),
@@ -52,10 +53,11 @@ enum Exit {
 
 type HostTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 
-/// Run termos with a first window running `argv` (or the user's shell)
-/// until the last window closes. Returns the exit code termos should exit
-/// with.
-pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
+/// Run termos until it is told to quit. It starts on an empty desktop
+/// showing the wallpaper, or with a first window running `argv` when that
+/// is not empty, and keeps running when the last window closes. Returns
+/// the exit code termos should exit with.
+pub async fn run(argv: Vec<String>, config: Config, wallpaper: Vec<String>) -> Result<i32> {
     let info = HostInfo::from_env();
     let depth = ColorDepth::from_env();
     let hints = HintBar::new(&config.keys);
@@ -73,12 +75,16 @@ pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
 
     let mut app = App {
         windows: HashMap::new(),
-        layout: Layout::default(),
+        workspaces: vec![Workspace::default(); MAX_WORKSPACES],
+        current: 0,
         next_id: 1,
         area: Rect::default(),
         bar: None,
+        top: None,
+        show_top: config.desktop.top_bar,
         router: Router::new(config.keys),
         hints,
+        wallpaper,
         theme,
         info,
         depth,
@@ -86,7 +92,9 @@ pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
         tx,
     };
     app.set_screen(cols, rows);
-    app.open_window(&argv, None)?;
+    if !argv.is_empty() {
+        app.open_window(&argv, None)?;
+    }
 
     let mut dirty = true;
     let mut last_draw = Instant::now() - FRAME;
@@ -118,11 +126,8 @@ pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
                 dirty = true;
             }
             AppEvent::Pty(_, PtyEvent::Closed) => {}
-            AppEvent::Pty(id, PtyEvent::Exited(code)) => {
+            AppEvent::Pty(id, PtyEvent::Exited(_)) => {
                 app.close_window(id);
-                if app.layout.is_empty() {
-                    break Exit::Child(code);
-                }
                 dirty = true;
             }
             AppEvent::Host(HostEvent::Key(key)) => {
@@ -130,12 +135,7 @@ pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
                 match app.router.key(key, mode) {
                     Action::Write(bytes) => app.write_focused(&bytes),
                     Action::Command(Command::Quit) => break Exit::Quit,
-                    Action::Command(cmd) => {
-                        app.command(cmd, &mut host);
-                        if app.layout.is_empty() {
-                            break Exit::Quit;
-                        }
-                    }
+                    Action::Command(cmd) => app.command(cmd, &mut host),
                     Action::None => {}
                 }
                 // The prefix badge comes and goes with key presses.
@@ -172,7 +172,6 @@ pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
     drop(host);
     drop(guard);
     Ok(match exit {
-        Exit::Child(code) => code as i32,
         Exit::Quit => 0,
         Exit::Signal => 143,
         Exit::HostClosed(err) => anyhow::bail!("lost the terminal: {err}"),
@@ -189,15 +188,23 @@ struct Window {
 
 struct App {
     windows: HashMap<WindowId, Window>,
-    layout: Layout,
+    /// Workspaces 1 to 9; each window is on exactly one.
+    workspaces: Vec<Workspace>,
+    /// The index of the workspace on screen.
+    current: usize,
     next_id: WindowId,
     /// The part of the host screen the windows tile.
     area: Rect,
     /// The shortcut bar's line at the bottom, when the screen has room.
     bar: Option<Rect>,
+    /// The workspace bar's line at the top, when it is on and fits.
+    top: Option<Rect>,
+    show_top: bool,
     router: Router,
     /// What the shortcut bar lists, from the key bindings.
     hints: HintBar,
+    /// The lines of the wallpaper, shown where no tiled window is.
+    wallpaper: Vec<String>,
     theme: Theme,
     info: HostInfo,
     depth: ColorDepth,
@@ -206,28 +213,31 @@ struct App {
 }
 
 impl App {
-    /// Share the host screen between the windows and the shortcut bar on
-    /// its last line. A one-line screen gives it all to the windows.
+    /// Share the host screen between the windows, the workspace bar on
+    /// its first line and the shortcut bar on its last. A screen too small
+    /// for them gives the windows what the bars would take.
     fn set_screen(&mut self, cols: u16, rows: u16) {
-        if rows >= 2 {
-            self.area = Rect::new(0, 0, cols, rows - 1);
-            self.bar = Some(Rect::new(0, rows - 1, cols, 1));
-        } else {
-            self.area = Rect::new(0, 0, cols, rows);
-            self.bar = None;
-        }
+        let top = u16::from(self.show_top && rows >= 3);
+        let bottom = u16::from(rows >= 2);
+        self.top = (top == 1).then(|| Rect::new(0, 0, cols, 1));
+        self.bar = (bottom == 1).then(|| Rect::new(0, rows - 1, cols, 1));
+        self.area = Rect::new(0, top, cols, rows - top - bottom);
+    }
+
+    fn ws(&self) -> &Workspace {
+        &self.workspaces[self.current]
+    }
+
+    fn ws_mut(&mut self) -> &mut Workspace {
+        &mut self.workspaces[self.current]
     }
 
     fn focused(&self) -> Option<&Window> {
-        self.windows.get(&self.layout.focused()?)
+        self.windows.get(&self.ws().focused()?)
     }
 
     fn write_focused(&mut self, bytes: &[u8]) {
-        if let Some(window) = self
-            .layout
-            .focused()
-            .and_then(|id| self.windows.get_mut(&id))
-        {
+        if let Some(window) = self.ws().focused().and_then(|id| self.windows.get_mut(&id)) {
             let _ = window.pty.write(bytes);
         }
     }
@@ -236,13 +246,11 @@ impl App {
     /// focused one. Returns `false` when there is no room for it.
     fn open_window(&mut self, argv: &[String], cwd: Option<PathBuf>) -> Result<bool> {
         let id = self.next_id;
-        let mut layout = self.layout.clone();
-        layout.insert(id, layout.auto_split(self.area));
-        // The first window always opens, however small the screen.
-        if !self.layout.is_empty() && !layout.fits(self.area) {
+        // The first window on a workspace always opens, however small the
+        // screen.
+        let Some(rect) = self.ws().preview_tiled(id, self.area) else {
             return Ok(false);
-        }
-        let rect = layout.focused_rect(self.area).unwrap_or(self.area);
+        };
         let inner = layout::inner(rect);
         let size = Size::new(inner.width, inner.height);
 
@@ -256,7 +264,8 @@ impl App {
         let pty = Pty::spawn(cmd, size, self.tx.clone(), move |e| AppEvent::Pty(id, e))?;
 
         self.next_id += 1;
-        self.layout = layout;
+        let area = self.area;
+        self.ws_mut().insert_tiled(id, area);
         self.windows.insert(
             id,
             Window {
@@ -273,13 +282,23 @@ impl App {
         if let Some(mut window) = self.windows.remove(&id) {
             window.pty.kill();
         }
-        self.layout.remove(id);
+        for ws in &mut self.workspaces {
+            if ws.contains(id) {
+                ws.remove(id);
+            }
+        }
         self.relayout();
     }
 
-    /// Fit every window's emulator and PTY to its place in the layout.
+    /// Fit every window's emulator and PTY to its place on its workspace,
+    /// whether or not that workspace is on screen.
     fn relayout(&mut self) {
-        for (id, rect) in self.layout.rects(self.area) {
+        let rects: Vec<_> = self
+            .workspaces
+            .iter()
+            .flat_map(|ws| ws.rects(self.area))
+            .collect();
+        for (id, rect) in rects {
             let Some(window) = self.windows.get_mut(&id) else {
                 continue;
             };
@@ -301,21 +320,56 @@ impl App {
                 self.open_window(&[], cwd).unwrap_or(false)
             }
             Command::Close => {
-                if let Some(id) = self.layout.focused() {
+                if let Some(id) = self.ws().focused() {
                     self.close_window(id);
                 }
                 true
             }
-            Command::Focus(dir) => self.layout.focus_dir(dir, self.area),
-            Command::FocusCycle { forward } => {
-                self.layout.focus_cycle(forward);
-                true
+            Command::Focus(dir) => {
+                let area = self.area;
+                let ok = self.ws_mut().focus_dir(dir, area);
+                // Leaving a zoom changes sizes even when the focus stays.
+                self.relayout();
+                ok
             }
-            Command::ToggleSplit => {
-                self.layout.toggle_split();
+            Command::FocusCycle { forward } => {
+                self.ws_mut().focus_cycle(forward);
                 self.relayout();
                 true
             }
+            Command::ToggleSplit => {
+                self.ws_mut().toggle_split();
+                self.relayout();
+                true
+            }
+            Command::Move(dir) => {
+                let area = self.area;
+                let ok = self.ws_mut().move_dir(dir, area);
+                self.relayout();
+                ok
+            }
+            Command::Resize(dir) => {
+                let area = self.area;
+                let ok = self.ws_mut().resize(dir, area);
+                self.relayout();
+                ok
+            }
+            Command::Zoom => {
+                let ok = self.ws_mut().toggle_zoom();
+                self.relayout();
+                ok
+            }
+            Command::ToggleFloating => {
+                let area = self.area;
+                let ok = self.ws_mut().toggle_floating(area);
+                self.relayout();
+                ok
+            }
+            Command::Workspace(n) => {
+                self.current = usize::from(n.max(1) - 1).min(MAX_WORKSPACES - 1);
+                true
+            }
+            Command::SendToWorkspace(n) => self.send_to_workspace(n),
         };
         if !ok {
             // No room for another window, or no window that way.
@@ -323,17 +377,85 @@ impl App {
         }
     }
 
+    /// Send the focused window to workspace `n` (1 to 9). It keeps
+    /// floating if it floated, and the screen stays where it is.
+    fn send_to_workspace(&mut self, n: u8) -> bool {
+        let target = usize::from(n.max(1) - 1);
+        let Some(id) = self.ws().focused() else {
+            return false;
+        };
+        if target == self.current || target >= MAX_WORKSPACES {
+            return false;
+        }
+        let area = self.area;
+        let mut ws = self.ws().clone();
+        let floating = ws.remove(id);
+        let mut dest = self.workspaces[target].clone();
+        match floating {
+            Some(rect) => dest.insert_floating(id, rect),
+            None => {
+                if !dest.insert_tiled(id, area) {
+                    return false;
+                }
+            }
+        }
+        self.workspaces[self.current] = ws;
+        self.workspaces[target] = dest;
+        self.relayout();
+        true
+    }
+
+    fn bar_state(&self) -> BarState {
+        // With the top bar on, the workspaces are listed there instead.
+        let workspaces = self
+            .workspaces
+            .iter()
+            .enumerate()
+            .filter(|_| self.top.is_none())
+            .filter(|&(i, ws)| i == self.current || !ws.is_empty())
+            .map(|(i, _)| (i as u8 + 1, i == self.current))
+            .collect();
+        BarState {
+            mode: Some(self.router.mode()),
+            workspaces,
+            zoomed: self.ws().is_zoomed(),
+        }
+    }
+
     fn draw(&mut self, host: &mut HostTerminal) -> Result<()> {
-        let focus = self.layout.focused();
-        let rects = self.layout.rects(self.area);
-        let badge = self.router.armed().then_some(self.hints.prefix.as_str());
+        let ws = self.ws();
+        let focus = ws.focused();
+        let rects = ws.rects(self.area);
+        let floating: Vec<bool> = rects.iter().map(|(id, _)| ws.is_floating(*id)).collect();
+        let badge = match self.router.mode() {
+            Mode::Normal => None,
+            Mode::Prefix => Some(self.hints.prefix.as_str()),
+            Mode::Resize => Some("resize"),
+            Mode::SendTo => Some("send to"),
+            Mode::Command => Some("toggle mode"),
+        };
+        // The wallpaper shows wherever no tiled window covers the screen.
+        let bare = !ws.has_tiled() && !ws.is_zoomed();
+        let bar_state = self.bar_state();
         let mut cursor = None;
         host.draw(|frame| {
             let buf = frame.buffer_mut();
-            for &(id, rect) in &rects {
+            if bare {
+                render::draw_wallpaper(&self.wallpaper, self.theme.wallpaper, self.area, buf);
+            }
+            for (&(id, rect), &float) in rects.iter().zip(&floating) {
                 let Some(window) = self.windows.get(&id) else {
                     continue;
                 };
+                // A floating window hides what is under it, cursor included.
+                if float {
+                    Clear.render(rect, buf);
+                    if let Some((x, y, _)) = cursor
+                        && rect.contains(Position::new(x, y))
+                    {
+                        cursor = None;
+                    }
+                }
                 let focused = focus == Some(id);
                 let title = window.pane.title().unwrap_or(&window.name);
                 let chrome = render::Frame {
@@ -354,8 +476,21 @@ impl App {
                     cursor = Some((inner.x + x, inner.y + y, shape));
                 }
             }
+            if let Some(top) = self.top {
+                let tags: Vec<_> = self
+                    .workspaces
+                    .iter()
+                    .enumerate()
+                    .map(|(i, ws)| render::WorkspaceTag {
+                        number: i as u8 + 1,
+                        occupied: !ws.is_empty(),
+                        active: i == self.current,
+                    })
+                    .collect();
+                render::draw_workspace_bar(&tags, &self.theme, top, buf);
+            }
             if let Some(bar) = self.bar {
-                render::draw_hints(&self.hints, self.router.armed(), &self.theme, bar, buf);
+                render::draw_hints(&self.hints, &bar_state, &self.theme, bar, buf);
             }
             if let Some((x, y, _)) = cursor {
                 frame.set_cursor_position(Position::new(x, y));

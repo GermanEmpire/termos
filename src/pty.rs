@@ -19,6 +19,8 @@ pub enum PtyEvent {
     /// The PTY reached end of file or failed to read.
     Closed,
     /// The child process exited with this code.
+    // termos no longer exits with the code; the tests still check it.
+    #[cfg_attr(not(test), allow(dead_code))]
     Exited(u32),
 }
 

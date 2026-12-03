@@ -4,13 +4,14 @@
 use alacritty_terminal::term::cell::Flags;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Modifier;
+use ratatui::style::{Modifier, Style};
 use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Widget};
+use ratatui::widgets::{Block, Clear, Widget};
 
 use crate::color::{self, ColorDepth};
 use crate::config::{Key, Keymap, Theme};
+use crate::input::Mode;
 use crate::pane::Pane;
 
 pub fn draw_pane(pane: &Pane, area: Rect, buf: &mut Buffer, depth: ColorDepth) {
@@ -124,104 +125,276 @@ pub fn draw_frame(frame: &Frame, area: Rect, buf: &mut Buffer) {
 pub struct HintBar {
     /// The prefix key's name, e.g. `Ctrl-a`.
     pub prefix: String,
+    /// The prefix turns toggle mode on and off.
+    toggles: bool,
     /// The key, then what it does.
-    hints: Vec<(String, &'static str)>,
+    hints: Vec<(String, String)>,
     /// Extra hints while the prefix waits for its key.
     armed: Vec<(String, String)>,
+    /// Hints in resize mode.
+    resize: Vec<(String, String)>,
+    /// Hints while waiting for the workspace to send a window to.
+    send: Vec<(String, String)>,
+    /// Hints in toggle (command) mode: how to leave, then every command.
+    command: Vec<(String, String)>,
+}
+
+/// The first key of each list, joined: `hjkl` when they are all single
+/// characters, else `Left/Down/...`. `None` when no list has a key.
+fn key_group(lists: &[&[Key]]) -> Option<String> {
+    let keys: Vec<String> = lists
+        .iter()
+        .filter_map(|l| l.first().map(Key::to_string))
+        .collect();
+    if keys.is_empty() {
+        return None;
+    }
+    let sep = if keys.iter().all(|k| k.chars().count() == 1) {
+        ""
+    } else {
+        "/"
+    };
+    Some(keys.join(sep))
 }
 
 impl HintBar {
     pub fn new(keys: &Keymap) -> Self {
-        let first = |list: &[Key]| list.first().map(Key::to_string);
         let mut hints = Vec::new();
-        let mut push = |list: &[Key], what| {
-            if let Some(k) = first(list) {
-                hints.push((k, what));
+        let mut push = |lists: &[&[Key]], what: &str| {
+            if let Some(k) = key_group(lists) {
+                hints.push((k, what.to_string()));
             }
         };
-        push(&keys.new_window, "new");
-        push(&keys.close, "close");
-        // The four focus keys share one hint: `hjkl`, or `Left/Down/...`.
-        let focus: Vec<String> = [
+        push(&[&keys.new_window], "new");
+        push(&[&keys.close], "close");
+        let focus: [&[Key]; 4] = [
             &keys.focus_left,
             &keys.focus_down,
             &keys.focus_up,
             &keys.focus_right,
-        ]
-        .into_iter()
-        .filter_map(|l| first(l))
-        .collect();
-        if !focus.is_empty() {
-            let sep = if focus.iter().all(|k| k.chars().count() == 1) {
-                ""
-            } else {
-                "/"
-            };
-            hints.push((focus.join(sep), "focus"));
+        ];
+        push(&focus, "focus");
+        push(
+            &[
+                &keys.move_left,
+                &keys.move_down,
+                &keys.move_up,
+                &keys.move_right,
+            ],
+            "move",
+        );
+        push(&[&keys.zoom], "zoom");
+        push(&[&keys.toggle_floating], "float");
+        push(&[&keys.resize], "resize");
+        let workspaces = match keys.workspaces.as_slice() {
+            [] => None,
+            [one] => Some(one.to_string()),
+            [first, .., last] => Some(format!("{first}-{last}")),
+        };
+        if let Some(k) = &workspaces {
+            hints.push((k.clone(), "workspace".into()));
         }
-        let mut push = |list: &[Key], what| {
-            if let Some(k) = first(list) {
-                hints.push((k, what));
+        let mut push = |lists: &[&[Key]], what: &str| {
+            if let Some(k) = key_group(lists) {
+                hints.push((k, what.to_string()));
             }
         };
-        push(&keys.focus_next, "next");
-        push(&keys.toggle_split, "split");
-        push(&keys.quit, "quit");
+        push(&[&keys.send_to_workspace], "send to");
+        push(&[&keys.command_mode], "toggle mode");
+        push(&[&keys.focus_next], "next");
+        push(&[&keys.toggle_split], "split");
+        push(&[&keys.quit], "quit");
 
         let prefix = keys.prefix.to_string();
-        let mut armed = Vec::new();
-        if let Some(k) = first(&keys.send_prefix) {
-            armed.push((k, format!("send {prefix}")));
-        }
         let esc =
             ratatui::crossterm::event::KeyEvent::from(ratatui::crossterm::event::KeyCode::Esc);
+        let mut armed = Vec::new();
+        if let Some(k) = key_group(&[&keys.send_prefix]) {
+            armed.push((k, format!("send {prefix}")));
+        }
         if keys.lookup(&esc).is_none() && !keys.prefix.matches(&esc) {
             armed.push(("Esc".into(), "cancel".into()));
         }
+
+        let mut resize = Vec::new();
+        if let Some(k) = key_group(&[&keys.focus_right, &keys.focus_down]) {
+            resize.push((k, "wider/taller".into()));
+        }
+        if let Some(k) = key_group(&[&keys.focus_left, &keys.focus_up]) {
+            resize.push((k, "narrower/shorter".into()));
+        }
+        resize.push(("Esc".into(), "done".into()));
+
+        let mut send = Vec::new();
+        if let Some(k) = workspaces {
+            send.push((k, "workspace".into()));
+        }
+        send.push(("Esc".into(), "cancel".into()));
+
+        let leave = if keys.prefix_toggles {
+            format!("Esc/{prefix}")
+        } else {
+            "Esc".to_string()
+        };
+        let mut command = vec![(leave, "leave".to_string())];
+        command.extend(
+            hints
+                .iter()
+                .filter(|(_, what)| what != "toggle mode")
+                .cloned(),
+        );
         Self {
             prefix,
+            toggles: keys.prefix_toggles,
             hints,
             armed,
+            resize,
+            send,
+            command,
         }
     }
 }
 
+/// What the bar shows besides the keys.
+#[derive(Debug, Clone, Default)]
+pub struct BarState {
+    pub mode: Option<Mode>,
+    /// The workspaces to list (those with windows, and the current one):
+    /// the number, and whether it is the current one.
+    pub workspaces: Vec<(u8, bool)>,
+    /// The focused window is zoomed.
+    pub zoomed: bool,
+}
+
 /// Draw the shortcut bar along `area` (one line). It lists the commands
-/// that follow the prefix, and lights up while the prefix waits for its
-/// key. Hints that do not fit are left off from the end. With the default
-/// colours it uses plain ASCII and the eight basic colours, so it reads the
-/// same on a bare console.
-pub fn draw_hints(hints: &HintBar, armed: bool, theme: &Theme, area: Rect, buf: &mut Buffer) {
+/// that follow the prefix, and lights up while termos waits for a key
+/// (after the prefix, in resize mode, or for a workspace). The workspaces
+/// in use sit on the right, the current one highlighted. Hints that do not
+/// fit are left off from the end. With the default colours it uses plain
+/// ASCII and the eight basic colours, so it reads the same on a bare
+/// console.
+pub fn draw_hints(hints: &HintBar, state: &BarState, theme: &Theme, area: Rect, buf: &mut Buffer) {
     let bar = theme.bar;
     let key = bar.patch(theme.bar_key);
+    let mode = state.mode.unwrap_or(Mode::Normal);
+    let armed = mode != Mode::Normal;
     let label = if armed { theme.bar_armed } else { key };
+    Clear.render(area, buf);
     buf.set_style(area, bar);
 
-    let width = area.width;
-    let lead = if armed {
-        format!(" {} ... ", hints.prefix)
-    } else {
-        format!(" {} then ", hints.prefix)
+    // The right side first: it always shows, so the hints get what is left.
+    let mut right: Vec<Span> = Vec::new();
+    if state.zoomed {
+        right.push(Span::styled("zoom", key));
+        right.push(Span::styled(" ", bar));
+    }
+    for &(n, current) in &state.workspaces {
+        let style = if current {
+            bar.patch(theme.workspace_active)
+        } else {
+            bar.patch(theme.workspace_occupied)
+        };
+        right.push(Span::styled(format!(" {n} "), style));
+    }
+    let right = Line::from(right);
+    let right_width = (right.width() as u16).min(area.width);
+    if right_width > 0 {
+        let at = Rect::new(area.right() - right_width, area.y, right_width, 1);
+        right.render(at, buf);
+    }
+    let width = (area.width - right_width) as usize;
+
+    let (lead, list): (String, &[(String, String)]) = match mode {
+        Mode::Normal if hints.toggles => (format!(" {} toggles ", hints.prefix), &hints.hints),
+        Mode::Normal => (format!(" {} then ", hints.prefix), &hints.hints),
+        Mode::Prefix => (format!(" {} ... ", hints.prefix), &hints.hints),
+        Mode::Resize => (" resize ".into(), &hints.resize),
+        Mode::SendTo => (" send to ".into(), &hints.send),
+        Mode::Command => (" TOGGLE MODE ".into(), &hints.command),
     };
     let mut used = Line::from(lead.as_str()).width() + 1;
+    if used > width {
+        return;
+    }
     let mut spans = vec![Span::styled(lead, label), Span::styled(" ", bar)];
-    let extra = if armed { hints.armed.as_slice() } else { &[] };
-    let all = hints
-        .hints
-        .iter()
-        .map(|(k, what)| (k.as_str(), *what))
-        .chain(extra.iter().map(|(k, what)| (k.as_str(), what.as_str())));
-    for (k, what) in all {
+    let extra = if mode == Mode::Prefix {
+        hints.armed.as_slice()
+    } else {
+        &[]
+    };
+    for (k, what) in list.iter().chain(extra) {
         let text = format!(" {what}  ");
-        let len = Line::from(k).width() + Line::from(text.as_str()).width();
-        if used + len > width as usize {
+        let len = Line::from(k.as_str()).width() + Line::from(text.as_str()).width();
+        if used + len > width {
             break;
         }
         used += len;
-        spans.push(Span::styled(k.to_string(), key));
+        spans.push(Span::styled(k.clone(), key));
         spans.push(Span::styled(text, bar));
     }
+    let left = Rect::new(area.x, area.y, width as u16, 1);
+    Line::from(spans).render(left, buf);
+}
+
+/// One workspace on the top bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkspaceTag {
+    pub number: u8,
+    pub occupied: bool,
+    pub active: bool,
+}
+
+/// Draw the workspace bar along `area` (one line): every workspace's
+/// number, coloured by whether it has windows and whether it is on
+/// screen, so it reads on a bare console too. Workspaces that do not fit
+/// are left off from the end.
+pub fn draw_workspace_bar(tags: &[WorkspaceTag], theme: &Theme, area: Rect, buf: &mut Buffer) {
+    Clear.render(area, buf);
+    buf.set_style(area, theme.top_bar);
+    let spans: Vec<Span> = tags
+        .iter()
+        .map(|tag| {
+            let style = if tag.active {
+                theme.workspace_active
+            } else if tag.occupied {
+                theme.workspace_occupied
+            } else {
+                theme.workspace_empty
+            };
+            Span::styled(format!(" {} ", tag.number), theme.top_bar.patch(style))
+        })
+        .collect();
     Line::from(spans).render(area, buf);
+}
+
+/// Draw the wallpaper centred on `area`. A picture bigger than the area is
+/// cut evenly on both sides (and top and bottom), so its middle stays in
+/// the middle at any screen size.
+pub fn draw_wallpaper(lines: &[String], style: Style, area: Rect, buf: &mut Buffer) {
+    let char_width = |c: char| Line::from(c.to_string()).width() as i32;
+    let width = lines
+        .iter()
+        .map(|l| Line::from(l.as_str()).width())
+        .max()
+        .unwrap_or(0) as i32;
+    let height = lines.len() as i32;
+    let left = area.x as i32 + (area.width as i32 - width) / 2;
+    let top = area.y as i32 + (area.height as i32 - height) / 2;
+    for (row, line) in lines.iter().enumerate() {
+        let y = top + row as i32;
+        if y < area.y as i32 || y >= area.bottom() as i32 {
+            continue;
+        }
+        let mut x = left;
+        for c in line.chars() {
+            let w = char_width(c);
+            // Only characters that fit whole.
+            if x >= area.x as i32 && x + w <= area.right() as i32 && w > 0 {
+                buf[(x as u16, y as u16)].set_char(c).set_style(style);
+            }
+            x += w;
+        }
+    }
 }
 
 fn modifiers(flags: Flags) -> Modifier {
@@ -360,55 +533,79 @@ mod tests {
         assert_eq!(row(&buf, 0), "+ sh ---------- ^A +");
     }
 
-    fn hints(armed: bool, width: u16) -> Buffer {
+    fn state(mode: Mode) -> BarState {
+        BarState {
+            mode: Some(mode),
+            ..Default::default()
+        }
+    }
+
+    /// Keys where the prefix takes one key (`prefix_toggles = false`).
+    fn one_shot() -> Keymap {
+        Keymap {
+            prefix_toggles: false,
+            ..Keymap::default()
+        }
+    }
+
+    fn hints(mode: Mode, width: u16) -> Buffer {
         let area = Rect::new(0, 0, width, 1);
         let mut buf = Buffer::empty(area);
-        let bar = HintBar::new(&Keymap::default());
-        draw_hints(&bar, armed, &Theme::default(), area, &mut buf);
+        let bar = HintBar::new(&one_shot());
+        draw_hints(&bar, &state(mode), &Theme::default(), area, &mut buf);
         buf
     }
 
     #[test]
     fn hint_bar_follows_the_config() {
         let config = crate::config::Config::parse(
-            "[keys]\nprefix = \"Ctrl-b\"\nnew_window = \"n\"\nclose = []\n\
+            "[keys]\nprefix_toggles = false\nprefix = \"Ctrl-b\"\nnew_window = \"n\"\nclose = []\n\
              focus_left = \"Left\"\nfocus_right = \"Right\"\n\
+             move_left = []\nmove_down = []\nmove_up = []\nmove_right = []\n\
+             workspaces = [\"F1\", \"F2\", \"F3\"]\n\
              [colors]\nbar = { bg = \"red\" }\nbar_key = \"green\"\n",
         )
         .unwrap();
         let bar = HintBar::new(&config.keys);
-        let area = Rect::new(0, 0, 100, 1);
+        let area = Rect::new(0, 0, 180, 1);
         let mut buf = Buffer::empty(area);
-        draw_hints(&bar, false, &config.colors, area, &mut buf);
+        draw_hints(&bar, &state(Mode::Normal), &config.colors, area, &mut buf);
         assert_eq!(
             row(&buf, 0).trim_end(),
-            " Ctrl-b then  n new  Left/j/k/Right focus  o next  v split  q quit"
+            " Ctrl-b then  n new  Left/j/k/Right focus  z zoom  f float  r resize  \
+             F1-F3 workspace  m send to  t toggle mode  o next  v split  q quit"
         );
-        assert_eq!(buf[(99, 0)].bg, Color::Red);
+        assert_eq!(buf[(179, 0)].bg, Color::Red);
         // Keys keep the bar's background under their own colour.
         assert_eq!(
             (buf[(14, 0)].fg, buf[(14, 0)].bg),
             (Color::Green, Color::Red)
         );
-        draw_hints(&bar, true, &config.colors, area, &mut buf);
+        draw_hints(&bar, &state(Mode::Prefix), &config.colors, area, &mut buf);
         assert!(row(&buf, 0).contains("a send Ctrl-b"));
+        draw_hints(&bar, &state(Mode::SendTo), &config.colors, area, &mut buf);
+        assert_eq!(
+            row(&buf, 0).trim_end(),
+            " send to  F1-F3 workspace  Esc cancel"
+        );
     }
 
     #[test]
     fn hint_bar_lists_the_keys() {
-        let buf = hints(false, 90);
+        let buf = hints(Mode::Normal, 180);
         assert_eq!(
             row(&buf, 0).trim_end(),
-            " Ctrl-a then  Enter new  x close  hjkl focus  o next  v split  q quit"
+            " Ctrl-a then  Enter new  x close  hjkl focus  HJKL move  z zoom  f float  \
+             r resize  1-9 workspace  m send to  t toggle mode  o next  v split  q quit"
         );
         // The whole line is the bar's colour, padding included.
-        assert_eq!(buf[(89, 0)].bg, Color::Blue);
+        assert_eq!(buf[(179, 0)].bg, Color::Blue);
         assert_eq!(buf[(14, 0)].fg, Color::Yellow);
     }
 
     #[test]
     fn hint_bar_lights_up_while_armed() {
-        let buf = hints(true, 100);
+        let buf = hints(Mode::Prefix, 200);
         let text = row(&buf, 0);
         assert!(text.starts_with(" Ctrl-a ... "), "{text:?}");
         assert!(text.contains("Esc cancel"), "{text:?}");
@@ -416,9 +613,135 @@ mod tests {
     }
 
     #[test]
+    fn hint_bar_in_resize_mode() {
+        let buf = hints(Mode::Resize, 80);
+        assert_eq!(
+            row(&buf, 0).trim_end(),
+            " resize  lj wider/taller  hk narrower/shorter  Esc done"
+        );
+        assert_eq!(buf[(1, 0)].bg, Color::Yellow);
+    }
+
+    #[test]
+    fn hint_bar_in_toggle_mode() {
+        let buf = hints(Mode::Command, 60);
+        assert_eq!(
+            row(&buf, 0).trim_end(),
+            " TOGGLE MODE  Esc leave  Enter new  x close  hjkl focus"
+        );
+        assert_eq!(buf[(1, 0)].bg, Color::Yellow);
+    }
+
+    #[test]
+    fn hint_bar_when_the_prefix_toggles() {
+        let keys = crate::config::Config::parse("[keys]\nprefix_toggles = true\n")
+            .unwrap()
+            .keys;
+        let bar = HintBar::new(&keys);
+        let area = Rect::new(0, 0, 40, 1);
+        let mut buf = Buffer::empty(area);
+        draw_hints(
+            &bar,
+            &state(Mode::Normal),
+            &Theme::default(),
+            area,
+            &mut buf,
+        );
+        assert_eq!(
+            row(&buf, 0).trim_end(),
+            " Ctrl-a toggles  Enter new  x close"
+        );
+        draw_hints(
+            &bar,
+            &state(Mode::Command),
+            &Theme::default(),
+            area,
+            &mut buf,
+        );
+        assert_eq!(row(&buf, 0).trim_end(), " TOGGLE MODE  Esc/Ctrl-a leave");
+    }
+
+    #[test]
     fn hint_bar_drops_what_does_not_fit() {
-        let buf = hints(false, 30);
+        let buf = hints(Mode::Normal, 30);
         assert_eq!(row(&buf, 0).trim_end(), " Ctrl-a then  Enter new");
+    }
+
+    #[test]
+    fn hint_bar_shows_the_workspaces_on_the_right() {
+        let area = Rect::new(0, 0, 40, 1);
+        let mut buf = Buffer::empty(area);
+        let bar = HintBar::new(&one_shot());
+        let state = BarState {
+            mode: Some(Mode::Normal),
+            workspaces: vec![(1, false), (3, true)],
+            zoomed: true,
+        };
+        draw_hints(&bar, &state, &Theme::default(), area, &mut buf);
+        assert_eq!(row(&buf, 0), " Ctrl-a then  Enter new      zoom  1  3 ");
+        // The current workspace stands out.
+        assert_eq!(buf[(38, 0)].bg, Color::Cyan);
+        assert_eq!(buf[(34, 0)].bg, Color::Blue);
+    }
+
+    fn wall(lines: &[&str], width: u16, height: u16) -> Buffer {
+        let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        let area = Rect::new(0, 0, width, height);
+        let mut buf = Buffer::empty(area);
+        draw_wallpaper(&lines, Style::new(), area, &mut buf);
+        buf
+    }
+
+    #[test]
+    fn top_bar_colours_each_workspace() {
+        let area = Rect::new(0, 0, 30, 1);
+        let mut buf = Buffer::empty(area);
+        let tags: Vec<WorkspaceTag> = (1..=9)
+            .map(|n| WorkspaceTag {
+                number: n,
+                occupied: n == 1 || n == 4,
+                active: n == 2,
+            })
+            .collect();
+        draw_workspace_bar(&tags, &Theme::default(), area, &mut buf);
+        assert_eq!(row(&buf, 0), " 1  2  3  4  5  6  7  8  9    ");
+        let fg = |x: u16| buf[(x, 0)].fg;
+        assert_eq!(fg(1), Color::Yellow); // occupied
+        assert_eq!(buf[(4, 0)].bg, Color::Cyan); // on screen
+        assert_eq!(fg(7), Color::Black); // empty
+        assert_eq!(fg(10), Color::Yellow);
+        assert_eq!(buf[(29, 0)].bg, Color::Blue);
+    }
+
+    #[test]
+    fn wallpaper_is_centred() {
+        let buf = wall(&["termos"], 10, 3);
+        assert_eq!(row(&buf, 0), "          ");
+        assert_eq!(row(&buf, 1), "  termos  ");
+        // Lines keep their shape: the block is centred, not each line.
+        let buf = wall(&["/\\", "|__|"], 8, 2);
+        assert_eq!(row(&buf, 0), "  /\\    ");
+        assert_eq!(row(&buf, 1), "  |__|  ");
+    }
+
+    #[test]
+    fn wallpaper_colour_covers_the_whole_picture() {
+        let lines = vec!["/\\".to_string(), "|__|".to_string()];
+        let area = Rect::new(0, 0, 6, 2);
+        let mut buf = Buffer::empty(area);
+        let style = Style::new().fg(Color::Green).add_modifier(Modifier::BOLD);
+        draw_wallpaper(&lines, style, area, &mut buf);
+        for (x, y) in [(2, 0), (1, 1), (2, 1), (4, 1)] {
+            assert_eq!(buf[(x, y)].fg, Color::Green, "({x}, {y})");
+            assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
+        }
+    }
+
+    #[test]
+    fn big_wallpaper_is_cut_evenly() {
+        let buf = wall(&["abcdefgh", "12345678", "ABCDEFGH", "........"], 4, 2);
+        assert_eq!(row(&buf, 0), "3456");
+        assert_eq!(row(&buf, 1), "CDEF");
     }
 
     #[test]
