@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0-beta.1: the first public beta
+
+- termos is now released on GitHub, as a beta: a `.deb` for Ubuntu and
+  Debian (amd64) and a static x86_64 Linux binary in a `.tar.gz`, built
+  by a new release workflow when a `v*` tag is pushed.
+- No changes to termos itself since 0.1.6. The version on the wallpaper
+  and from `termos --version` is now `0.2.0-beta.1`.
+- The README starts with how to install a release.
+
 ## 0.1.6: black text on the green bars
 
 - The `green` scheme's bars now have black text: the shortcut bar, the

@@ -1,0 +1,82 @@
+name: Release
+
+# Pushing a tag such as v0.2.0-beta.1 builds the .deb and a static x86_64
+# binary and creates a draft GitHub release with them. A tag with a `-`
+# (beta, rc) is marked as a pre-release. Notes come from
+# .github/release-notes/<tag>.md. Publish the draft by hand after a check.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build a draft release for"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Check the tag matches Cargo.toml
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          test "v$version" = "$TAG" || { echo "tag $TAG != v$version"; exit 1; }
+
+      - run: cargo test --release
+
+      - name: Build the .deb
+        run: |
+          cargo install cargo-deb --locked
+          cargo deb
+          mkdir -p dist
+          # cargo-deb writes 0.2.0~beta.1; GitHub does not keep ~ in names.
+          cp target/debian/*.deb "dist/termos_${VERSION}_amd64.deb"
+
+      - name: Build the static binary
+        run: |
+          cargo build --release --target x86_64-unknown-linux-musl
+          name="termos-${VERSION}-x86_64-linux-musl"
+          mkdir -p "$name/systemd" "$name/profile.d"
+          install -m755 target/x86_64-unknown-linux-musl/release/termos packaging/termos-service "$name/"
+          strip "$name/termos"
+          install -m644 packaging/systemd/termos@.service "$name/systemd/"
+          install -m644 packaging/profile.d/termos.sh "$name/profile.d/"
+          install -m644 README.md CHANGELOG.md config.example.toml "$name/"
+          file "$name/termos" | grep -q 'static'
+          "$name/termos" --version
+          tar czf "dist/$name.tar.gz" "$name"
+
+      - name: Check the .deb installs
+        run: |
+          sudo apt-get install -y "./dist/termos_${VERSION}_amd64.deb"
+          termos --version
+          systemd-analyze verify --man=no termos@tty3.service
+
+      - run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=".github/release-notes/$TAG.md"
+          [ -f "$notes" ] || notes=/dev/null
+          pre=""
+          case "$TAG" in *-*) pre="--prerelease" ;; esac
+          gh release create "$TAG" dist/* --draft $pre \
+            --title "termos $TAG" --notes-file "$notes" --verify-tag

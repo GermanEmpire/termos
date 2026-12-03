@@ -4,16 +4,34 @@ A keyboard-first window manager for terminal (TUI) apps, written in Rust.
 Each app runs in its own PTY and is shown in a tiled or floating window.
 termos works inside a normal terminal emulator and on a bare Linux TTY.
 
-**Status: version 0.0.6 (system service).** termos takes over the
+**Status: 0.2.0-beta.1, the first public beta.** termos takes over the
 terminal and shows each program in its own tiled or floating window, with
 its own PTY and terminal emulator, on nine workspaces. Windows can be
-moved, resized and zoomed. Menus launch apps, jump between windows and
-log out, reboot or shut down. It starts on an empty desktop with an
-ASCII wallpaper and runs until you quit it. Colours, keys and the menus
-come from a config file. termos can start at boot on a TTY in place of
-the login prompt, or be your login shell (see
-[Starting termos at login](#starting-termos-at-login)). Menus from outside
-programs (plugins) come in a later version. See [CHANGELOG.md](CHANGELOG.md).
+moved, resized, zoomed and floated. Menus launch apps, jump between
+windows, list every key and log out, reboot or shut down. A top bar shows
+the workspaces, the clock and CPU, RAM, storage, network, battery and
+volume. Keys, colours (nine built-in schemes), the bar and the menus come
+from a config file that reloads while termos runs. termos can start at
+boot on a TTY, after the normal login prompt or logged in already (see
+[Starting termos at login](#starting-termos-at-login)). See
+[CHANGELOG.md](CHANGELOG.md).
+
+## Install
+
+Download the latest release from the
+[releases page](https://github.com/GermanEmpire/termos/releases):
+
+- **Ubuntu or Debian (amd64):** `termos_<version>_amd64.deb`, then
+  `sudo apt install ./termos_<version>_amd64.deb`. It holds `termos`,
+  `termos-service`, the systemd unit and the login hook.
+- **Any x86_64 Linux:** `termos-<version>-x86_64-linux-musl.tar.gz`, a
+  static binary that needs no libraries. Unpack it and run `./termos`, or
+  install it with the files beside it (see
+  [Install](#install-1) under Starting termos at login).
+
+Or build it from source with a current stable Rust from
+[rustup](https://rustup.rs) (the `cargo` from apt on Ubuntu is too old),
+as below.
 
 ## Build and run
 
@@ -351,7 +369,7 @@ On Ubuntu or Debian, build and install the package (it holds `termos`,
 ```sh
 cargo install cargo-deb      # once
 cargo deb
-sudo apt install ./target/debian/termos_0.0.6-1_amd64.deb
+sudo apt install ./target/debian/termos_*_amd64.deb
 ```
 
 Elsewhere, copy the files by hand:
