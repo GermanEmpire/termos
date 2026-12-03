@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.4: more colour schemes
+
+- Seven new built-in colour schemes, picked with `scheme = "<name>"`
+  under `[colors]`: `purple`, `green`, `blue`, `red`, `orange`,
+  `yellow` and `cyan`. Each sets every colour, the top bar modules
+  included.
+- They are written in `#rrggbb` and chosen so that on a bare Linux
+  console (16 colours) each one keeps its hue. The console has no
+  orange, so `orange` shows red bars with yellow focus there.
+- termos writes the scheme files to `colors/` only when that directory
+  is missing, so a `colors/` from an older termos will not have them.
+  They work anyway: without a file of that name termos uses its own
+  copy. To get the files to edit, copy them from the `colors/` folder in
+  the source, or rename your `colors/` directory and start termos once.
+
 ## 0.1.3: a volume module
 
 - A new `volume` top bar module (or `audio`) shows the default output's

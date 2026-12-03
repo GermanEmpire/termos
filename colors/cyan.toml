@@ -1,0 +1,41 @@
+# termos colour scheme "cyan": teal bars, aqua focus and pink highlights.
+#
+# Pick it with `scheme = "cyan"` under [colors] in config.toml. The
+# colours are #rrggbb; termos fits them to the terminal, so on a bare
+# Linux console (16 colours) each one becomes the nearest of those.
+#
+# Each entry is a colour for the text, or a table with any of fg, bg,
+# bold, reverse; see colors/default.toml for the full description.
+
+border = "#708a8a"                                    # unfocused window frames
+border_focused = { fg = "#5cffff", bold = true }      # the focused window's frame
+title = {}                                            # unfocused window titles
+title_focused = { fg = "black", bg = "#5cffff", bold = true }  # the focused window's title
+badge = { fg = "#ff66cc", bold = true }               # "Ctrl-a" on the title while it waits
+bar = { fg = "#e0fffe", bg = "#008b8b" }              # the shortcut bar
+bar_key = { fg = "#ff66cc", bold = true }             # keys on the shortcut bar
+bar_armed = { fg = "black", bg = "#ff66cc", bold = true }  # the bar's start while termos waits for a key
+top_bar = { fg = "#e0fffe", bg = "#008b8b" }          # the workspace bar along the top
+workspace_empty = "#708a8a"                           # a workspace with no windows
+workspace_occupied = { fg = "#ff66cc", bold = true }  # a workspace with windows
+workspace_active = { fg = "black", bg = "#5cffff", bold = true }  # the workspace on screen
+mode = { fg = "black", bg = "#ff66cc", bold = true }  # the mode indicator on the top bar
+clock = { fg = "#ff66cc", bold = true }               # the clock on the top bar
+cpu = "#e0fffe"                                       # the cpu module on the top bar
+ram = "#e0fffe"                                       # the ram module
+storage = "#e0fffe"                                   # the storage module
+network = "#e0fffe"                                   # the network module
+battery = "#e0fffe"                                   # the battery module
+volume = "#e0fffe"                                    # the volume module
+volume_muted = "#708a8a"                              # the volume module while muted
+bar_warning = { fg = "white", bg = "#d7263d", bold = true }  # a module past its warn level, or offline
+wallpaper = "#5cffff"                                 # the desktop's picture
+
+# Menus, such as the app launcher.
+menu = {}                                             # the menu's text and background
+menu_border = { fg = "#5cffff", bold = true }         # its frame and the "> " prompt
+menu_title = { fg = "black", bg = "#5cffff", bold = true }  # the title on its frame
+menu_selected = { fg = "black", bg = "#5cffff", bold = true }  # the picked line
+menu_detail = "#708a8a"                               # the grey text on the right
+menu_error = { fg = "red", bold = true }              # e.g. "cannot run foo"
+menu_icon = "#5cffff"                                 # the picked app's icon

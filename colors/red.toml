@@ -1,0 +1,41 @@
+# termos colour scheme "red": dark red bars, bright red focus and amber highlights.
+#
+# Pick it with `scheme = "red"` under [colors] in config.toml. The
+# colours are #rrggbb; termos fits them to the terminal, so on a bare
+# Linux console (16 colours) each one becomes the nearest of those.
+#
+# Each entry is a colour for the text, or a table with any of fg, bg,
+# bold, reverse; see colors/default.toml for the full description.
+
+border = "#8c7676"                                    # unfocused window frames
+border_focused = { fg = "#ff5050", bold = true }      # the focused window's frame
+title = {}                                            # unfocused window titles
+title_focused = { fg = "black", bg = "#ff5050", bold = true }  # the focused window's title
+badge = { fg = "#ffcc66", bold = true }               # "Ctrl-a" on the title while it waits
+bar = { fg = "#ffe8e8", bg = "#a01818" }              # the shortcut bar
+bar_key = { fg = "#ffcc66", bold = true }             # keys on the shortcut bar
+bar_armed = { fg = "black", bg = "#ffcc66", bold = true }  # the bar's start while termos waits for a key
+top_bar = { fg = "#ffe8e8", bg = "#a01818" }          # the workspace bar along the top
+workspace_empty = "#8c7676"                           # a workspace with no windows
+workspace_occupied = { fg = "#ffcc66", bold = true }  # a workspace with windows
+workspace_active = { fg = "black", bg = "#ff5050", bold = true }  # the workspace on screen
+mode = { fg = "black", bg = "#ffcc66", bold = true }  # the mode indicator on the top bar
+clock = { fg = "#ffcc66", bold = true }               # the clock on the top bar
+cpu = "#ffe8e8"                                       # the cpu module on the top bar
+ram = "#ffe8e8"                                       # the ram module
+storage = "#ffe8e8"                                   # the storage module
+network = "#ffe8e8"                                   # the network module
+battery = "#ffe8e8"                                   # the battery module
+volume = "#ffe8e8"                                    # the volume module
+volume_muted = "#8c7676"                              # the volume module while muted
+bar_warning = { fg = "black", bg = "#ffd54a", bold = true }  # a module past its warn level, or offline
+wallpaper = "#ff5050"                                 # the desktop's picture
+
+# Menus, such as the app launcher.
+menu = {}                                             # the menu's text and background
+menu_border = { fg = "#ff5050", bold = true }         # its frame and the "> " prompt
+menu_title = { fg = "black", bg = "#ff5050", bold = true }  # the title on its frame
+menu_selected = { fg = "black", bg = "#ff5050", bold = true }  # the picked line
+menu_detail = "#8c7676"                               # the grey text on the right
+menu_error = { fg = "#ffcc66", bold = true }          # e.g. "cannot run foo"
+menu_icon = "#ff5050"                                 # the picked app's icon
