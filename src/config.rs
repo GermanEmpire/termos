@@ -915,6 +915,13 @@ impl Theme {
 pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
     ("default", include_str!("../colors/default.toml")),
     ("black-white", include_str!("../colors/black-white.toml")),
+    ("purple", include_str!("../colors/purple.toml")),
+    ("green", include_str!("../colors/green.toml")),
+    ("blue", include_str!("../colors/blue.toml")),
+    ("red", include_str!("../colors/red.toml")),
+    ("orange", include_str!("../colors/orange.toml")),
+    ("yellow", include_str!("../colors/yellow.toml")),
+    ("cyan", include_str!("../colors/cyan.toml")),
 ];
 
 /// The scheme `[colors]` starts from when it names none.
@@ -1185,6 +1192,32 @@ mod tests {
         assert_ne!(t.workspace_occupied, t.workspace_empty);
         assert_ne!(t.border_focused, t.border);
         assert_ne!(t.menu_selected, t.menu);
+    }
+
+    #[test]
+    fn every_builtin_scheme_sets_every_entry() {
+        for (name, text) in BUILTIN_SCHEMES {
+            let patch = parse_scheme(text).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            // Entries the file leaves out would keep this marker.
+            let mut theme = Theme::default();
+            for style in theme.styles_mut() {
+                *style = Style::new().fg(Color::Indexed(99));
+            }
+            patch.apply_to(&mut theme);
+            for style in theme.styles_mut() {
+                assert_ne!(
+                    style.fg,
+                    Some(Color::Indexed(99)),
+                    "{name} leaves an entry out"
+                );
+            }
+            let config = Config::parse(&format!("[colors]\nscheme = \"{name}\"\n")).unwrap();
+            let t = &config.colors;
+            assert_ne!(t.workspace_active, t.workspace_occupied, "{name}");
+            assert_ne!(t.workspace_occupied, t.workspace_empty, "{name}");
+            assert_ne!(t.border_focused, t.border, "{name}");
+            assert_ne!(t.menu_selected, t.menu, "{name}");
+        }
     }
 
     #[test]

@@ -264,7 +264,7 @@ The colours of termos's own chrome come from a colour scheme: a file in
 scheme = "black-white"      # colors/black-white.toml
 ```
 
-termos writes two schemes there the first time it runs (or when the
+termos writes its schemes there the first time it runs (or when the
 `colors/` directory is missing), and never replaces them:
 
 - `default`: cyan and yellow on blue bars.
@@ -274,12 +274,26 @@ termos writes two schemes there the first time it runs (or when the
   themes. The focused window's title, the workspace on screen and the
   picked menu line are in reverse video; workspaces with windows are
   bold, empty ones grey.
+- `purple`: violet bars, pink-violet focus and gold highlights.
+- `green`: green bars, bright green focus and lime highlights.
+- `blue`: deep blue bars, sky-blue focus and aqua highlights.
+- `red`: dark red bars, bright red focus and amber highlights.
+- `orange`: rust bars, orange focus and sky-blue highlights.
+- `yellow`: gold bars with dark text, yellow focus and rust highlights.
+- `cyan`: teal bars, aqua focus and pink highlights.
+
+The colour schemes are written in `#rrggbb`. On a bare Linux console
+(16 colours) termos uses the nearest of those, picked so each scheme
+keeps its hue there; `orange` turns into red bars with yellow focus,
+since the console has no orange.
 
 To make your own, copy one to `colors/<name>.toml`, change it, and set
 `scheme = "<name>"`. Switching is one line, so you can keep as many as
 you like. A scheme file only needs the entries it changes; the rest come
 from `default`. When there is no file of that name, termos uses its own
-copy of `default` or `black-white`. Entries under `[colors]` in
+copy of the scheme of that name, so `scheme = "purple"` works even
+when `colors/` was written by an older termos and has no purple.toml.
+Entries under `[colors]` in
 config.toml win over the scheme, for a quick change on top of it. (A
 config.toml from before 0.0.9 lists every colour under `[colors]`, so
 it overrides any scheme: delete those lines to use one.)
