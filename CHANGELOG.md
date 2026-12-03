@@ -7,7 +7,10 @@
   by a new release workflow when a `v*` tag is pushed.
 - No changes to termos itself since 0.1.6. The version on the wallpaper
   and from `termos --version` is now `0.2.0-beta.1`.
-- The README starts with how to install a release.
+- A shorter README: features, install, quick start, configuration and
+  login in brief. The full reference moved to `docs/` (keys,
+  configuration, login, architecture), which the `.deb` and the
+  `.tar.gz` include.
 
 ## 0.1.6: black text on the green bars
 

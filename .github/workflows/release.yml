@@ -52,12 +52,13 @@ jobs:
         run: |
           cargo build --release --target x86_64-unknown-linux-musl
           name="termos-${VERSION}-x86_64-linux-musl"
-          mkdir -p "$name/systemd" "$name/profile.d"
+          mkdir -p "$name/systemd" "$name/profile.d" "$name/docs"
           install -m755 target/x86_64-unknown-linux-musl/release/termos packaging/termos-service "$name/"
           strip "$name/termos"
           install -m644 packaging/systemd/termos@.service "$name/systemd/"
           install -m644 packaging/profile.d/termos.sh "$name/profile.d/"
           install -m644 README.md CHANGELOG.md config.example.toml "$name/"
+          install -m644 docs/*.md "$name/docs/"
           file "$name/termos" | grep -q 'static'
           "$name/termos" --version
           tar czf "dist/$name.tar.gz" "$name"

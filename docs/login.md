@@ -1,0 +1,139 @@
+# Starting termos at login
+
+There are three ways to have termos start when you log in on a TTY. The
+systemd service is the one to use; the other two need no root.
+
+## Install
+
+On Ubuntu or Debian, build and install the package (it holds `termos`,
+`termos-service`, the systemd unit and the login hook
+`/etc/profile.d/termos.sh`):
+
+```sh
+cargo install cargo-deb      # once
+cargo deb
+sudo apt install ./target/debian/termos_*_amd64.deb
+```
+
+Elsewhere, copy the files by hand:
+
+```sh
+cargo build --release
+sudo install -m755 target/release/termos packaging/termos-service /usr/bin/
+sudo install -m644 packaging/systemd/termos@.service /usr/lib/systemd/system/
+sudo install -m644 packaging/profile.d/termos.sh /etc/profile.d/
+sudo systemctl daemon-reload
+```
+
+## 1. On a TTY at boot, logged in or after the login prompt (recommended)
+
+`termos-service` sets a TTY up one of two ways:
+
+| | Command | On that TTY |
+| --- | --- | --- |
+| Normal login (default) | `sudo termos-service enable tty3` | the usual login prompt; whoever logs in gets termos |
+| Logged in | `sudo termos-service enable tty3 --autologin YOUR_USER` | termos, already logged in as you, no password |
+
+Running `enable` again with the other form switches the TTY over.
+`termos-service status` lists the TTYs and how each is set up, and
+`sudo termos-service disable tty3` gives the TTY back to the plain login
+prompt.
+
+**Normal login** keeps the system's own login prompt, so it asks for your
+user name and password as always. When you log in there, the hook
+`/etc/profile.d/termos.sh` starts termos; quitting termos logs you out and
+the login prompt comes back. It only acts on the TTYs listed in
+`/etc/termos/login-ttys`, so other TTYs, SSH logins and your desktop are
+untouched, and root gets a normal shell there (a way in if termos ever
+breaks). It works for bash and sh login shells; other shells read
+`/etc/profile` only if their own profile includes it.
+
+**Logged in:** `termos@ttyN.service` runs termos on that TTY instead of the login
+prompt, as your user, in a normal login session (PAM and logind, so
+`systemctl suspend`, sound and USB drives work as at any login). It
+never runs as root. To set it up:
+
+```sh
+sudo termos-service enable tty3 --autologin YOUR_USER
+```
+
+From the next boot, `Ctrl-Alt-F3` shows termos, already logged in.
+Add `--now` to start it right away (from a different TTY or a terminal
+window), and `--switch` to show that TTY as soon as termos starts, so the
+machine boots straight into it. `termos-service status` lists the TTYs
+set up this way, and `sudo termos-service disable tty3` gives the TTY back
+to the login prompt.
+
+Which TTY: on Ubuntu with a desktop, the login screen and your desktop
+use tty1 and tty2, so take tty3 or higher. On a machine without a desktop,
+tty1 is the one it boots to, so `sudo termos-service enable tty1 --autologin YOUR_USER`
+boots straight into termos.
+
+What happens when:
+
+- **You quit termos** (`Ctrl-a Q`, or Log out in the power menu): the TTY
+  shows the normal login prompt until the next boot.
+- **Shutdown, reboot, or `systemctl stop`:** termos closes every window
+  (the programs get a hang-up, as when a terminal closes) and puts the
+  console back.
+- **termos crashes:** systemd starts it again. After 3 crashes in a
+  minute it stops trying and the login prompt comes back, so you are
+  never locked out.
+- **The config file has a mistake:** termos starts anyway, with the
+  defaults, and shows the error on the bottom bar. `termos --check-config`
+  shows the whole message. Error messages from termos go to the journal:
+  `journalctl -u termos@tty3`.
+
+`termos-service enable` only writes the user into a small drop-in file,
+`/etc/systemd/system/termos@tty3.service.d/user.conf`. To do the same by
+hand:
+
+```sh
+sudo systemctl edit termos@tty3     # add the two lines: [Service] and User=YOUR_USER
+sudo systemctl enable --now termos@tty3
+```
+
+## 2. As your login shell
+
+Log in on any TTY and termos starts instead of bash:
+
+```sh
+chsh -s /usr/bin/termos
+```
+
+The package adds termos to `/etc/shells` (which `chsh` requires); after a
+manual install run `sudo add-shell /usr/bin/termos` first. Windows still
+run a real shell: `/bin/bash`, or the one set in `[session] shell`.
+Quitting termos logs you out. This changes the shell for SSH logins too;
+if you do not want that, use way 3.
+
+## 3. From your shell profile
+
+Keep bash as your shell and start termos from `~/.bash_profile` (or
+`~/.profile`) when you log in on a chosen TTY:
+
+```sh
+if [ -z "$TERMOS" ] && [ "$(tty)" = /dev/tty3 ]; then
+    exec termos --session
+fi
+```
+
+`$TERMOS` is set inside termos windows, so a login shell in a window does
+not start termos again. Drop the `exec` to come back to bash when you
+quit termos.
+
+`--session` (also on whenever termos is started as a login shell) means a
+broken config file shows an error instead of stopping termos, and termos
+opens windows in your home directory.
+
+## Moving between TTYs
+
+`Ctrl-Alt-F1` to `F12` switch TTYs as always: the kernel handles them
+before termos sees them. Programs in termos keep running while you are
+away. If anything (such as a kernel message) draws over termos, `Ctrl-a`
+then `Ctrl-l` draws the screen again.
+
+After a suspend, termos draws the whole screen again by itself as the
+machine wakes, and again 2, 5 and 10 seconds later, wiping the messages
+the kernel and systemd print on the console while going to sleep and
+waking up.
