@@ -37,6 +37,8 @@ pub const EXAMPLE: &str = include_str!("../config.example.toml");
 pub struct Config {
     pub session: Session,
     pub desktop: Desktop,
+    /// `[console]`: the font on a bare Linux TTY.
+    pub console: crate::console::ConsoleConfig,
     /// The bar along the top and its modules.
     pub bar: BarConfig,
     pub keys: Keymap,
@@ -260,6 +262,7 @@ impl Config {
             anyhow::anyhow!("{msg}")
         })?;
         config.keys.check()?;
+        config.console.check()?;
         config.bar.check()?;
         config.launcher.check()?;
         config.power.check()?;

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0-beta.2: console font on the TTY
+
+- A new `[console]` table sets the font of a bare Linux TTY: `size = 32`
+  for big Terminus text, `font = "Uni2-Terminus"` with `size = 24`, a
+  whole font name such as `Lat2-Terminus16`, or a font file. termos
+  loads it with `setfont` when it starts and on `Ctrl-a R`, lays the
+  windows out again for the new number of rows and columns, and puts
+  the console's own font back when it quits (`restore_font = false`
+  keeps it).
+- In a terminal emulator, over SSH or in tmux the setting is skipped:
+  the emulator owns the font there.
+- A font that is not there, or a size the family does not come in, shows
+  on the bar with the sizes there are; termos keeps running.
+- The `.deb` recommends `kbd`, which has `setfont`.
+
 ## 0.2.0-beta.1: the first public beta
 
 - termos is now released on GitHub, as a beta: a `.deb` for Ubuntu and

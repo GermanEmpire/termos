@@ -18,7 +18,7 @@ termos runs each terminal (TUI) program in its own PTY and shows it in a
 tiled or floating window. It works inside any terminal emulator and on a
 bare Linux TTY, with no X11 or Wayland.
 
-> **Beta:** 0.2.0-beta.1 is the first public release. It is used daily on
+> **Beta:** termos is in public beta (0.2.0-beta.2). It is used daily on
 > Ubuntu, but expect rough edges, and the config format may still change
 > before 1.0. Please report bugs in
 > [Issues](https://github.com/GermanEmpire/termos/issues).
@@ -31,7 +31,7 @@ bare Linux TTY, with no X11 or Wayland.
 - **A modular top bar**: workspaces, mode, clock, CPU, RAM, storage, network, battery and volume
 - **One config file** with live reload, and nine built-in colour schemes
 - **Starts at login** on a TTY, after the normal login prompt or logged in already
-- **Console friendly**: 16-colour fallback, ASCII borders, redraws after a suspend
+- **Console friendly**: 16-colour fallback, ASCII borders, a configurable TTY font and size, redraws after a suspend
 
 ## Install
 
@@ -119,6 +119,9 @@ scheme = "purple"           # default, black-white, purple, green, blue, red, or
 left = ["workspaces", "mode"]
 center = []
 right = ["volume", "battery", "clock"]
+
+[console]
+size = 32                   # bigger text on a bare TTY (Terminus 32 px)
 ```
 
 `termos --check-config` checks the file without starting termos. The
@@ -141,7 +144,7 @@ are in [docs/login.md](docs/login.md).
 ## Documentation
 
 - [Keys](docs/keys.md): every key binding, toggle mode, floating and zoom
-- [Configuration](docs/configuration.md): config file, colour schemes, top bar, menus, launcher, wallpaper
+- [Configuration](docs/configuration.md): config file, colour schemes, top bar, menus, launcher, wallpaper, TTY font
 - [Starting at login](docs/login.md): the systemd service, login shell and profile setups
 - [Architecture](docs/architecture.md): how the code fits together, and tests
 - [Changelog](CHANGELOG.md)
