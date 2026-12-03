@@ -3,12 +3,11 @@
 //! what I typed". Picking one opens it in a new window.
 
 use std::collections::BTreeSet;
-use std::fmt;
 use std::path::Path;
 
 use serde::Deserialize;
-use serde::de::{self, Deserializer, SeqAccess, Visitor};
 
+use super::common::{MenuColors, argv, split};
 use super::size::Dim;
 use super::{Icons, Menu, MenuAction, MenuItem, MenuSize};
 
@@ -27,6 +26,8 @@ pub struct Launcher {
     /// The menu's size: cells, "50%" of the screen, or "auto".
     pub width: Dim,
     pub height: Dim,
+    /// This menu's own colours, in place of the `menu*` ones.
+    pub colors: MenuColors,
     /// The directory of icon files (`<app name>.txt`), relative to the
     /// config file's directory; "" turns icons off.
     pub icons: String,
@@ -80,6 +81,7 @@ impl Default for Launcher {
             path_commands: true,
             width: Dim::Auto,
             height: Dim::Auto,
+            colors: MenuColors::default(),
             icons: "icons".into(),
         }
     }
@@ -95,33 +97,6 @@ impl Launcher {
         }
         Ok(())
     }
-}
-
-/// Split a command line at spaces.
-fn split(command: &str) -> Vec<String> {
-    command.split_whitespace().map(str::to_string).collect()
-}
-
-/// Deserialize a command: a string split at spaces, or a list of strings.
-fn argv<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
-    struct V;
-    impl<'de> Visitor<'de> for V {
-        type Value = Vec<String>;
-        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            f.write_str(r#"a command such as "htop -d 10", or a list such as ["htop", "-d", "10"]"#)
-        }
-        fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
-            Ok(split(v))
-        }
-        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-            let mut out = Vec::new();
-            while let Some(arg) = seq.next_element::<String>()? {
-                out.push(arg);
-            }
-            Ok(out)
-        }
-    }
-    d.deserialize_any(V)
 }
 
 /// Build the launcher menu. Looks at `$PATH` once, when it opens, so newly
@@ -188,7 +163,8 @@ pub fn menu(config: &Launcher, config_dir: Option<&Path>) -> Menu {
     } else {
         Menu::new("Apps", items)
     }
-    .with_size(size);
+    .with_size(size)
+    .with_colors(config.colors);
     if menu.shown().next().is_none() && !config.path_commands {
         menu.set_error("no apps: add some under [launcher] in the config");
     }

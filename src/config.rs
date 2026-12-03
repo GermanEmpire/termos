@@ -24,6 +24,8 @@ use crate::input::Command;
 use crate::layout::Dir;
 use crate::menu::MenuKind;
 use crate::menu::launcher::Launcher;
+use crate::menu::power::Power;
+use crate::menu::windows::Windows;
 
 /// The example config, which is also exactly the defaults.
 pub const EXAMPLE: &str = include_str!("../config.example.toml");
@@ -35,6 +37,8 @@ pub struct Config {
     pub keys: Keymap,
     pub colors: Theme,
     pub launcher: Launcher,
+    pub power: Power,
+    pub windows: Windows,
 }
 
 /// The empty desktop.
@@ -182,6 +186,7 @@ impl Config {
             .map_err(|err| anyhow::anyhow!("{}", err.to_string().trim_end()))?;
         config.keys.check()?;
         config.launcher.check()?;
+        config.power.check()?;
         Ok(config)
     }
 }
@@ -436,6 +441,10 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub launcher: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub power: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub windows: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
 }
 
@@ -471,6 +480,8 @@ impl Default for Keymap {
             send_to_workspace: vec![c('m')],
             command_mode: vec![c('t')],
             launcher: vec![c(' '), c('d')],
+            power: vec![c('p')],
+            windows: vec![c('w')],
             quit: vec![c('q')],
         }
     }
@@ -533,6 +544,12 @@ impl Keymap {
                 "launcher",
                 cmd(C::OpenMenu(MenuKind::Launcher)),
                 &self.launcher,
+            ),
+            ("power", cmd(C::OpenMenu(MenuKind::Power)), &self.power),
+            (
+                "windows",
+                cmd(C::OpenMenu(MenuKind::Windows)),
+                &self.windows,
             ),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
@@ -820,7 +837,7 @@ struct StyleTable {
 }
 
 /// Deserialize a style: a colour name for the text, or a table.
-fn style<'de, D: Deserializer<'de>>(d: D) -> Result<Style, D::Error> {
+pub(crate) fn style<'de, D: Deserializer<'de>>(d: D) -> Result<Style, D::Error> {
     struct V;
     impl<'de> Visitor<'de> for V {
         type Value = Style;

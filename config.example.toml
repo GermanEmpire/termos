@@ -70,6 +70,11 @@ command_mode = "t"
 # The app launcher: a menu of the apps under [launcher] below. Type to
 # filter, Up/Down to pick, Enter to open it in a new window, Esc to close.
 launcher = ["Space", "d"]
+# The power menu: log out, suspend, reboot, shut down (see [power] below).
+power = "p"
+# The windows menu: every window on every workspace; type part of a title
+# and press Enter to go to it.
+windows = "w"
 
 quit = "q"                   # quit termos, closing every window
 
@@ -128,6 +133,11 @@ height = "auto"
 # Big icons are cut to fit. "" turns icons off.
 icons = "icons"
 
+# This menu's own colours, in place of the menu* ones under [colors]:
+# any of text, border, title, selected, detail, error, icon. Every menu
+# takes width, height, icons and colors like this.
+colors = {}
+
 # The apps, in menu order. Setting apps replaces this whole list.
 #   name         what the menu says
 #   command      the program and its arguments, as "htop -d 10" or as a
@@ -146,3 +156,33 @@ apps = [
   { name = "Neovim", command = "nvim", description = "editor" },
   { name = "w3m", command = "w3m https://duckduckgo.com/lite", description = "web browser" },
 ]
+
+[power]
+# The power menu. Each item has a name and does one of:
+#   action = "run"     run command in the background (the default)
+#   action = "window"  run command in a new window, e.g. a lock program
+#   action = "quit"    quit termos, which logs you out when termos is your
+#                      login shell or the TTY service
+# confirm = true asks "y/n" first. Setting items replaces this whole list.
+# To add a lock, for example:
+#   { name = "Lock", command = "vlock", action = "window" }
+items = [
+  { name = "Log out", action = "quit", description = "quit termos", confirm = true },
+  { name = "Suspend", command = "systemctl suspend" },
+  { name = "Reboot", command = "systemctl reboot", confirm = true },
+  { name = "Shut down", command = "systemctl poweroff", confirm = true },
+]
+# Leave out items whose program is not installed.
+hide_missing = true
+width = "auto"
+height = "auto"
+icons = "icons"          # icons named after the item: "Reboot.txt" or "reboot.txt"
+colors = {}
+
+[windows]
+# The windows menu lists what is open, so it only takes its look here.
+# A window's icon is its program's, as in the launcher ("htop.txt").
+width = "auto"
+height = "auto"
+icons = "icons"
+colors = {}

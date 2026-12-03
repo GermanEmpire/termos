@@ -17,9 +17,12 @@
 //! the picked item ([`icons`]). Everything is plain ASCII unless the host
 //! can show Unicode, so menus read the same on a bare Linux console.
 
+pub mod common;
 pub mod icons;
 pub mod launcher;
+pub mod power;
 pub mod size;
+pub mod windows;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -31,8 +34,11 @@ use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Widget};
 
+use crate::color::ColorDepth;
 use crate::config::{Config, Theme};
+use crate::layout::WindowId;
 use crate::render::{self, ASCII_BORDER};
+pub use common::MenuColors;
 pub use icons::{Icon, Icons};
 pub use size::MenuSize;
 
@@ -41,12 +47,20 @@ pub use size::MenuSize;
 pub enum MenuKind {
     /// The application launcher.
     Launcher,
+    /// Log out, suspend, reboot, shut down.
+    Power,
+    /// Every open window, to jump to one.
+    Windows,
 }
 
 impl MenuKind {
-    pub fn build(self, config: &MenuConfig) -> Menu {
+    /// Build the menu. `open` lists the open windows, for the windows menu.
+    pub fn build(self, config: &MenuConfig, open: &[windows::OpenWindow]) -> Menu {
+        let dir = config.dir.as_deref();
         match self {
-            MenuKind::Launcher => launcher::menu(&config.launcher, config.dir.as_deref()),
+            MenuKind::Launcher => launcher::menu(&config.launcher, dir),
+            MenuKind::Power => power::menu(&config.power, dir),
+            MenuKind::Windows => windows::menu(&config.windows, open, dir),
         }
     }
 }
@@ -55,17 +69,27 @@ impl MenuKind {
 #[derive(Debug, Clone, Default)]
 pub struct MenuConfig {
     pub launcher: launcher::Launcher,
+    pub power: power::Power,
+    pub windows: windows::Windows,
     /// The config file's directory, which relative paths (such as the
     /// icons directory) start from.
     pub dir: Option<PathBuf>,
 }
 
 impl MenuConfig {
-    pub fn from_config(config: &Config, dir: Option<PathBuf>) -> Self {
-        Self {
+    /// Take the menus' tables from the config, their colours fitted to
+    /// the host terminal.
+    pub fn from_config(config: &Config, dir: Option<PathBuf>, depth: ColorDepth) -> Self {
+        let mut out = Self {
             launcher: config.launcher.clone(),
+            power: config.power.clone(),
+            windows: config.windows.clone(),
             dir,
-        }
+        };
+        out.launcher.colors = out.launcher.colors.fit(depth);
+        out.power.colors = out.power.colors.fit(depth);
+        out.windows.colors = out.windows.colors.fit(depth);
+        out
     }
 }
 
@@ -75,6 +99,13 @@ pub enum MenuAction {
     /// Open a window running `argv` (the shell when empty), floating or
     /// tiled.
     Open { argv: Vec<String>, float: bool },
+    /// Run `argv` in the background, with no window (e.g. `systemctl
+    /// reboot`).
+    Run { argv: Vec<String> },
+    /// Quit termos.
+    Quit,
+    /// Show this window: switch to its workspace and focus it.
+    Focus(WindowId),
 }
 
 /// One line in a menu.
@@ -90,6 +121,8 @@ pub struct MenuItem {
     pub hidden: bool,
     /// A picture shown beside the list while this item is picked.
     pub icon: Option<Icon>,
+    /// Ask this question ("Reboot?") and run the item only on `y`.
+    pub confirm: Option<String>,
 }
 
 impl MenuItem {
@@ -100,6 +133,7 @@ impl MenuItem {
             action,
             hidden: false,
             icon: None,
+            confirm: None,
         }
     }
 }
@@ -126,6 +160,7 @@ pub struct Menu {
     title: String,
     items: Vec<MenuItem>,
     size: MenuSize,
+    colors: MenuColors,
     typed: Option<TypedItem>,
     filter: String,
     /// The item made from the typed text, if any.
@@ -136,6 +171,8 @@ pub struct Menu {
     selected: usize,
     /// A message shown under the filter line, e.g. why an item failed.
     error: Option<String>,
+    /// Waiting for `y` to run the picked item, which asks first.
+    confirming: bool,
     /// The first list row on screen, and how many rows fit, from the last
     /// draw (paging and scrolling depend on them).
     scroll: Cell<usize>,
@@ -148,12 +185,14 @@ impl Menu {
             title: title.into(),
             items,
             size: MenuSize::default(),
+            colors: MenuColors::default(),
             typed: None,
             filter: String::new(),
             typed_item: None,
             shown: Vec::new(),
             selected: 0,
             error: None,
+            confirming: false,
             scroll: Cell::new(0),
             rows: Cell::new(10),
         };
@@ -165,6 +204,19 @@ impl Menu {
     pub fn with_size(mut self, size: MenuSize) -> Self {
         self.size = size;
         self
+    }
+
+    /// Give the menu its own colours from its config.
+    pub fn with_colors(mut self, colors: MenuColors) -> Self {
+        self.colors = colors;
+        self
+    }
+
+    /// Pick the `n`th item shown.
+    pub fn select(&mut self, n: usize) {
+        if n < self.shown.len() {
+            self.selected = n;
+        }
     }
 
     /// Offer an extra item made from the typed text, after the matches.
@@ -250,11 +302,24 @@ impl Menu {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let page = self.rows.get().max(1) as isize;
+        if self.confirming {
+            // `y` runs it; any other key says no.
+            self.confirming = false;
+            let yes = matches!(key.code, KeyCode::Char('y' | 'Y')) && !ctrl && !alt;
+            return match self.selected() {
+                Some(item) if yes => Outcome::Run(item.action.clone()),
+                _ => Outcome::Stay,
+            };
+        }
         match key.code {
             KeyCode::Esc => return Outcome::Close,
             KeyCode::Char('c' | 'g') if ctrl => return Outcome::Close,
             KeyCode::Enter => {
                 return match self.selected() {
+                    Some(item) if item.confirm.is_some() => {
+                        self.confirming = true;
+                        Outcome::Stay
+                    }
                     Some(item) => Outcome::Run(item.action.clone()),
                     None => Outcome::Stay,
                 };
@@ -362,6 +427,14 @@ pub fn draw(
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         return None;
     }
+    let theme = &menu.colors.apply(theme);
+    let message = if menu.confirming {
+        menu.selected()
+            .and_then(|item| item.confirm.as_ref())
+            .map(|q| format!("{q} y = yes, any other key = no"))
+    } else {
+        menu.error.clone()
+    };
     let text_width = |s: &str| Line::from(s).width() as u16;
     // Sized by the items listed before typing, so the box does not jump
     // about as the list changes; longer lines are cut.
@@ -373,6 +446,7 @@ pub fn draw(
         .max()
         .unwrap_or(0)
         .max(text_width(&menu.title) + 4)
+        .max(message.as_deref().map_or(0, &text_width))
         .max(32);
     // Room for the biggest icon, when any item has one: the picture, a
     // space each side and a dividing line.
@@ -396,7 +470,7 @@ pub fn draw(
         .resolve(fit_width, area.width)
         .max(MIN_WIDTH);
     // The frame, the filter line, maybe an error line, then the list.
-    let error_rows = u16::from(menu.error.is_some());
+    let error_rows = u16::from(message.is_some());
     let fixed = 3 + error_rows;
     let fit_rows = (menu.shown.len().max(1) as u16)
         .min(MAX_LIST_ROWS)
@@ -445,7 +519,7 @@ pub fn draw(
     );
 
     let mut y = inner.y + 1;
-    if let Some(error) = &menu.error
+    if let Some(error) = &message
         && y < inner.bottom()
     {
         Line::from(Span::styled(
@@ -521,7 +595,9 @@ pub fn draw(
         let detail_width = if item.detail.is_empty() {
             0
         } else {
-            text_width(&detail).min(line.width / 2)
+            // As much as the label leaves, and at least half the line.
+            let label = text_width(&item.label) + 2;
+            text_width(&detail).min((line.width / 2).max(line.width.saturating_sub(label)))
         };
         if detail_width > 0 {
             let at = Rect::new(line.right() - detail_width, line.y, detail_width, 1);
@@ -675,6 +751,34 @@ mod tests {
         typing(&mut m, "zzz");
         assert_eq!(labels(&m), ["run zzz"]);
         assert_eq!(press(&mut m, KeyCode::Enter), Outcome::Run(open(&["zzz"])));
+    }
+
+    #[test]
+    fn confirm_asks_first() {
+        let mut items = menu().items;
+        items[1].confirm = Some("Really htop?".into());
+        let mut m = Menu::new("Apps", items);
+        press(&mut m, KeyCode::Down);
+        // Enter only asks.
+        assert_eq!(press(&mut m, KeyCode::Enter), Outcome::Stay);
+        let (buf, _) = screen(&m, false, 60, 12);
+        assert!(
+            text(&buf).contains("Really htop? y = yes"),
+            "{}",
+            text(&buf)
+        );
+        // Any key but y says no.
+        assert_eq!(press(&mut m, KeyCode::Enter), Outcome::Stay);
+        let (buf, _) = screen(&m, false, 60, 12);
+        assert!(!text(&buf).contains("Really"));
+        press(&mut m, KeyCode::Enter);
+        assert_eq!(
+            press(&mut m, KeyCode::Char('y')),
+            Outcome::Run(open(&["htop"]))
+        );
+        // Items without a question run straight away.
+        press(&mut m, KeyCode::Up);
+        assert_eq!(press(&mut m, KeyCode::Enter), Outcome::Run(open(&[])));
     }
 
     #[test]

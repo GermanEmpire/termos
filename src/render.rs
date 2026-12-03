@@ -204,6 +204,8 @@ impl HintBar {
         push(&[&keys.command_mode], "toggle mode");
         push(&[&keys.focus_next], "next");
         push(&[&keys.toggle_split], "split");
+        push(&[&keys.windows], "windows");
+        push(&[&keys.power], "power");
         push(&[&keys.quit], "quit");
 
         let prefix = keys.prefix.to_string();
@@ -577,15 +579,15 @@ mod tests {
         )
         .unwrap();
         let bar = HintBar::new(&config.keys);
-        let area = Rect::new(0, 0, 180, 1);
+        let area = Rect::new(0, 0, 200, 1);
         let mut buf = Buffer::empty(area);
         draw_hints(&bar, &state(Mode::Normal), &config.colors, area, &mut buf);
         assert_eq!(
             row(&buf, 0).trim_end(),
             " Ctrl-b then  n new  Space apps  Left/j/k/Right focus  z zoom  f float  r resize  \
-             F1-F3 workspace  m send to  t toggle mode  o next  v split  q quit"
+             F1-F3 workspace  m send to  t toggle mode  o next  v split  w windows  p power  q quit"
         );
-        assert_eq!(buf[(179, 0)].bg, Color::Red);
+        assert_eq!(buf[(199, 0)].bg, Color::Red);
         // Keys keep the bar's background under their own colour.
         assert_eq!(
             (buf[(14, 0)].fg, buf[(14, 0)].bg),
@@ -602,20 +604,21 @@ mod tests {
 
     #[test]
     fn hint_bar_lists_the_keys() {
-        let buf = hints(Mode::Normal, 180);
+        let buf = hints(Mode::Normal, 200);
         assert_eq!(
             row(&buf, 0).trim_end(),
             " Ctrl-a then  Enter new  Space apps  x close  hjkl focus  HJKL move  z zoom  f float  \
-             r resize  1-9 workspace  m send to  t toggle mode  o next  v split  q quit"
+             r resize  1-9 workspace  m send to  t toggle mode  o next  v split  w windows  \
+             p power  q quit"
         );
         // The whole line is the bar's colour, padding included.
-        assert_eq!(buf[(179, 0)].bg, Color::Blue);
+        assert_eq!(buf[(199, 0)].bg, Color::Blue);
         assert_eq!(buf[(14, 0)].fg, Color::Yellow);
     }
 
     #[test]
     fn hint_bar_lights_up_while_armed() {
-        let buf = hints(Mode::Prefix, 200);
+        let buf = hints(Mode::Prefix, 230);
         let text = row(&buf, 0);
         assert!(text.starts_with(" Ctrl-a ... "), "{text:?}");
         assert!(text.contains("Esc cancel"), "{text:?}");

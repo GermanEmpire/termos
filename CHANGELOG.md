@@ -1,6 +1,18 @@
 # Changelog
 
-## 0.0.5: app launcher
+## 0.0.5: menus
+
+- Power menu: `Ctrl-a p` lists Log out (quits termos), Suspend, Reboot
+  and Shut down (via `systemctl`). Log out, Reboot and Shut down ask
+  `y/n` first. The items come from `[power] items`, each running a
+  command in the background, in a window, or quitting termos, with
+  `confirm = true` to ask first; items whose program is missing are left
+  out.
+- Windows menu: `Ctrl-a w` lists every window on every workspace; type
+  part of a title and Enter switches to its workspace and focuses it.
+- Every menu has its own key, its own table (`[launcher]`, `[power]`,
+  `[windows]`) with `width`, `height` and `icons`, and its own `colors`
+  that replace the shared `menu*` colours for that menu.
 
 - App launcher: `Ctrl-a Space` (or `Ctrl-a d`) opens a menu of apps in
   the middle of the screen. Type to filter it (best matches first),
@@ -24,11 +36,12 @@
   list for the picked app. Big icons are cut evenly to fit, and control
   characters are dropped. `[launcher] icons` sets another directory, `""`
   turns icons off; `menu_icon` under `[colors]` colours them.
-- A reusable menu framework (`src/menu/`) that the next menus, such as
-  power controls, build on: a menu is a title and items with actions,
-  and shares filtering, keys, scrolling and drawing (plain ASCII on a
-  bare TTY).
-- New config: the `launcher` key under `[keys]`, the `[launcher]` table,
+- A menu framework (`src/menu/`) that all three menus are built on: a
+  menu is a title and items with actions, and shares filtering, keys,
+  scrolling, `y/n` confirmation, icons, size, colours and drawing (plain
+  ASCII on a bare TTY). New menus need only their items.
+- New config: the `launcher`, `power` and `windows` keys under `[keys]`,
+  the `[launcher]`, `[power]` and `[windows]` tables,
   and the colours `menu`, `menu_border`, `menu_title`, `menu_selected`,
   `menu_detail`, `menu_error` and `menu_icon`. A config file from 0.0.4 keeps working
   and gets these at their defaults.
