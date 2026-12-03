@@ -1,7 +1,10 @@
 [package]
 name = "termos"
-version = "0.0.5"
+version = "0.0.6"
 edition = "2024"
+description = "A keyboard-first window manager for terminal apps"
+repository = "https://github.com/GermanEmpire/termos"
+readme = "README.md"
 
 [dependencies]
 alacritty_terminal = "0.26.0"
@@ -11,3 +14,24 @@ ratatui = "0.30.2"
 serde = { version = "1.0.229", features = ["derive"] }
 tokio = { version = "1.54.1", features = ["full"] }
 toml = "1.2.3"
+
+# `cargo deb` (cargo install cargo-deb) builds a .deb for Debian and Ubuntu.
+[package.metadata.deb]
+maintainer = "German <https://github.com/GermanEmpire>"
+section = "utils"
+priority = "optional"
+depends = "$auto, systemd"
+extended-description = """\
+termos shows each terminal program in its own tiled or floating window, \
+on nine workspaces, with an app launcher and power menu. It runs inside a \
+terminal emulator or on a bare Linux TTY, and can replace the login \
+prompt on a TTY through the termos@.service systemd unit."""
+maintainer-scripts = "packaging/debian/"
+assets = [
+    ["target/release/termos", "usr/bin/", "755"],
+    ["packaging/termos-service", "usr/bin/", "755"],
+    ["packaging/systemd/termos@.service", "usr/lib/systemd/system/", "644"],
+    ["config.example.toml", "usr/share/doc/termos/", "644"],
+    ["README.md", "usr/share/doc/termos/", "644"],
+    ["CHANGELOG.md", "usr/share/doc/termos/", "644"],
+]

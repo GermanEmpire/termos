@@ -1,0 +1,61 @@
+# termos on a TTY, in place of the login prompt there.
+#
+# The user termos runs as goes in a drop-in, which termos-service writes:
+#   sudo termos-service enable tty2 YOUR_USER
+# or by hand:
+#   sudo systemctl edit termos@tty2      # add: [Service] and User=YOUR_USER
+#   sudo systemctl enable --now termos@tty2
+#
+# Quitting termos (Ctrl-a q, or Log out in the power menu) gives the TTY
+# back to the normal login prompt until the next boot. If termos fails 3
+# times in a minute, systemd stops trying and the login prompt comes back.
+
+[Unit]
+Description=termos on %I
+Documentation=https://github.com/GermanEmpire/termos
+After=systemd-user-sessions.service plymouth-quit-wait.service getty-pre.target
+After=rc-local.service
+Before=getty.target
+Conflicts=getty@%i.service
+Conflicts=rescue.service
+Before=rescue.service
+ConditionPathExists=/dev/tty0
+IgnoreOnIsolate=yes
+StartLimitIntervalSec=60
+StartLimitBurst=3
+OnFailure=getty@%i.service
+
+[Service]
+# Never as root. The drop-in sets User=; until it does, the unit is
+# skipped and the TTY keeps its login prompt.
+ExecCondition=/bin/sh -c 'if [ "$$(id -u)" = 0 ]; then echo "termos@%i: no user set; run: termos-service enable %i USER" >&2; exit 1; fi'
+# A login session through PAM and logind, as the login prompt would make,
+# so power actions, sound and devices work as in any other session.
+PAMName=login
+UtmpIdentifier=%I
+UtmpMode=user
+TTYPath=/dev/%I
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+WorkingDirectory=~
+Environment=TERM=linux
+EnvironmentFile=-/etc/default/locale
+EnvironmentFile=-/etc/locale.conf
+ExecStart=/usr/bin/termos --session
+# Ctrl-a q or Log out end termos with exit code 0: give the TTY back to
+# the login prompt. (Not on stop or shutdown, where termos exits through
+# SIGTERM with code 143.)
+ExecStopPost=-/bin/sh -c 'if [ "$$EXIT_STATUS" = 0 ]; then exec systemctl --no-block start getty@%i.service; fi'
+Restart=on-failure
+RestartSec=1
+SuccessExitStatus=129 143
+IgnoreSIGPIPE=no
+SendSIGHUP=yes
+
+[Install]
+WantedBy=multi-user.target
+DefaultInstance=tty2

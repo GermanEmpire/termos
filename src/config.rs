@@ -33,12 +33,22 @@ pub const EXAMPLE: &str = include_str!("../config.example.toml");
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub session: Session,
     pub desktop: Desktop,
     pub keys: Keymap,
     pub colors: Theme,
     pub launcher: Launcher,
     pub power: Power,
     pub windows: Windows,
+}
+
+/// How termos runs as your session (the login shell or the TTY service).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Session {
+    /// The shell new windows run. Empty: `$SHELL`, unless that is termos
+    /// itself (termos as the login shell), then bash or sh.
+    pub shell: String,
 }
 
 /// The empty desktop.
@@ -445,6 +455,8 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub windows: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub redraw: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
 }
 
@@ -482,6 +494,7 @@ impl Default for Keymap {
             launcher: vec![c(' '), c('d')],
             power: vec![c('p')],
             windows: vec![c('w')],
+            redraw: vec![Key::new(Char('l'), KeyModifiers::CONTROL)],
             quit: vec![c('q')],
         }
     }
@@ -551,6 +564,7 @@ impl Keymap {
                 cmd(C::OpenMenu(MenuKind::Windows)),
                 &self.windows,
             ),
+            ("redraw", cmd(C::Redraw), &self.redraw),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
         ];
