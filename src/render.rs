@@ -167,6 +167,7 @@ impl HintBar {
         };
         push(&[&keys.new_window], "new");
         push(&[&keys.launcher], "apps");
+        push(&[&keys.help], "keys");
         push(&[&keys.close], "close");
         let focus: [&[Key]; 4] = [
             &keys.focus_left,
@@ -377,12 +378,28 @@ pub struct TopBar<'a> {
     /// The clock's text, `None` without a clock.
     pub clock: Option<&'a str>,
     pub clock_at: BarPosition,
+    /// The mode indicator's text, `None` while there is no mode to show.
+    pub mode: Option<&'a str>,
+    pub mode_at: BarPosition,
+}
+
+/// What the mode indicator says in `mode`, or `None` in normal mode.
+/// `prefix` is the prefix key's name.
+pub fn mode_label(mode: Mode, prefix: &str) -> Option<String> {
+    match mode {
+        Mode::Normal => None,
+        Mode::Prefix => Some(format!("{prefix} ...")),
+        Mode::Resize => Some("RESIZE".into()),
+        Mode::SendTo => Some("SEND TO".into()),
+        Mode::Command => Some("TOGGLE MODE".into()),
+    }
 }
 
 /// Draw the top bar along `area` (one line): every workspace's number,
 /// coloured by whether it has windows and whether it is on screen (so it
-/// reads on a bare console too), and the clock, each on the left, in the
-/// middle or on the right. When the bar is too narrow, the right side
+/// reads on a bare console too), the mode indicator and the clock, each on
+/// the left, in the middle or on the right. Things in one place go in
+/// that order. When the bar is too narrow, the right side
 /// stays whole, the left is cut at its end, and the middle goes first.
 pub fn draw_top_bar(bar: &TopBar, theme: &Theme, area: Rect, buf: &mut Buffer) {
     Clear.render(area, buf);
@@ -405,6 +422,15 @@ pub fn draw_top_bar(bar: &TopBar, theme: &Theme, area: Rect, buf: &mut Buffer) {
             };
             Span::styled(format!(" {} ", tag.number), theme.top_bar.patch(style))
         }));
+    }
+    if let (Some(mode), Some(i)) = (bar.mode, slot(bar.mode_at)) {
+        if !groups[i].is_empty() {
+            groups[i].push(Span::raw(" "));
+        }
+        groups[i].push(Span::styled(
+            format!(" {mode} "),
+            theme.top_bar.patch(theme.mode),
+        ));
     }
     if let (Some(clock), Some(i)) = (bar.clock, slot(bar.clock_at)) {
         groups[i].push(Span::styled(
@@ -637,7 +663,7 @@ mod tests {
         draw_hints(&bar, &state(Mode::Normal), &config.colors, area, &mut buf);
         assert_eq!(
             row(&buf, 0).trim_end(),
-            " Ctrl-b then  n new  Space apps  Left/j/k/Right focus  z zoom  f float  r resize  \
+            " Ctrl-b then  n new  Space apps  ? keys  Left/j/k/Right focus  z zoom  f float  r resize  \
              F1-F3 workspace  m send to  t toggle mode  o next  v split  w windows  p power  q quit"
         );
         assert_eq!(buf[(199, 0)].bg, Color::Red);
@@ -660,7 +686,7 @@ mod tests {
         let buf = hints(Mode::Normal, 200);
         assert_eq!(
             row(&buf, 0).trim_end(),
-            " Ctrl-a then  Enter new  Space apps  x close  hjkl focus  HJKL move  z zoom  f float  \
+            " Ctrl-a then  Enter new  Space apps  ? keys  x close  hjkl focus  HJKL move  z zoom  f float  \
              r resize  1-9 workspace  m send to  t toggle mode  o next  v split  w windows  \
              p power  q quit"
         );
@@ -693,7 +719,7 @@ mod tests {
         let buf = hints(Mode::Command, 60);
         assert_eq!(
             row(&buf, 0).trim_end(),
-            " TOGGLE MODE  Esc leave  Enter new  Space apps  x close"
+            " TOGGLE MODE  Esc leave  Enter new  Space apps  ? keys"
         );
         assert_eq!(buf[(1, 0)].bg, Color::Yellow);
     }
@@ -796,6 +822,8 @@ mod tests {
             workspaces: at,
             clock: clock.map(|c| c.0),
             clock_at: clock.map_or(BarPosition::Off, |c| c.1),
+            mode: None,
+            mode_at: BarPosition::Off,
         }
     }
 
@@ -865,6 +893,33 @@ mod tests {
         assert_eq!(
             top(&bar(&tags, Left, Some(("a long clock", Right))), 10),
             " 1  2  3  "
+        );
+    }
+
+    #[test]
+    fn top_bar_shows_the_mode() {
+        use BarPosition::*;
+        let tags = three();
+        let mut top_bar = bar(&tags, Left, Some(("12:34", Right)));
+        top_bar.mode = Some("TOGGLE MODE");
+        top_bar.mode_at = Center;
+        assert_eq!(
+            top(&top_bar, 40),
+            " 1  2  3      TOGGLE MODE         12:34 "
+        );
+        // Next to the workspaces, a space apart.
+        top_bar.mode_at = Left;
+        assert_eq!(top(&top_bar, 32), " 1  2  3   TOGGLE MODE    12:34 ");
+        let area = Rect::new(0, 0, 32, 1);
+        let mut buf = Buffer::empty(area);
+        draw_top_bar(&top_bar, &Theme::default(), area, &mut buf);
+        assert_eq!(buf[(10, 0)].bg, Color::Yellow);
+        assert_eq!(buf[(9, 0)].bg, Color::Blue);
+        // Normal mode shows nothing.
+        assert_eq!(mode_label(Mode::Normal, "Ctrl-a"), None);
+        assert_eq!(
+            mode_label(Mode::Prefix, "Ctrl-a").as_deref(),
+            Some("Ctrl-a ...")
         );
     }
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.8: hideable shortcut bar, mode indicator, help menu
+
+- `bottom_bar = false` under `[desktop]` hides the shortcut bar
+  completely; the windows get its line. A config error still shows there
+  until the next key, then the bar goes again.
+- A mode indicator on the top bar shows `TOGGLE MODE`, `RESIZE`,
+  `SEND TO` or `Ctrl-a ...` while termos takes your keys. `mode_indicator`
+  under `[desktop]` puts it on the left, in the middle (the default) or
+  on the right, or `"off"`. Its colour is `mode` under `[colors]`.
+- Help menu: `Ctrl-a ?` lists every key binding from the config with what
+  it does; type to find a command or a key. New `help` key and `[help]`
+  table (`width`, `height`, `colors`). The shortcut bar lists it as
+  `? keys`.
+
 ## 0.0.7: clock on the top bar
 
 - The top bar shows a clock, on the right by default. It reads the

@@ -21,14 +21,23 @@ wallpaper = "wallpaper.txt"
 top_bar = true
 # Where things sit on the top bar: "left", "center" (or "middle"),
 # "right", or "off" to leave them out. Two things in the same place sit
-# side by side, the workspaces first.
+# side by side in this order: workspaces, mode indicator, clock.
 workspaces = "left"
+# The mode indicator shows while termos waits for a command key: "Ctrl-a
+# ..." after the prefix, TOGGLE MODE, RESIZE, SEND TO. In normal mode it
+# is empty. Its colour is `mode` under [colors] below.
+mode_indicator = "center"
 clock = "right"
 # How the clock reads, as in `man strftime`: %H:%M is 24-hour time,
 # %I:%M %p 12-hour, %S seconds, %a %d %b "Thu 03 Dec", %Y-%m-%d
 # "2026-12-03". It uses the system time zone (or $TZ). Its colour is
 # `clock` under [colors] below.
 clock_format = "%a %d %b  %H:%M"
+# The shortcut bar along the bottom. false hides it completely and gives
+# its line to the windows; it comes back only to show a config error
+# until you press a key. With it off, keep the top bar's mode indicator
+# on to see when termos takes your keys.
+bottom_bar = true
 
 [keys]
 # The key that starts every termos command. Press it, then a key below.
@@ -91,6 +100,9 @@ power = "p"
 # The windows menu: every window on every workspace; type part of a title
 # and press Enter to go to it.
 windows = "w"
+# The help menu: every key binding above, with what it does. Type to find
+# a command or a key.
+help = "?"
 
 # Draw the whole screen again, e.g. after kernel messages wrote over it
 # on the Linux console.
@@ -119,6 +131,7 @@ top_bar = { fg = "white", bg = "blue" }               # the workspace bar along 
 workspace_empty = "black"                             # a workspace with no windows
 workspace_occupied = { fg = "yellow", bold = true }   # a workspace with windows
 workspace_active = { fg = "black", bg = "cyan", bold = true }  # the workspace on screen
+mode = { fg = "black", bg = "yellow", bold = true }   # the mode indicator on the top bar
 clock = { bold = true }                               # the clock on the top bar
 # The wallpaper's colour, for the whole picture (or the "termos" text when
 # there is no wallpaper file). "default" is the terminal's own text colour;
@@ -206,4 +219,11 @@ colors = {}
 width = "auto"
 height = "auto"
 icons = "icons"
+colors = {}
+
+[help]
+# The help menu (the `help` key) lists the keys above, so it only takes
+# its look here.
+width = "auto"
+height = "auto"
 colors = {}

@@ -92,6 +92,8 @@ pub async fn run(
         bar: None,
         top: None,
         show_top: config.desktop.top_bar,
+        show_bottom: config.desktop.bottom_bar,
+        screen: (0, 0),
         clock: String::new(),
         desktop: config.desktop.clone(),
         router: Router::new(config.keys),
@@ -153,6 +155,11 @@ pub async fn run(
                 // The first key only puts the shortcuts back, so it is not
                 // lost on a command the user did not mean.
                 app.notice = None;
+                if !app.show_bottom {
+                    let (cols, rows) = app.screen;
+                    app.set_screen(cols, rows);
+                    app.relayout();
+                }
                 dirty = true;
             }
             AppEvent::Host(HostEvent::Key(key)) if app.menu.is_some() => {
@@ -237,6 +244,9 @@ struct App {
     /// The workspace bar's line at the top, when it is on and fits.
     top: Option<Rect>,
     show_top: bool,
+    show_bottom: bool,
+    /// The host screen's size, in cells.
+    screen: (u16, u16),
     /// The clock's text as last drawn.
     clock: String,
     /// The top bar's layout and the clock's format.
@@ -280,8 +290,10 @@ impl App {
     /// its first line and the shortcut bar on its last. A screen too small
     /// for them gives the windows what the bars would take.
     fn set_screen(&mut self, cols: u16, rows: u16) {
+        self.screen = (cols, rows);
         let top = u16::from(self.show_top && rows >= 3);
-        let bottom = u16::from(rows >= 2);
+        // A hidden shortcut bar still comes back for a notice.
+        let bottom = u16::from((self.show_bottom || self.notice.is_some()) && rows >= 2);
         self.top = (top == 1).then(|| Rect::new(0, 0, cols, 1));
         self.bar = (bottom == 1).then(|| Rect::new(0, rows - 1, cols, 1));
         self.area = Rect::new(0, top, cols, rows - top - bottom);
@@ -487,6 +499,7 @@ impl App {
             Outcome::Stay => {}
             Outcome::Close => self.menu = None,
             Outcome::Run(MenuAction::Quit) => return true,
+            Outcome::Run(MenuAction::Close) => self.menu = None,
             Outcome::Run(action) => match self.menu_action(&action) {
                 Ok(()) => {
                     self.menu = None;
@@ -529,8 +542,8 @@ impl App {
                 Ok(())
             }
             MenuAction::Run { argv } => spawn_detached(argv),
-            // Handled by the caller, which ends the loop.
-            MenuAction::Quit => Ok(()),
+            // Handled by the caller.
+            MenuAction::Quit | MenuAction::Close => Ok(()),
             MenuAction::Focus(id) => {
                 let Some(n) = self.workspaces.iter().position(|ws| ws.contains(*id)) else {
                     return Err("that window has closed".into());
@@ -605,6 +618,8 @@ impl App {
         // The wallpaper shows wherever no tiled window covers the screen.
         let bare = !ws.has_tiled() && !ws.is_zoomed();
         let bar_state = self.bar_state();
+        let mode_text = render::mode_label(self.router.mode(), &self.hints.prefix)
+            .filter(|_| self.menu.is_none());
         let mut cursor = None;
         host.draw(|frame| {
             let whole = frame.area();
@@ -661,6 +676,8 @@ impl App {
                     workspaces: self.desktop.workspaces,
                     clock: self.clock_shown().then_some(self.clock.as_str()),
                     clock_at: self.desktop.clock,
+                    mode: mode_text.as_deref(),
+                    mode_at: self.desktop.mode_indicator,
                 };
                 render::draw_top_bar(&bar, &self.theme, top, buf);
             }

@@ -18,6 +18,7 @@
 //! can show Unicode, so menus read the same on a bare Linux console.
 
 pub mod common;
+pub mod help;
 pub mod icons;
 pub mod launcher;
 pub mod power;
@@ -51,6 +52,8 @@ pub enum MenuKind {
     Power,
     /// Every open window, to jump to one.
     Windows,
+    /// Every key binding.
+    Help,
 }
 
 impl MenuKind {
@@ -61,6 +64,7 @@ impl MenuKind {
             MenuKind::Launcher => launcher::menu(&config.launcher, dir),
             MenuKind::Power => power::menu(&config.power, dir),
             MenuKind::Windows => windows::menu(&config.windows, open, dir),
+            MenuKind::Help => help::menu(&config.help, &config.keys),
         }
     }
 }
@@ -71,6 +75,9 @@ pub struct MenuConfig {
     pub launcher: launcher::Launcher,
     pub power: power::Power,
     pub windows: windows::Windows,
+    pub help: help::Help,
+    /// The key bindings, for the help menu.
+    pub keys: crate::config::Keymap,
     /// The config file's directory, which relative paths (such as the
     /// icons directory) start from.
     pub dir: Option<PathBuf>,
@@ -84,11 +91,14 @@ impl MenuConfig {
             launcher: config.launcher.clone(),
             power: config.power.clone(),
             windows: config.windows.clone(),
+            help: config.help.clone(),
+            keys: config.keys.clone(),
             dir,
         };
         out.launcher.colors = out.launcher.colors.fit(depth);
         out.power.colors = out.power.colors.fit(depth);
         out.windows.colors = out.windows.colors.fit(depth);
+        out.help.colors = out.help.colors.fit(depth);
         out
     }
 }
@@ -106,6 +116,8 @@ pub enum MenuAction {
     Quit,
     /// Show this window: switch to its workspace and focus it.
     Focus(WindowId),
+    /// Just close the menu (the help menu's lines).
+    Close,
 }
 
 /// One line in a menu.

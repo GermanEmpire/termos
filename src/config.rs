@@ -23,6 +23,7 @@ use crate::color::{self, ColorDepth};
 use crate::input::Command;
 use crate::layout::Dir;
 use crate::menu::MenuKind;
+use crate::menu::help::Help;
 use crate::menu::launcher::Launcher;
 use crate::menu::power::Power;
 use crate::menu::windows::Windows;
@@ -40,6 +41,7 @@ pub struct Config {
     pub launcher: Launcher,
     pub power: Power,
     pub windows: Windows,
+    pub help: Help,
 }
 
 /// How termos runs as your session (the login shell or the TTY service).
@@ -63,6 +65,11 @@ pub struct Desktop {
     pub top_bar: bool,
     /// Where the workspace numbers sit on the top bar.
     pub workspaces: BarPosition,
+    /// Show the shortcut bar along the bottom of the screen.
+    pub bottom_bar: bool,
+    /// Where the mode indicator (toggle mode, resize ...) sits on the top
+    /// bar.
+    pub mode_indicator: BarPosition,
     /// Where the clock sits on the top bar.
     pub clock: BarPosition,
     /// How the clock reads, in strftime style (`%H:%M`).
@@ -76,6 +83,8 @@ impl Default for Desktop {
             wallpaper: "wallpaper.txt".into(),
             top_bar: true,
             workspaces: BarPosition::Left,
+            bottom_bar: true,
+            mode_indicator: BarPosition::Center,
             clock: BarPosition::Right,
             clock_format: DEFAULT_CLOCK_FORMAT.into(),
         }
@@ -508,6 +517,8 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub windows: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub help: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub redraw: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
@@ -547,6 +558,7 @@ impl Default for Keymap {
             launcher: vec![c(' '), c('d')],
             power: vec![c('p')],
             windows: vec![c('w')],
+            help: vec![c('?')],
             redraw: vec![Key::new(Char('l'), KeyModifiers::CONTROL)],
             quit: vec![c('q')],
         }
@@ -617,6 +629,7 @@ impl Keymap {
                 cmd(C::OpenMenu(MenuKind::Windows)),
                 &self.windows,
             ),
+            ("help", cmd(C::OpenMenu(MenuKind::Help)), &self.help),
             ("redraw", cmd(C::Redraw), &self.redraw),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
@@ -730,6 +743,8 @@ pub struct Theme {
     #[serde(deserialize_with = "style")]
     pub workspace_active: Style,
     #[serde(deserialize_with = "style")]
+    pub mode: Style,
+    #[serde(deserialize_with = "style")]
     pub clock: Style,
     #[serde(deserialize_with = "style")]
     pub wallpaper: Style,
@@ -771,6 +786,10 @@ impl Default for Theme {
                 .fg(Color::Black)
                 .bg(Color::Cyan)
                 .add_modifier(bold),
+            mode: Style::new()
+                .fg(Color::Black)
+                .bg(Color::Yellow)
+                .add_modifier(bold),
             clock: Style::new().add_modifier(bold),
             wallpaper: Style::new().fg(Color::Reset),
             menu: Style::new(),
@@ -806,6 +825,7 @@ impl Theme {
             &mut self.workspace_empty,
             &mut self.workspace_occupied,
             &mut self.workspace_active,
+            &mut self.mode,
             &mut self.clock,
             &mut self.wallpaper,
             &mut self.menu,
