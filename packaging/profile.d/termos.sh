@@ -1,6 +1,6 @@
 # termos: start termos after a normal login on the TTYs listed in
 # /etc/termos/login-ttys (one per line, such as tty3), which
-# `termos-service enable TTY --login` writes. Does nothing elsewhere: not
+# `termos-service enable TTY` writes. Does nothing elsewhere: not
 # on other TTYs, not over SSH, not for root, and not inside termos.
 if [ -z "${TERMOS:-}" ] && [ -r /etc/termos/login-ttys ] && [ "$(id -u)" != 0 ] \
     && command -v termos >/dev/null 2>&1; then

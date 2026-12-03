@@ -1,7 +1,7 @@
 # termos on a TTY, in place of the login prompt there.
 #
 # The user termos runs as goes in a drop-in, which termos-service writes:
-#   sudo termos-service enable tty2 YOUR_USER
+#   sudo termos-service enable tty3 --autologin YOUR_USER
 # or by hand:
 #   sudo systemctl edit termos@tty2      # add: [Service] and User=YOUR_USER
 #   sudo systemctl enable --now termos@tty2
@@ -29,7 +29,7 @@ OnFailure=getty@%i.service
 # Never as root. The drop-in sets User=; until it does, the unit is
 # skipped and the TTY keeps its login prompt.
 # (+ runs these helper commands as root, outside the login session.)
-ExecCondition=+/bin/sh -c 'u=$$(systemctl show -P User termos@%i.service); if [ -z "$$u" ] || [ "$$u" = root ] || [ "$$u" = 0 ]; then echo "termos@%i: no user set; run: termos-service enable %i USER" >&2; exit 1; fi'
+ExecCondition=+/bin/sh -c 'u=$$(systemctl show -P User termos@%i.service); if [ -z "$$u" ] || [ "$$u" = root ] || [ "$$u" = 0 ]; then echo "termos@%i: no user set; run: termos-service enable %i --autologin USER" >&2; exit 1; fi'
 # A login session through PAM and logind, as the login prompt would make,
 # so power actions, sound and devices work as in any other session.
 PAMName=login

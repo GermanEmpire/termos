@@ -2,17 +2,17 @@
 
 ## 0.0.6: system service
 
-- termos can start at boot on a TTY in place of the login prompt:
-  `termos@.service` is a systemd template unit that runs termos as your
-  user in a proper login session (PAM and logind), never as root.
-  `sudo termos-service enable tty3 USER` sets it up (`--now` starts it
-  straight away, `--switch` shows that TTY when termos starts, so a
-  machine boots straight into it); `disable` and `status` too.
-- Or keep the normal login prompt: `sudo termos-service enable tty3
-  --login` lists the TTY in `/etc/termos/login-ttys`, and
-  `/etc/profile.d/termos.sh` starts termos after you log in there with
-  your user name and password (not for root, not over SSH, not on other
-  TTYs). Quitting termos logs you out.
+- termos can start when you log in on a TTY: `sudo termos-service enable
+  tty3` keeps the normal login prompt there, lists the TTY in
+  `/etc/termos/login-ttys`, and `/etc/profile.d/termos.sh` starts termos
+  after you log in with your user name and password (not for root, not
+  over SSH, not on other TTYs). Quitting termos logs you out.
+- Or logged in already at boot: `sudo termos-service enable tty3
+  --autologin USER` uses `termos@.service`, a systemd template unit that
+  runs termos as that user in a proper login session (PAM and logind),
+  never as root, in place of the login prompt. `--now` starts it straight
+  away, `--switch` shows that TTY when termos starts, so a machine boots
+  straight into it. `disable` and `status` cover both forms.
 - Quitting termos under the service gives the TTY back to the login
   prompt. A crash restarts termos; after 3 crashes in a minute the login
   prompt comes back instead, so a broken termos cannot lock you out.

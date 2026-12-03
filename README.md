@@ -270,8 +270,8 @@ sudo systemctl daemon-reload
 
 | | Command | On that TTY |
 | --- | --- | --- |
-| Logged in | `sudo termos-service enable tty3 YOUR_USER` | termos, already logged in as you, no password |
-| Normal login | `sudo termos-service enable tty3 --login` | the usual login prompt; whoever logs in gets termos |
+| Normal login (default) | `sudo termos-service enable tty3` | the usual login prompt; whoever logs in gets termos |
+| Logged in | `sudo termos-service enable tty3 --autologin YOUR_USER` | termos, already logged in as you, no password |
 
 Running `enable` again with the other form switches the TTY over.
 `termos-service status` lists the TTYs and how each is set up, and
@@ -293,7 +293,7 @@ prompt, as your user, in a normal login session (PAM and logind, so
 never runs as root. To set it up:
 
 ```sh
-sudo termos-service enable tty3 YOUR_USER
+sudo termos-service enable tty3 --autologin YOUR_USER
 ```
 
 From the next boot, `Ctrl-Alt-F3` shows termos, already logged in.
@@ -305,7 +305,7 @@ to the login prompt.
 
 Which TTY: on Ubuntu with a desktop, the login screen and your desktop
 use tty1 and tty2, so take tty3 or higher. On a machine without a desktop,
-tty1 is the one it boots to, so `sudo termos-service enable tty1 YOUR_USER`
+tty1 is the one it boots to, so `sudo termos-service enable tty1 --autologin YOUR_USER`
 boots straight into termos.
 
 What happens when:

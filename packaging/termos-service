@@ -3,8 +3,8 @@
 # through the termos@.service systemd unit, or after the normal login
 # prompt, through /etc/profile.d/termos.sh.
 #
-#   sudo termos-service enable tty3 USER [--now] [--switch]
-#   sudo termos-service enable tty3 --login
+#   sudo termos-service enable tty3
+#   sudo termos-service enable tty3 --autologin USER [--now] [--switch]
 #   sudo termos-service disable tty3
 #   termos-service status
 set -eu
@@ -12,15 +12,16 @@ set -eu
 usage() {
     cat <<'EOF'
 Usage:
-  termos-service enable TTY USER [--now] [--switch]
-      Run termos as USER on TTY (tty1 to tty12) from the next boot on,
-      already logged in, instead of the login prompt there.
+  termos-service enable TTY
+      Keep the normal login prompt on TTY (tty1 to tty12): whoever logs
+      in there with their user name and password gets termos. Quitting
+      termos logs out.
+  termos-service enable TTY --autologin USER [--now] [--switch]
+      Run termos as USER on TTY from the next boot on, already logged
+      in with no password, instead of the login prompt there.
         --now     start it right away too (not from TTY itself)
         --switch  show that TTY when it starts, so the machine boots
                   straight into termos
-  termos-service enable TTY --login
-      Keep the normal login prompt on TTY: anyone who logs in there with
-      their user name and password gets termos. Quitting termos logs out.
   termos-service disable TTY
       Stop termos on TTY and give it back to the plain login prompt.
   termos-service status
@@ -91,26 +92,34 @@ cmd_enable_login() {
 }
 
 cmd_enable() {
-    if [ $# -eq 2 ] && [ "$2" = --login ]; then
-        cmd_enable_login "$1"
-        return
-    fi
-    [ $# -ge 2 ] || { usage >&2; exit 2; }
+    [ $# -ge 1 ] || { usage >&2; exit 2; }
     tty=$1
-    user=$2
-    shift 2
+    shift
+    user=
     now=no
     switch=no
-    for opt in "$@"; do
-        case "$opt" in
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --autologin)
+                [ $# -ge 2 ] || die "--autologin needs a user"
+                user=$2
+                shift
+                ;;
+            --login) ;;
             --now) now=yes ;;
             --switch) switch=yes ;;
-            *) die "unknown option $opt" ;;
+            -*) die "unknown option $1 (see termos-service --help)" ;;
+            *) die "to log $1 in without a password, use: termos-service enable $tty --autologin $1" ;;
         esac
+        shift
     done
+    if [ -z "$user" ]; then
+        [ "$now" = no ] && [ "$switch" = no ] || die "--now and --switch go with --autologin USER"
+        cmd_enable_login "$tty"
+        return
+    fi
     check_tty "$tty"
     need_root
-    case "$user" in -*) die "unknown option $user (see termos-service --help)" ;; esac
     entry=$(getent passwd "$user") || die "there is no user $user"
     uid=$(echo "$entry" | cut -d: -f3)
     [ "$uid" != 0 ] || die "termos does not run as root; pick your own user"
