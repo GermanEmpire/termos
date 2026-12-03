@@ -10,7 +10,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Widget};
 
 use crate::color::{self, ColorDepth};
-use crate::config::{BarPosition, Key, Keymap, Theme};
+use crate::config::{Key, Keymap, Theme};
 use crate::input::Mode;
 use crate::pane::Pane;
 
@@ -378,16 +378,22 @@ pub struct WorkspaceTag {
     pub active: bool,
 }
 
-/// What the top bar shows and where.
+/// One module on the top bar, ready to draw.
+#[derive(Debug, Clone, Copy)]
+pub enum Segment<'a> {
+    /// The workspace numbers, each coloured by its own state.
+    Workspaces(&'a [WorkspaceTag]),
+    /// A module's text, in its colour (put over the bar's).
+    Text(&'a str, Style),
+}
+
+/// What the top bar shows: each side's modules, left to right.
 pub struct TopBar<'a> {
-    pub tags: &'a [WorkspaceTag],
-    pub workspaces: BarPosition,
-    /// The clock's text, `None` without a clock.
-    pub clock: Option<&'a str>,
-    pub clock_at: BarPosition,
-    /// The mode indicator's text, `None` while there is no mode to show.
-    pub mode: Option<&'a str>,
-    pub mode_at: BarPosition,
+    pub left: Vec<Segment<'a>>,
+    pub center: Vec<Segment<'a>>,
+    pub right: Vec<Segment<'a>>,
+    /// Drawn between two modules on one side.
+    pub separator: &'a str,
 }
 
 /// What the mode indicator says in `mode`, or `None` in normal mode.
@@ -402,49 +408,40 @@ pub fn mode_label(mode: Mode, prefix: &str) -> Option<String> {
     }
 }
 
-/// Draw the top bar along `area` (one line): every workspace's number,
-/// coloured by whether it has windows and whether it is on screen (so it
-/// reads on a bare console too), the mode indicator and the clock, each on
-/// the left, in the middle or on the right. Things in one place go in
-/// that order. When the bar is too narrow, the right side
-/// stays whole, the left is cut at its end, and the middle goes first.
+/// Draw the top bar along `area` (one line): each side's modules in the
+/// order given, the workspaces coloured by whether they have windows and
+/// whether they are on screen (so it reads on a bare console too). When
+/// the bar is too narrow, the right side stays whole, the left is cut at
+/// its end, and the middle goes first.
 pub fn draw_top_bar(bar: &TopBar, theme: &Theme, area: Rect, buf: &mut Buffer) {
     Clear.render(area, buf);
     buf.set_style(area, theme.top_bar);
-    let mut groups: [Vec<Span>; 3] = Default::default();
-    let slot = |pos: BarPosition| match pos {
-        BarPosition::Left => Some(0),
-        BarPosition::Center => Some(1),
-        BarPosition::Right => Some(2),
-        BarPosition::Off => None,
-    };
-    if let Some(i) = slot(bar.workspaces) {
-        groups[i].extend(bar.tags.iter().map(|tag| {
-            let style = if tag.active {
-                theme.workspace_active
-            } else if tag.occupied {
-                theme.workspace_occupied
-            } else {
-                theme.workspace_empty
-            };
-            Span::styled(format!(" {} ", tag.number), theme.top_bar.patch(style))
-        }));
-    }
-    if let (Some(mode), Some(i)) = (bar.mode, slot(bar.mode_at)) {
-        if !groups[i].is_empty() {
-            groups[i].push(Span::raw(" "));
+    let side = |segments: &[Segment]| {
+        let mut spans: Vec<Span> = Vec::new();
+        for (i, segment) in segments.iter().enumerate() {
+            if i > 0 && !bar.separator.is_empty() {
+                spans.push(Span::styled(bar.separator.to_string(), theme.top_bar));
+            }
+            match *segment {
+                Segment::Workspaces(tags) => spans.extend(tags.iter().map(|tag| {
+                    let style = if tag.active {
+                        theme.workspace_active
+                    } else if tag.occupied {
+                        theme.workspace_occupied
+                    } else {
+                        theme.workspace_empty
+                    };
+                    Span::styled(format!(" {} ", tag.number), theme.top_bar.patch(style))
+                })),
+                Segment::Text(text, style) => spans.push(Span::styled(
+                    format!(" {text} "),
+                    theme.top_bar.patch(style),
+                )),
+            }
         }
-        groups[i].push(Span::styled(
-            format!(" {mode} "),
-            theme.top_bar.patch(theme.mode),
-        ));
-    }
-    if let (Some(clock), Some(i)) = (bar.clock, slot(bar.clock_at)) {
-        groups[i].push(Span::styled(
-            format!(" {clock} "),
-            theme.top_bar.patch(theme.clock),
-        ));
-    }
+        spans
+    };
+    let groups = [side(&bar.left), side(&bar.center), side(&bar.right)];
     let [left, middle, right] = groups.map(Line::from);
     let total = area.width;
     let width = |line: &Line| line.width().min(u16::MAX as usize) as u16;
@@ -820,19 +817,37 @@ mod tests {
         assert_eq!(buf[(29, 0)].bg, Color::Blue);
     }
 
+    /// Where a test puts something on the top bar.
+    #[derive(Clone, Copy, PartialEq)]
+    enum BarPosition {
+        Left,
+        Center,
+        Right,
+        Off,
+    }
+
     fn bar<'a>(
         tags: &'a [WorkspaceTag],
         at: BarPosition,
         clock: Option<(&'a str, BarPosition)>,
     ) -> TopBar<'a> {
-        TopBar {
-            tags,
-            workspaces: at,
-            clock: clock.map(|c| c.0),
-            clock_at: clock.map_or(BarPosition::Off, |c| c.1),
-            mode: None,
-            mode_at: BarPosition::Off,
+        let mut top = TopBar {
+            left: vec![],
+            center: vec![],
+            right: vec![],
+            separator: "",
+        };
+        let mut put = |pos: BarPosition, segment| match pos {
+            BarPosition::Left => top.left.push(segment),
+            BarPosition::Center => top.center.push(segment),
+            BarPosition::Right => top.right.push(segment),
+            BarPosition::Off => {}
+        };
+        put(at, Segment::Workspaces(tags));
+        if let Some((text, pos)) = clock {
+            put(pos, Segment::Text(text, Theme::default().clock));
         }
+        top
     }
 
     fn three() -> Vec<WorkspaceTag> {
@@ -908,16 +923,22 @@ mod tests {
     fn top_bar_shows_the_mode() {
         use BarPosition::*;
         let tags = three();
+        let mode = Segment::Text("TOGGLE MODE", Theme::default().mode);
         let mut top_bar = bar(&tags, Left, Some(("12:34", Right)));
-        top_bar.mode = Some("TOGGLE MODE");
-        top_bar.mode_at = Center;
+        top_bar.center.push(mode);
         assert_eq!(
             top(&top_bar, 40),
             " 1  2  3      TOGGLE MODE         12:34 "
         );
-        // Next to the workspaces, a space apart.
-        top_bar.mode_at = Left;
+        // Next to the workspaces, the separator between them, in the
+        // order listed.
+        top_bar.center.clear();
+        top_bar.left.push(mode);
+        top_bar.separator = " ";
         assert_eq!(top(&top_bar, 32), " 1  2  3   TOGGLE MODE    12:34 ");
+        top_bar.left.reverse();
+        assert_eq!(top(&top_bar, 32), " TOGGLE MODE   1  2  3    12:34 ");
+        top_bar.left.reverse();
         let area = Rect::new(0, 0, 32, 1);
         let mut buf = Buffer::empty(area);
         draw_top_bar(&top_bar, &Theme::default(), area, &mut buf);
@@ -940,16 +961,9 @@ mod tests {
         };
         let area = Rect::new(0, 0, 20, 1);
         let mut buf = Buffer::empty(area);
-        draw_top_bar(
-            &bar(
-                &tags,
-                BarPosition::Left,
-                Some(("12:34", BarPosition::Right)),
-            ),
-            &theme,
-            area,
-            &mut buf,
-        );
+        let mut top_bar = bar(&tags, BarPosition::Left, None);
+        top_bar.right.push(Segment::Text("12:34", theme.clock));
+        draw_top_bar(&top_bar, &theme, area, &mut buf);
         assert_eq!(buf[(15, 0)].fg, Color::Red);
         assert_eq!(buf[(15, 0)].bg, Color::Blue);
     }

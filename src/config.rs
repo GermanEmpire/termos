@@ -19,6 +19,7 @@ use ratatui::style::{Color, Modifier, Style};
 use serde::Deserialize;
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 
+use crate::bar::BarConfig;
 use crate::color::{self, ColorDepth};
 use crate::input::Command;
 use crate::layout::Dir;
@@ -36,6 +37,8 @@ pub const EXAMPLE: &str = include_str!("../config.example.toml");
 pub struct Config {
     pub session: Session,
     pub desktop: Desktop,
+    /// The bar along the top and its modules.
+    pub bar: BarConfig,
     pub keys: Keymap,
     /// `[colors]` as written: a scheme name and the entries set on top.
     #[serde(rename = "colors")]
@@ -59,7 +62,7 @@ pub struct Session {
     pub shell: String,
 }
 
-/// The empty desktop.
+/// The empty desktop and the shortcut bar.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Desktop {
@@ -67,76 +70,16 @@ pub struct Desktop {
     /// Relative to the config file's directory; `~/` means the home
     /// directory.
     pub wallpaper: String,
-    /// Show the workspace bar along the top of the screen.
-    pub top_bar: bool,
-    /// Where the workspace numbers sit on the top bar.
-    pub workspaces: BarPosition,
     /// Show the shortcut bar along the bottom of the screen.
     pub bottom_bar: bool,
-    /// Where the mode indicator (toggle mode, resize ...) sits on the top
-    /// bar.
-    pub mode_indicator: BarPosition,
-    /// Where the clock sits on the top bar.
-    pub clock: BarPosition,
-    /// How the clock reads, in strftime style (`%H:%M`).
-    #[serde(deserialize_with = "clock_format")]
-    pub clock_format: String,
 }
 
 impl Default for Desktop {
     fn default() -> Self {
         Self {
             wallpaper: "wallpaper.txt".into(),
-            top_bar: true,
-            workspaces: BarPosition::Left,
             bottom_bar: true,
-            mode_indicator: BarPosition::Center,
-            clock: BarPosition::Right,
-            clock_format: DEFAULT_CLOCK_FORMAT.into(),
         }
-    }
-}
-
-/// The clock's format when the config does not set one.
-pub const DEFAULT_CLOCK_FORMAT: &str = "%a %d %b  %H:%M";
-
-/// Where something sits on the top bar, or `off` to leave it out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BarPosition {
-    Left,
-    #[serde(alias = "centre", alias = "middle")]
-    Center,
-    Right,
-    Off,
-}
-
-/// A clock format that chrono can read, so a typo is a config error with
-/// its line rather than a crash on the first frame.
-fn clock_format<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let text = String::deserialize(d)?;
-    chrono::format::StrftimeItems::new(&text)
-        .parse()
-        .map_err(|_| {
-            de::Error::custom(format!(
-                "`{text}` is not a clock format (see `man strftime`)"
-            ))
-        })?;
-    Ok(text)
-}
-
-impl Desktop {
-    /// The clock's text for `now`, in the configured format.
-    pub fn clock_text<Tz: chrono::TimeZone>(&self, now: &chrono::DateTime<Tz>) -> String
-    where
-        Tz::Offset: fmt::Display,
-    {
-        use fmt::Write;
-        let mut out = String::new();
-        // The format was checked when the config was read; an error here
-        // just leaves the clock blank.
-        let _ = write!(out, "{}", now.format(&self.clock_format));
-        out
     }
 }
 
@@ -281,9 +224,29 @@ impl Config {
 
     /// Read a config's text, leaving `colors` at the defaults.
     fn parse_settings(text: &str) -> Result<Self> {
-        let config: Self = toml::from_str(text)
-            .map_err(|err| anyhow::anyhow!("{}", err.to_string().trim_end()))?;
+        let config: Self = toml::from_str(text).map_err(|err| {
+            let mut msg = err.to_string().trim_end().to_string();
+            // Configs from before 0.1.0 set the top bar under [desktop].
+            let moved = [
+                "top_bar",
+                "workspaces",
+                "mode_indicator",
+                "clock",
+                "clock_format",
+            ];
+            if moved
+                .iter()
+                .any(|key| msg.contains(&format!("unknown field `{key}`, expected `wallpaper`")))
+            {
+                msg.push_str(
+                    " (the top bar has its own [bar] table since termos 0.1.0: \
+                     see `termos --default-config`)",
+                );
+            }
+            anyhow::anyhow!("{msg}")
+        })?;
         config.keys.check()?;
+        config.bar.check()?;
         config.launcher.check()?;
         config.power.check()?;
         Ok(config)
@@ -816,6 +779,12 @@ theme_entries!(
     workspace_active,
     mode,
     clock,
+    cpu,
+    ram,
+    storage,
+    network,
+    battery,
+    bar_warning,
     wallpaper,
     menu,
     menu_border,
@@ -857,6 +826,15 @@ impl Default for Theme {
                 .bg(Color::Yellow)
                 .add_modifier(bold),
             clock: Style::new().add_modifier(bold),
+            cpu: Style::new(),
+            ram: Style::new(),
+            storage: Style::new(),
+            network: Style::new(),
+            battery: Style::new(),
+            bar_warning: Style::new()
+                .fg(Color::White)
+                .bg(Color::Red)
+                .add_modifier(bold),
             wallpaper: Style::new().fg(Color::Reset),
             menu: Style::new(),
             menu_border: Style::new().fg(Color::Cyan).add_modifier(bold),
@@ -1461,29 +1439,45 @@ mod tests {
     }
 
     #[test]
-    fn top_bar_layout_and_clock() {
+    fn top_bar_modules() {
+        use crate::bar::Module::*;
         let config = Config::parse(
-            "[desktop]\nworkspaces = \"middle\"\nclock = \"off\"\nclock_format = \"%H:%M:%S\"\n",
+            "[bar]\nleft = [\"workspaces\"]\ncenter = []\nright = [\"memory\", \"clock\"]\n\
+             [bar.clock]\nformat = \"%H:%M:%S\"\n",
         )
         .unwrap();
-        assert_eq!(config.desktop.workspaces, BarPosition::Center);
-        assert_eq!(config.desktop.clock, BarPosition::Off);
+        assert_eq!(config.bar.left, vec![Workspaces]);
+        assert!(config.bar.center.is_empty());
+        assert_eq!(config.bar.right, vec![Ram, Clock]);
+        assert!(!config.bar.has(Cpu));
         let when = chrono::NaiveDate::from_ymd_opt(2026, 12, 3)
             .unwrap()
             .and_hms_opt(9, 5, 7)
             .unwrap()
             .and_utc();
-        assert_eq!(config.desktop.clock_text(&when), "09:05:07");
-        assert_eq!(Desktop::default().clock_text(&when), "Thu 03 Dec  09:05");
+        assert_eq!(config.bar.clock.text(&when), "09:05:07");
+        assert_eq!(
+            crate::bar::ClockOptions::default().text(&when),
+            "Thu 03 Dec  09:05"
+        );
 
-        let err = Config::parse("[desktop]\nclock_format = \"%H:%Q\"\n").unwrap_err();
+        let err = Config::parse("[bar.clock]\nformat = \"%H:%Q\"\n").unwrap_err();
         let msg = format!("{err:#}");
         assert!(
             msg.contains("line 2") && msg.contains("not a clock format"),
             "{msg}"
         );
-        let err = Config::parse("[desktop]\nclock = \"top\"\n").unwrap_err();
+        let err = Config::parse("[bar]\nleft = [\"weather\"]\n").unwrap_err();
         assert!(format!("{err:#}").contains("line 2"));
+        let err = Config::parse("[bar.cpu]\nformat = \"{load}\"\n").unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("line 2") && msg.contains("{load}"), "{msg}");
+        let err = Config::parse("[bar]\nleft = [\"clock\"]\n").unwrap_err();
+        assert!(format!("{err:#}").contains("listed twice"));
+        // The old position keys are gone, and the error says where to.
+        let err = Config::parse("[desktop]\nclock = \"right\"\n").unwrap_err();
+        let msg = one_line(&err);
+        assert!(msg.starts_with("line 2") && msg.contains("[bar]"), "{msg}");
     }
 
     #[test]

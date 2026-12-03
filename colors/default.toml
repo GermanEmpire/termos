@@ -28,6 +28,12 @@ workspace_occupied = { fg = "yellow", bold = true }   # a workspace with windows
 workspace_active = { fg = "black", bg = "cyan", bold = true }  # the workspace on screen
 mode = { fg = "black", bg = "yellow", bold = true }   # the mode indicator on the top bar
 clock = { bold = true }                               # the clock on the top bar
+cpu = {}                                              # the cpu module on the top bar
+ram = {}                                              # the ram module
+storage = {}                                          # the storage module
+network = {}                                          # the network module
+battery = {}                                          # the battery module
+bar_warning = { fg = "white", bg = "red", bold = true }  # a module past its warn level, or offline
 # The wallpaper's colour, for the whole picture (or the "termos" text when
 # there is no wallpaper file). "default" is the terminal's own text colour;
 # try "cyan", "dark-gray" or { fg = "green", bold = true }.

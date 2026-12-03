@@ -1,6 +1,6 @@
 [package]
 name = "termos"
-version = "0.0.9"
+version = "0.1.0"
 edition = "2024"
 authors = ["GermanEmpire"]
 description = "A keyboard-first window manager for terminal apps"
@@ -10,6 +10,7 @@ readme = "README.md"
 [dependencies]
 alacritty_terminal = "0.26.0"
 anyhow = "1.0.105"
+libc = "0.2.191"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 portable-pty = "0.9.0"
 ratatui = "0.30.2"
