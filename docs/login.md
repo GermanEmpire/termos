@@ -5,14 +5,25 @@ systemd service is the one to use; the other two need no root.
 
 ## Install
 
-On Ubuntu or Debian, build and install the package (it holds `termos`,
-`termos-service`, the systemd unit and the login hook
-`/etc/profile.d/termos.sh`):
+Install the `.deb` or `.rpm` from the
+[releases page](https://github.com/GermanEmpire/termos/releases). Each
+holds `termos`, `termos-service`, the systemd unit and the login hook
+`/etc/profile.d/termos.sh`. To build the package yourself on Ubuntu or
+Debian:
 
 ```sh
 cargo install cargo-deb      # once
 cargo deb
 sudo apt install ./target/debian/termos_*_amd64.deb
+```
+
+On Fedora, openSUSE or RHEL-like systems:
+
+```sh
+cargo install cargo-generate-rpm      # once
+cargo build --release
+cargo generate-rpm -s 'version = "0.2.0~beta.1"'   # RPM versions use ~ for -
+sudo dnf install ./target/generate-rpm/termos-*.rpm
 ```
 
 Elsewhere, copy the files by hand:

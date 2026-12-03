@@ -34,3 +34,30 @@ jobs:
         with:
           name: termos-deb
           path: target/debian/*.deb
+
+  rpm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-generate-rpm --locked
+      - run: cargo build --release
+      - name: Build the .rpm (RPM versions cannot hold `-`)
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          cargo generate-rpm -s "version = \"${version//-/\~}\""
+      - name: Install it on Fedora
+        run: |
+          docker run --rm -v "$PWD/target/generate-rpm:/rpm:ro" fedora:latest sh -ec '
+            dnf install -y /rpm/*.rpm
+            termos --version
+            grep -x /usr/bin/termos /etc/shells
+            sh -n /etc/profile.d/termos.sh /usr/bin/termos-service
+            systemd-analyze verify --man=no termos@tty3.service
+            dnf remove -y termos
+            ! grep -x /usr/bin/termos /etc/shells'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: termos-rpm
+          path: target/generate-rpm/*.rpm

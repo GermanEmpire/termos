@@ -3,7 +3,8 @@
 ## 0.2.0-beta.1: the first public beta
 
 - termos is now released on GitHub, as a beta: a `.deb` for Ubuntu and
-  Debian (amd64) and a static x86_64 Linux binary in a `.tar.gz`, built
+  Debian (amd64), an `.rpm` for Fedora, openSUSE and RHEL-like systems
+  (x86_64) and a static x86_64 Linux binary in a `.tar.gz`, built
   by a new release workflow when a `v*` tag is pushed.
 - termos is licensed under the GPL, version 3 or later (`LICENSE`).
 - No changes to termos itself since 0.1.6. The version on the wallpaper

@@ -48,6 +48,21 @@ jobs:
           # cargo-deb writes 0.2.0~beta.1; GitHub does not keep ~ in names.
           cp target/debian/*.deb "dist/termos_${VERSION}_amd64.deb"
 
+      - name: Build the .rpm
+        run: |
+          cargo install cargo-generate-rpm --locked
+          # RPM versions cannot hold `-`; 0.2.0-beta.1 becomes 0.2.0~beta.1.
+          cargo generate-rpm -s "version = \"${VERSION//-/\~}\""
+          cp target/generate-rpm/*.rpm "dist/termos-${VERSION}.x86_64.rpm"
+
+      - name: Check the .rpm installs on Fedora
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" fedora:latest sh -ec '
+            dnf install -y /dist/*.rpm
+            termos --version
+            grep -x /usr/bin/termos /etc/shells
+            systemd-analyze verify --man=no termos@tty3.service'
+
       - name: Build the static binary
         run: |
           cargo build --release --target x86_64-unknown-linux-musl

@@ -48,6 +48,12 @@ Download the latest release from the
 sudo apt install ./termos_<version>_amd64.deb
 ```
 
+**Fedora, openSUSE or RHEL-like (x86_64):**
+
+```sh
+sudo dnf install ./termos-<version>.x86_64.rpm
+```
+
 **Any x86_64 Linux:** unpack `termos-<version>-x86_64-linux-musl.tar.gz`, a
 static binary with no dependencies, and run `./termos`.
 
@@ -61,7 +67,9 @@ cargo build --release
 ./target/release/termos
 ```
 
-`cargo install cargo-deb && cargo deb` builds the `.deb` instead.
+`cargo deb` ([cargo-deb](https://crates.io/crates/cargo-deb)) builds the `.deb`, and
+`cargo generate-rpm` ([cargo-generate-rpm](https://crates.io/crates/cargo-generate-rpm))
+the `.rpm` after a release build.
 
 ## Quick start
 
@@ -122,7 +130,7 @@ full reference is in [docs/configuration.md](docs/configuration.md).
 
 ## Start termos at login
 
-With the `.deb` installed, pick a TTY:
+With the `.deb` or `.rpm` installed, pick a TTY:
 
 ```sh
 sudo termos-service enable tty3                          # normal login prompt, then termos
