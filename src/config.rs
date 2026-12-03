@@ -22,6 +22,10 @@ use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use crate::color::{self, ColorDepth};
 use crate::input::Command;
 use crate::layout::Dir;
+use crate::menu::MenuKind;
+use crate::menu::launcher::Launcher;
+use crate::menu::power::Power;
+use crate::menu::windows::Windows;
 
 /// The example config, which is also exactly the defaults.
 pub const EXAMPLE: &str = include_str!("../config.example.toml");
@@ -32,6 +36,9 @@ pub struct Config {
     pub desktop: Desktop,
     pub keys: Keymap,
     pub colors: Theme,
+    pub launcher: Launcher,
+    pub power: Power,
+    pub windows: Windows,
 }
 
 /// The empty desktop.
@@ -55,6 +62,25 @@ impl Default for Desktop {
     }
 }
 
+/// A path from the config: `~/` is the home directory, and a relative path
+/// starts at the config file's directory. `None` for an empty path.
+pub fn resolve_path(name: &str, config_dir: Option<&Path>) -> Option<PathBuf> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    if let Some(rest) = name.strip_prefix("~/") {
+        let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
+        return Some(PathBuf::from(home).join(rest));
+    }
+    let path = Path::new(name);
+    if path.is_absolute() {
+        Some(path.to_path_buf())
+    } else {
+        Some(config_dir?.join(path))
+    }
+}
+
 /// What the desktop shows without a wallpaper file.
 pub const DEFAULT_WALLPAPER: &str = "termos";
 
@@ -62,20 +88,7 @@ impl Desktop {
     /// Where the wallpaper file is. `config_dir` is the config file's
     /// directory, for a relative path.
     pub fn wallpaper_path(&self, config_dir: Option<&Path>) -> Option<PathBuf> {
-        let name = self.wallpaper.trim();
-        if name.is_empty() {
-            return None;
-        }
-        if let Some(rest) = name.strip_prefix("~/") {
-            let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
-            return Some(PathBuf::from(home).join(rest));
-        }
-        let path = Path::new(name);
-        if path.is_absolute() {
-            Some(path.to_path_buf())
-        } else {
-            Some(config_dir?.join(path))
-        }
+        resolve_path(&self.wallpaper, config_dir)
     }
 
     /// The wallpaper's lines: the file's, or `termos` when there is no
@@ -172,6 +185,8 @@ impl Config {
         let config: Self = toml::from_str(text)
             .map_err(|err| anyhow::anyhow!("{}", err.to_string().trim_end()))?;
         config.keys.check()?;
+        config.launcher.check()?;
+        config.power.check()?;
         Ok(config)
     }
 }
@@ -424,6 +439,12 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub command_mode: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub launcher: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub power: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub windows: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
 }
 
@@ -458,6 +479,9 @@ impl Default for Keymap {
             workspaces: ('1'..='9').map(c).collect(),
             send_to_workspace: vec![c('m')],
             command_mode: vec![c('t')],
+            launcher: vec![c(' '), c('d')],
+            power: vec![c('p')],
+            windows: vec![c('w')],
             quit: vec![c('q')],
         }
     }
@@ -516,6 +540,17 @@ impl Keymap {
                 &self.send_to_workspace,
             ),
             ("command_mode", Binding::CommandMode, &self.command_mode),
+            (
+                "launcher",
+                cmd(C::OpenMenu(MenuKind::Launcher)),
+                &self.launcher,
+            ),
+            ("power", cmd(C::OpenMenu(MenuKind::Power)), &self.power),
+            (
+                "windows",
+                cmd(C::OpenMenu(MenuKind::Windows)),
+                &self.windows,
+            ),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
         ];
@@ -629,6 +664,20 @@ pub struct Theme {
     pub workspace_active: Style,
     #[serde(deserialize_with = "style")]
     pub wallpaper: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu_border: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu_title: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu_selected: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu_detail: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu_error: Style,
+    #[serde(deserialize_with = "style")]
+    pub menu_icon: Style,
 }
 
 impl Default for Theme {
@@ -654,6 +703,19 @@ impl Default for Theme {
                 .bg(Color::Cyan)
                 .add_modifier(bold),
             wallpaper: Style::new().fg(Color::Reset),
+            menu: Style::new(),
+            menu_border: Style::new().fg(Color::Cyan).add_modifier(bold),
+            menu_title: Style::new()
+                .fg(Color::Black)
+                .bg(Color::Cyan)
+                .add_modifier(bold),
+            menu_selected: Style::new()
+                .fg(Color::Black)
+                .bg(Color::Cyan)
+                .add_modifier(bold),
+            menu_detail: Style::new().fg(Color::DarkGray),
+            menu_error: Style::new().fg(Color::Red).add_modifier(bold),
+            menu_icon: Style::new(),
         }
     }
 }
@@ -675,6 +737,13 @@ impl Theme {
             &mut self.workspace_occupied,
             &mut self.workspace_active,
             &mut self.wallpaper,
+            &mut self.menu,
+            &mut self.menu_border,
+            &mut self.menu_title,
+            &mut self.menu_selected,
+            &mut self.menu_detail,
+            &mut self.menu_error,
+            &mut self.menu_icon,
         ] {
             style.fg = style.fg.map(|c| color::fit(c, depth));
             style.bg = style.bg.map(|c| color::fit(c, depth));
@@ -768,7 +837,7 @@ struct StyleTable {
 }
 
 /// Deserialize a style: a colour name for the text, or a table.
-fn style<'de, D: Deserializer<'de>>(d: D) -> Result<Style, D::Error> {
+pub(crate) fn style<'de, D: Deserializer<'de>>(d: D) -> Result<Style, D::Error> {
     struct V;
     impl<'de> Visitor<'de> for V {
         type Value = Style;

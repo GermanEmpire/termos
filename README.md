@@ -4,13 +4,14 @@ A keyboard-first window manager for terminal (TUI) apps, written in Rust.
 Each app runs in its own PTY and is shown in a tiled or floating window.
 termos works inside a normal terminal emulator and on a bare Linux TTY.
 
-**Status: version 0.0.4 (window controls).** termos takes over the
+**Status: version 0.0.5 (app launcher).** termos takes over the
 terminal and shows each program in its own tiled or floating window, with
 its own PTY and terminal emulator, on nine workspaces. Windows can be
-moved, resized and zoomed. It starts on an empty desktop with an ASCII
-wallpaper and runs until you quit it. Colours
-and keys come from a config file. Menus and the systemd unit come in
-later versions. See [CHANGELOG.md](CHANGELOG.md).
+moved, resized and zoomed. Menus launch apps, jump between windows and
+log out, reboot or shut down. It starts on an empty desktop with an
+ASCII wallpaper and runs until you quit it. Colours, keys and the menus
+come from a config file. The systemd unit and menus from outside
+programs (plugins) come in later versions. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Build and run
 
@@ -31,6 +32,9 @@ any key.)
 | Key | Action |
 | --- | --- |
 | `Enter` or `c` | Open a new window (your shell) next to the focused one, in the same directory |
+| `Space` or `d` | Open the app launcher (see [Menus](#menus)) |
+| `w` | Open the windows menu: jump to any window on any workspace |
+| `p` | Open the power menu: log out, suspend, reboot, shut down |
 | `x` | Close the focused window |
 | `h` `j` `k` `l` or arrows | Focus the window to the left, below, above, right |
 | `o` or `Tab` | Focus the next window (`Shift-Tab`: the previous one) |
@@ -59,6 +63,90 @@ ones (`top_bar = false` under `[desktop]` hides it; the shortcut bar then
 lists the workspaces in use on its right). Programs on other workspaces
 keep running. termos keeps running when the last window closes; quit it
 with `Ctrl-a q`.
+
+## Menus
+
+termos has three menus, all with the same keys and look: the app
+launcher (`Ctrl-a Space`), the windows menu (`Ctrl-a w`) and the power
+menu (`Ctrl-a p`). Each has its own key, and its own table in the config
+with `width`, `height`, `icons` and `colors` (see below).
+
+**Windows menu:** lists every window on every workspace with its
+workspace number. Type part of a title and press Enter to switch to that
+workspace and focus the window. The focused window is picked to start
+with.
+
+**Power menu:** Log out (quits termos), Suspend, Reboot and Shut down
+(through `systemctl`). Log out, Reboot and Shut down ask first: the menu
+shows `Reboot? y = yes, any other key = no`, and only `y` goes ahead. The
+items come from `[power] items`, so you can change them or add your own:
+
+```toml
+[power]
+items = [
+  { name = "Log out", action = "quit", confirm = true },
+  { name = "Lock", command = "vlock", action = "window" },
+  { name = "Reboot", command = "sudo reboot", confirm = true },
+]
+```
+
+`action` is `"run"` (the default: run `command` in the background),
+`"window"` (run it in a new window) or `"quit"`. Items whose program is
+not installed are left out (`hide_missing`). There is no lock by default,
+because locking a whole console needs a program such as `vlock` or
+`physlock` and the right permissions; add the one you use as above.
+
+Each menu can have its own colours, which replace the shared `menu*`
+colours under `[colors]` for that menu only:
+
+```toml
+[power]
+colors = { border = "red", selected = { fg = "white", bg = "red", bold = true } }
+```
+
+The keys are `text`, `border`, `title`, `selected`, `detail`, `error` and
+`icon`.
+
+### App launcher
+
+`Ctrl-a Space` (or `Ctrl-a d`) opens the app launcher, a menu in the
+middle of the screen. Type to filter it, pick with `Up`/`Down` (also
+`Tab`, `Ctrl-n`/`Ctrl-p`, `PageUp`/`PageDown`, `Home`/`End`), and press
+`Enter` to open the app in a new window next to the focused one. `Esc`
+(or `Ctrl-a`) closes the menu. `Backspace` deletes a letter, `Ctrl-w` a
+word and `Ctrl-u` the whole filter. After an app opens, toggle mode is
+off, so you can type into it straight away.
+
+The menu lists the apps under `[launcher]` in the config, leaving out
+those that are not installed. While you type it also lists every program
+on `$PATH`, and its last line runs exactly what you typed (`run: htop -d
+10`). A program that does not exist shows an error in the menu instead.
+Add your own apps like this (setting `apps` replaces the default list):
+
+```toml
+[launcher]
+apps = [
+  { name = "Shell", command = "" },             # "" is your shell
+  { name = "htop", command = "htop -d 10", description = "processes" },
+  { name = "Notes", command = ["nano", "/home/you/notes.txt"], float = true },
+]
+```
+
+The menu's size is `width` and `height` under `[launcher]`: a number of
+cells (frame included) such as `60`, a share of the screen such as
+`"50%"`, or `"auto"` (the default) to fit the apps. Every menu takes
+these two settings in its own table.
+
+Apps can have icons: put any ASCII art in
+`~/.config/termos/icons/<app>.txt` and it shows beside the list while that
+app is picked. The file is named after the app (`htop.txt`,
+`Midnight Commander.txt`), the name in lower case with dashes
+(`midnight-commander.txt`), or the program (`mc.txt`). Programs found on
+`$PATH` get their icon by program name too. Icons bigger than the space
+are cut evenly from the sides, control characters are dropped so an icon
+can't mess up the screen, and an app without an icon just shows an empty
+panel. `icons = "other/dir"` under `[launcher]` uses another directory,
+and `icons = ""` turns them off.
 
 ## Wallpaper
 
@@ -113,15 +201,16 @@ front. The commands are `new_window`, `close`, `focus_left`,
 `focus_down`, `focus_up`, `focus_right`, `focus_next`, `focus_prev`,
 `toggle_split`, `move_left`, `move_down`, `move_up`, `move_right`,
 `resize`, `zoom`, `toggle_floating`, `send_to_workspace`,
-`command_mode`, `quit` and
+`command_mode`, `launcher`, `power`, `windows`, `quit` and
 `send_prefix`; each takes a key or a list. `workspaces` is a list of up
 to nine keys, the first for workspace 1. Resize mode uses the focus keys
 for its directions.
 
 Colour entries are `border`, `border_focused`, `title`, `title_focused`,
 `badge`, `bar`, `bar_key`, `bar_armed`, `top_bar`, `workspace_empty`,
-`workspace_occupied`, `workspace_active`
-and `wallpaper`. Each is a colour for the text,
+`workspace_occupied`, `workspace_active`, `wallpaper`, and for menus
+`menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail`,
+`menu_error` and `menu_icon`. Each is a colour for the text,
 or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
 (`black` ... `white`, `light-red`, `dark-gray`, `default`), palette
 numbers 0-255, or `#rrggbb`; termos fits them to the terminal, so a bare
@@ -151,6 +240,7 @@ unknown modifier `hyper` in `Hyper-q` (use Ctrl, Alt or Shift)
 | `color` | Maps terminal colours to the host's colour depth. |
 | `config` | Reads `config.toml`: key bindings and the colour theme, with clear errors. |
 | `input` | Prefix key routing and xterm key encoding for the PTY. |
+| `menu` | The menu framework (filter, pick, confirm, draw, size, icons, colours) and the menus built on it: `launcher.rs`, `power.rs`, `windows.rs`. |
 | `pty` | Spawns the app in a PTY (portable-pty), with reader and wait threads. |
 | `host` | Raw mode, alternate screen, restoring the terminal on exit, signal or panic. |
 | `app` | The windows and the tokio event loop: one channel, one redraw per frame at most. |

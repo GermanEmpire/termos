@@ -28,6 +28,7 @@ use crate::config::{Config, Theme};
 use crate::host::{HostGuard, HostInfo};
 use crate::input::{self, Action, Command, Mode, Router};
 use crate::layout::{self, WindowId};
+use crate::menu::{self, Menu, MenuAction, MenuConfig, Outcome, launcher};
 use crate::pane::{Pane, Size};
 use crate::pty::{self, Pty, PtyEvent};
 use crate::render::{self, BarState, HintBar};
@@ -57,10 +58,16 @@ type HostTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 /// showing the wallpaper, or with a first window running `argv` when that
 /// is not empty, and keeps running when the last window closes. Returns
 /// the exit code termos should exit with.
-pub async fn run(argv: Vec<String>, config: Config, wallpaper: Vec<String>) -> Result<i32> {
+pub async fn run(
+    argv: Vec<String>,
+    config: Config,
+    config_dir: Option<PathBuf>,
+    wallpaper: Vec<String>,
+) -> Result<i32> {
     let info = HostInfo::from_env();
     let depth = ColorDepth::from_env();
     let hints = HintBar::new(&config.keys);
+    let menus = MenuConfig::from_config(&config, config_dir, depth);
     let theme = config.colors.fit(depth);
     let (cols, rows) = terminal::size().context("reading the terminal size")?;
 
@@ -89,6 +96,8 @@ pub async fn run(argv: Vec<String>, config: Config, wallpaper: Vec<String>) -> R
         info,
         depth,
         cursor_shape: None,
+        menu: None,
+        menus,
         tx,
     };
     app.set_screen(cols, rows);
@@ -128,6 +137,12 @@ pub async fn run(argv: Vec<String>, config: Config, wallpaper: Vec<String>) -> R
             AppEvent::Pty(_, PtyEvent::Closed) => {}
             AppEvent::Pty(id, PtyEvent::Exited(_)) => {
                 app.close_window(id);
+                dirty = true;
+            }
+            AppEvent::Host(HostEvent::Key(key)) if app.menu.is_some() => {
+                if app.menu_key(key, &mut host) {
+                    break Exit::Quit;
+                }
                 dirty = true;
             }
             AppEvent::Host(HostEvent::Key(key)) => {
@@ -209,6 +224,10 @@ struct App {
     info: HostInfo,
     depth: ColorDepth,
     cursor_shape: Option<CursorShape>,
+    /// The open menu, drawn above everything; it gets every key.
+    menu: Option<Menu>,
+    /// What the menus are built from.
+    menus: MenuConfig,
     tx: UnboundedSender<AppEvent>,
 }
 
@@ -370,10 +389,107 @@ impl App {
                 true
             }
             Command::SendToWorkspace(n) => self.send_to_workspace(n),
+            Command::OpenMenu(kind) => {
+                let open = self.open_windows();
+                self.menu = Some(kind.build(&self.menus, &open));
+                true
+            }
         };
         if !ok {
             // No room for another window, or no window that way.
             let _ = host.backend_mut().write_all(b"\x07");
+        }
+    }
+
+    /// Every window, for the windows menu, in workspace order.
+    fn open_windows(&self) -> Vec<menu::windows::OpenWindow> {
+        let mut out = Vec::new();
+        for (i, ws) in self.workspaces.iter().enumerate() {
+            for id in ws.windows() {
+                let Some(window) = self.windows.get(&id) else {
+                    continue;
+                };
+                out.push(menu::windows::OpenWindow {
+                    id,
+                    workspace: i as u8 + 1,
+                    title: window.pane.title().unwrap_or(&window.name).to_string(),
+                    program: window.name.clone(),
+                    floating: ws.is_floating(id),
+                    focused: i == self.current && ws.focused() == Some(id),
+                });
+            }
+        }
+        out
+    }
+
+    /// A key while a menu is open. The prefix closes the menu too, so it
+    /// never gets stuck. Returns true when termos should quit.
+    fn menu_key(&mut self, key: event::KeyEvent, host: &mut HostTerminal) -> bool {
+        let Some(menu) = self.menu.as_mut() else {
+            return false;
+        };
+        let outcome = if self.router.is_prefix(&key) {
+            Outcome::Close
+        } else {
+            menu.key(&key)
+        };
+        match outcome {
+            Outcome::Stay => {}
+            Outcome::Close => self.menu = None,
+            Outcome::Run(MenuAction::Quit) => return true,
+            Outcome::Run(action) => match self.menu_action(&action) {
+                Ok(()) => {
+                    self.menu = None;
+                    // Typing goes to what was just opened.
+                    self.router.reset();
+                }
+                Err(err) => {
+                    if let Some(menu) = self.menu.as_mut() {
+                        menu.set_error(err);
+                    }
+                    let _ = host.backend_mut().write_all(b"\x07");
+                }
+            },
+        }
+        false
+    }
+
+    /// Carry out what was picked in a menu. The error says what went wrong,
+    /// for the menu to show.
+    fn menu_action(&mut self, action: &MenuAction) -> Result<(), String> {
+        match action {
+            MenuAction::Open { argv, float } => {
+                let cwd = self.focused().and_then(|w| w.pty.cwd());
+                let name = argv.first().map_or("the shell", |p| p.as_str());
+                if let Some(program) = argv.first()
+                    && !launcher::installed(program, &launcher::path_dirs())
+                {
+                    return Err(format!("{program}: no such program"));
+                }
+                match self.open_window(argv, cwd) {
+                    Ok(true) => {}
+                    Ok(false) => return Err("no room for another window here".into()),
+                    Err(err) => return Err(format!("cannot run {name}: {}", root_cause(&err))),
+                }
+                if *float {
+                    let area = self.area;
+                    self.ws_mut().toggle_floating(area);
+                    self.relayout();
+                }
+                Ok(())
+            }
+            MenuAction::Run { argv } => spawn_detached(argv),
+            // Handled by the caller, which ends the loop.
+            MenuAction::Quit => Ok(()),
+            MenuAction::Focus(id) => {
+                let Some(n) = self.workspaces.iter().position(|ws| ws.contains(*id)) else {
+                    return Err("that window has closed".into());
+                };
+                self.current = n;
+                self.ws_mut().set_focus(*id);
+                self.relayout();
+                Ok(())
+            }
         }
     }
 
@@ -417,6 +533,7 @@ impl App {
             .collect();
         BarState {
             mode: Some(self.router.mode()),
+            menu: self.menu.is_some(),
             workspaces,
             zoomed: self.ws().is_zoomed(),
         }
@@ -439,6 +556,7 @@ impl App {
         let bar_state = self.bar_state();
         let mut cursor = None;
         host.draw(|frame| {
+            let whole = frame.area();
             let buf = frame.buffer_mut();
             if bare {
                 render::draw_wallpaper(&self.wallpaper, self.theme.wallpaper, self.area, buf);
@@ -492,6 +610,11 @@ impl App {
             if let Some(bar) = self.bar {
                 render::draw_hints(&self.hints, &bar_state, &self.theme, bar, buf);
             }
+            if let Some(open) = &self.menu {
+                // The menu covers the windows and bars, cursor included.
+                cursor = menu::draw(open, &self.theme, self.info.unicode, whole, buf)
+                    .map(|p| (p.x, p.y, CursorShape::Block));
+            }
             if let Some((x, y, _)) = cursor {
                 frame.set_cursor_position(Position::new(x, y));
             }
@@ -513,6 +636,35 @@ impl App {
         }
         Ok(())
     }
+}
+
+/// Run a program in the background with no terminal, in its own process
+/// group so it is not hit by signals meant for termos. A thread reaps it.
+fn spawn_detached(argv: &[String]) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command as Process, Stdio};
+    let Some((program, args)) = argv.split_first() else {
+        return Err("no command to run".into());
+    };
+    let mut child = Process::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map_err(|err| format!("cannot run {program}: {err}"))?;
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// The innermost error, which says what actually went wrong (e.g. "No
+/// such file or directory").
+fn root_cause(err: &anyhow::Error) -> String {
+    let text = err.root_cause().to_string();
+    text.lines().next().unwrap_or_default().to_string()
 }
 
 /// Host keyboard and resize events come from a blocking read, on a thread.

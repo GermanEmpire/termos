@@ -67,6 +67,15 @@ send_to_workspace = "m"
 # prefix itself switch it.
 command_mode = "t"
 
+# The app launcher: a menu of the apps under [launcher] below. Type to
+# filter, Up/Down to pick, Enter to open it in a new window, Esc to close.
+launcher = ["Space", "d"]
+# The power menu: log out, suspend, reboot, shut down (see [power] below).
+power = "p"
+# The windows menu: every window on every workspace; type part of a title
+# and press Enter to go to it.
+windows = "w"
+
 quit = "q"                   # quit termos, closing every window
 
 [colors]
@@ -94,3 +103,86 @@ workspace_active = { fg = "black", bg = "cyan", bold = true }  # the workspace o
 # there is no wallpaper file). "default" is the terminal's own text colour;
 # try "cyan", "dark-gray" or { fg = "green", bold = true }.
 wallpaper = "default"
+
+# Menus, such as the app launcher.
+menu = {}                                             # the menu's text and background
+menu_border = { fg = "cyan", bold = true }            # its frame and the "> " prompt
+menu_title = { fg = "black", bg = "cyan", bold = true }  # the title on its frame
+menu_selected = { fg = "black", bg = "cyan", bold = true }  # the picked line
+menu_detail = "dark-gray"                             # the grey text on the right
+menu_error = { fg = "red", bold = true }              # e.g. "cannot run foo"
+menu_icon = {}                                        # the picked app's icon
+
+[launcher]
+# Leave out apps that are not installed, so one list works on every machine.
+hide_missing = true
+# While you type, also list every program on $PATH, and offer to run
+# exactly what you typed ("run: htop -d 10").
+path_commands = true
+
+# The menu's size (every menu takes these): a number of cells with the
+# frame, such as 60, a share of the screen such as "50%", or "auto" to fit
+# the apps. It never grows past the screen.
+width = "auto"
+height = "auto"
+
+# Icons: a text file (any ASCII art) per app in this directory, shown
+# beside the list for the picked app. A relative path is next to this
+# file. Name it after the app ("Midnight Commander.txt"), in lower case
+# with dashes ("midnight-commander.txt"), or after its program ("mc.txt").
+# Big icons are cut to fit. "" turns icons off.
+icons = "icons"
+
+# This menu's own colours, in place of the menu* ones under [colors]:
+# any of text, border, title, selected, detail, error, icon. Every menu
+# takes width, height, icons and colors like this.
+colors = {}
+
+# The apps, in menu order. Setting apps replaces this whole list.
+#   name         what the menu says
+#   command      the program and its arguments, as "htop -d 10" or as a
+#                list ["sh", "-c", "echo hi; read"]; "" is your shell
+#   description  grey text next to the name (default: the command)
+#   float        true opens it in a floating window
+apps = [
+  { name = "Shell", command = "", description = "a new shell" },
+  { name = "htop", command = "htop", description = "processes" },
+  { name = "btop", command = "btop", description = "processes" },
+  { name = "top", command = "top", description = "processes" },
+  { name = "Midnight Commander", command = "mc", description = "files" },
+  { name = "ranger", command = "ranger", description = "files" },
+  { name = "nano", command = "nano", description = "editor" },
+  { name = "Vim", command = "vim", description = "editor" },
+  { name = "Neovim", command = "nvim", description = "editor" },
+  { name = "w3m", command = "w3m https://duckduckgo.com/lite", description = "web browser" },
+]
+
+[power]
+# The power menu. Each item has a name and does one of:
+#   action = "run"     run command in the background (the default)
+#   action = "window"  run command in a new window, e.g. a lock program
+#   action = "quit"    quit termos, which logs you out when termos is your
+#                      login shell or the TTY service
+# confirm = true asks "y/n" first. Setting items replaces this whole list.
+# To add a lock, for example:
+#   { name = "Lock", command = "vlock", action = "window" }
+items = [
+  { name = "Log out", action = "quit", description = "quit termos", confirm = true },
+  { name = "Suspend", command = "systemctl suspend" },
+  { name = "Reboot", command = "systemctl reboot", confirm = true },
+  { name = "Shut down", command = "systemctl poweroff", confirm = true },
+]
+# Leave out items whose program is not installed.
+hide_missing = true
+width = "auto"
+height = "auto"
+icons = "icons"          # icons named after the item: "Reboot.txt" or "reboot.txt"
+colors = {}
+
+[windows]
+# The windows menu lists what is open, so it only takes its look here.
+# A window's icon is its program's, as in the launcher ("htop.txt").
+width = "auto"
+height = "auto"
+icons = "icons"
+colors = {}
