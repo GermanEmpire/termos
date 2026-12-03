@@ -193,8 +193,10 @@ The empty desktop shows a picture from a text file,
 is drawn centred, keeping its shape, and when the screen is smaller than
 the picture it is cut evenly from both sides, so its middle stays in view.
 Tabs count as spaces to the next multiple of 8, and blank lines at the top
-and bottom are ignored. Without the file the desktop shows `termos`. Its
-colour is `wallpaper` under `[colors]`.
+and bottom are ignored. Without the file the desktop shows the built-in
+termos logo with the version under it; on a screen too small for the whole
+logo (about 115 columns by 15 rows) it shows a plain `termos` and the
+version instead. Its colour is `wallpaper` under `[colors]`.
 
 Window frames use Unicode lines in a UTF-8 locale and `+-|` otherwise (for
 example on a Linux console without a UTF-8 locale). Set `TERMOS_BORDERS` to

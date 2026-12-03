@@ -25,7 +25,7 @@ use tokio::time::Instant;
 use crate::bar::{BarConfig, Module, Status};
 use crate::color::ColorDepth;
 use crate::config::MAX_WORKSPACES;
-use crate::config::{Config, Theme};
+use crate::config::{Config, Theme, Wallpaper};
 use crate::host::{HostGuard, HostInfo};
 use crate::input::{self, Action, Command, Mode, Router};
 use crate::layout::{self, WindowId};
@@ -68,7 +68,7 @@ pub async fn run(
     config: Config,
     config_path: Option<PathBuf>,
     config_dir: Option<PathBuf>,
-    wallpaper: Vec<String>,
+    wallpaper: Wallpaper,
     notice: Option<String>,
 ) -> Result<i32> {
     let info = HostInfo::from_env();
@@ -272,8 +272,8 @@ struct App {
     router: Router,
     /// What the shortcut bar lists, from the key bindings.
     hints: HintBar,
-    /// The lines of the wallpaper, shown where no tiled window is.
-    wallpaper: Vec<String>,
+    /// The wallpaper, shown where no tiled window is.
+    wallpaper: Wallpaper,
     theme: Theme,
     info: HostInfo,
     depth: ColorDepth,
@@ -704,7 +704,7 @@ impl App {
             let whole = frame.area();
             let buf = frame.buffer_mut();
             if bare {
-                render::draw_wallpaper(&self.wallpaper, self.theme.wallpaper, self.area, buf);
+                render::draw_desktop(&self.wallpaper, self.theme.wallpaper, self.area, buf);
             }
             for (&(id, rect), &float) in rects.iter().zip(&floating) {
                 let Some(window) = self.windows.get(&id) else {

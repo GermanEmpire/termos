@@ -102,8 +102,22 @@ pub fn resolve_path(name: &str, config_dir: Option<&Path>) -> Option<PathBuf> {
     }
 }
 
-/// What the desktop shows without a wallpaper file.
-pub const DEFAULT_WALLPAPER: &str = "termos";
+/// The built-in wallpaper: the termos logo, shown without a wallpaper
+/// file when the screen is big enough for it.
+pub const DEFAULT_WALLPAPER: &str = include_str!("../assets/wallpaper.txt");
+
+/// The built-in wallpaper on a screen too small for the logo.
+pub const DEFAULT_WALLPAPER_SMALL: &str = "termos";
+
+/// What the empty desktop shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Wallpaper {
+    /// The built-in logo (or plain `termos` when it does not fit), with
+    /// the version under it.
+    Builtin,
+    /// The lines of the user's wallpaper file, drawn as they are.
+    Custom(Vec<String>),
+}
 
 impl Desktop {
     /// Where the wallpaper file is. `config_dir` is the config file's
@@ -112,17 +126,17 @@ impl Desktop {
         resolve_path(&self.wallpaper, config_dir)
     }
 
-    /// The wallpaper's lines: the file's, or `termos` when there is no
-    /// file. A file that is there but cannot be read is an error.
-    pub fn load_wallpaper(&self, config_dir: Option<&Path>) -> Result<Vec<String>> {
+    /// The wallpaper: the file's lines, or the built-in one when there is
+    /// no file. A file that is there but cannot be read is an error.
+    pub fn load_wallpaper(&self, config_dir: Option<&Path>) -> Result<Wallpaper> {
         let Some(path) = self.wallpaper_path(config_dir) else {
-            return Ok(wallpaper_lines(DEFAULT_WALLPAPER));
+            return Ok(Wallpaper::Builtin);
         };
         match std::fs::read(&path) {
-            Ok(bytes) => Ok(wallpaper_lines(&String::from_utf8_lossy(&bytes))),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                Ok(wallpaper_lines(DEFAULT_WALLPAPER))
-            }
+            Ok(bytes) => Ok(Wallpaper::Custom(wallpaper_lines(
+                &String::from_utf8_lossy(&bytes),
+            ))),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Wallpaper::Builtin),
             Err(err) => {
                 Err(err).with_context(|| format!("reading the wallpaper {}", path.display()))
             }
@@ -1499,12 +1513,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let desktop = Desktop::default();
-        // No file: just the name.
-        assert_eq!(desktop.load_wallpaper(Some(&dir)).unwrap(), vec!["termos"]);
+        // No file: the built-in one.
+        assert_eq!(
+            desktop.load_wallpaper(Some(&dir)).unwrap(),
+            Wallpaper::Builtin
+        );
         std::fs::write(dir.join("wallpaper.txt"), " _\n|_|\n").unwrap();
         assert_eq!(
             desktop.load_wallpaper(Some(&dir)).unwrap(),
-            vec![" _", "|_|"]
+            Wallpaper::Custom(vec![" _".into(), "|_|".into()])
         );
         let config = Config::parse(&format!(
             "[desktop]\nwallpaper = \"{}\"\n",

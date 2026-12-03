@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2: a new default wallpaper
+
+- Without a wallpaper file the empty desktop now shows the termos logo,
+  with the version (for example `v0.1.2`) centred under it.
+- On a screen too small for the whole logo (115 columns by 15 rows), it
+  falls back to a plain `termos` with the version under it.
+- Your own `wallpaper.txt` works as before, without the version line.
+  Live reload (`Ctrl-a R`) switches between the two as the file comes and
+  goes.
+
 ## 0.1.1: q closes, Q quits
 
 - `Ctrl-a q` now closes the focused window (was `x`), and `Ctrl-a Q`

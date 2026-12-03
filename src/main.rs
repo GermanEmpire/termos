@@ -70,7 +70,7 @@ Config file:
   It sets the colours and every key, including the prefix. termos creates
   it with the commented defaults the first time it runs. The wallpaper is
   wallpaper.txt next to it (any text, drawn centred); without one the
-  desktop shows \"termos\".
+  desktop shows the termos logo and version.
 
 Starting at login:
   After the normal login prompt (sudo termos-service enable tty3),
@@ -159,7 +159,7 @@ fn main() {
         Ok(lines) => lines,
         Err(err) if session && !check_only => {
             notice.get_or_insert_with(|| config::one_line(&err));
-            config::wallpaper_lines(config::DEFAULT_WALLPAPER)
+            config::Wallpaper::Builtin
         }
         Err(err) => {
             eprintln!("termos: {err:#}");
