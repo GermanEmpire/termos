@@ -2,6 +2,7 @@
 name = "termos"
 version = "0.0.6"
 edition = "2024"
+authors = ["GermanEmpire"]
 description = "A keyboard-first window manager for terminal apps"
 repository = "https://github.com/GermanEmpire/termos"
 readme = "README.md"
@@ -17,7 +18,7 @@ toml = "1.2.3"
 
 # `cargo deb` (cargo install cargo-deb) builds a .deb for Debian and Ubuntu.
 [package.metadata.deb]
-maintainer = "German <https://github.com/GermanEmpire>"
+maintainer = "GermanEmpire"
 section = "utils"
 priority = "optional"
 depends = "$auto, systemd"
