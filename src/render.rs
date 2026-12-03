@@ -272,6 +272,8 @@ pub struct BarState {
     pub menu: bool,
     /// A message that takes the place of the hints, such as a config error.
     pub notice: Option<String>,
+    /// A passing message, in place of the shortcuts.
+    pub flash: Option<String>,
 }
 
 /// Draw the shortcut bar along `area` (one line). It lists the commands
@@ -321,6 +323,11 @@ pub fn draw_hints(hints: &HintBar, state: &BarState, theme: &Theme, area: Rect, 
         ];
         let left = Rect::new(area.x, area.y, width as u16, 1);
         Line::from(spans).render(left, buf);
+        return;
+    }
+    if let Some(flash) = &state.flash {
+        let left = Rect::new(area.x, area.y, width as u16, 1);
+        Line::from(Span::styled(format!(" {flash} "), key)).render(left, buf);
         return;
     }
 
@@ -770,6 +777,7 @@ mod tests {
             zoomed: true,
             menu: false,
             notice: None,
+            flash: None,
         };
         draw_hints(&bar, &state, &Theme::default(), area, &mut buf);
         assert_eq!(row(&buf, 0), " Ctrl-a then  Enter new      zoom  1  3 ");

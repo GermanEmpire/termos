@@ -36,6 +36,8 @@ use crate::workspace::Workspace;
 
 /// At most one redraw per this long (about 60 frames a second).
 const FRAME: Duration = Duration::from_millis(16);
+/// How long a passing message stays on the shortcut bar.
+const FLASH: Duration = Duration::from_secs(3);
 
 #[derive(Debug)]
 enum AppEvent {
@@ -63,6 +65,7 @@ type HostTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 pub async fn run(
     argv: Vec<String>,
     config: Config,
+    config_path: Option<PathBuf>,
     config_dir: Option<PathBuf>,
     wallpaper: Vec<String>,
     notice: Option<String>,
@@ -106,13 +109,14 @@ pub async fn run(
         menu: None,
         menus,
         notice,
+        flash: None,
+        config_path,
+        session: config.session.clone(),
+        clock_running: false,
         tx,
     };
     app.set_screen(cols, rows);
-    app.tick_clock();
-    if app.clock_shown() {
-        spawn_clock(app.tx.clone());
-    }
+    app.start_clock();
     if !argv.is_empty() {
         app.open_window(&argv, None)?;
     }
@@ -130,6 +134,11 @@ pub async fn run(
             }
         };
         let Some(event) = event else { break Exit::Quit };
+        if matches!(event, AppEvent::Host(HostEvent::Key(_))) && app.flash.take().is_some() {
+            // A passing message goes with the next key, which still does
+            // what it does.
+            dirty = true;
+        }
         match event {
             AppEvent::Pty(id, PtyEvent::Output(bytes)) => {
                 // Output can still arrive from a window that was just closed.
@@ -196,6 +205,14 @@ pub async fn run(
             AppEvent::Tick => {
                 // Draw only when the text changed, e.g. once a minute.
                 if app.tick_clock() {
+                    dirty = true;
+                }
+                if app
+                    .flash
+                    .as_ref()
+                    .is_some_and(|(_, until)| Instant::now() >= *until)
+                {
+                    app.flash = None;
                     dirty = true;
                 }
             }
@@ -267,6 +284,15 @@ struct App {
     /// A message on the shortcut bar (such as a config error) until the
     /// next key press.
     notice: Option<String>,
+    /// A passing message on the shortcut bar ("config reloaded"), until
+    /// the next key or the time given.
+    flash: Option<(String, Instant)>,
+    /// The config file named with --config, or None for the default one.
+    config_path: Option<PathBuf>,
+    /// `[session]` as termos started with it; it does not change live.
+    session: crate::config::Session,
+    /// Whether the clock's tick task runs.
+    clock_running: bool,
     tx: UnboundedSender<AppEvent>,
 }
 
@@ -274,6 +300,65 @@ impl App {
     /// Whether the clock is on screen: on the top bar, and the bar is on.
     fn clock_shown(&self) -> bool {
         self.show_top && self.desktop.clock != BarPosition::Off
+    }
+
+    /// Start the clock's tick when the clock is on screen and it is not
+    /// ticking yet, and read it.
+    fn start_clock(&mut self) {
+        self.clock.clear();
+        self.tick_clock();
+        if self.clock_shown() && !self.clock_running {
+            spawn_clock(self.tx.clone());
+            self.clock_running = true;
+        }
+    }
+
+    /// Read the config file again and put it in force, keeping every
+    /// window. A mistake keeps the settings as they are and says so on
+    /// the shortcut bar.
+    fn reload_config(&mut self) {
+        let dir = self.menus.dir.clone();
+        let loaded = Config::load(self.config_path.as_deref()).and_then(|config| {
+            let wallpaper = config.desktop.load_wallpaper(dir.as_deref())?;
+            Ok((config, wallpaper))
+        });
+        let (config, wallpaper) = match loaded {
+            Ok(it) => it,
+            Err(err) => {
+                self.flash = None;
+                self.notice = Some(format!(
+                    "config not reloaded: {}",
+                    crate::config::one_line(&err)
+                ));
+                let (cols, rows) = self.screen;
+                self.set_screen(cols, rows);
+                self.relayout();
+                return;
+            }
+        };
+        self.hints = HintBar::new(&config.keys);
+        self.menus = MenuConfig::from_config(&config, dir, self.depth);
+        self.router = Router::new(config.keys);
+        self.theme = config.colors.fit(self.depth);
+        self.show_top = config.desktop.top_bar;
+        self.show_bottom = config.desktop.bottom_bar;
+        self.desktop = config.desktop;
+        self.wallpaper = wallpaper;
+        self.start_clock();
+        let mut text = String::from("config reloaded");
+        if config.session != self.session {
+            text.push_str(" ([session] shell takes a restart)");
+        }
+        self.notice = None;
+        self.flash = Some((text, Instant::now() + FLASH));
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(FLASH + Duration::from_millis(50)).await;
+            let _ = tx.send(AppEvent::Tick);
+        });
+        let (cols, rows) = self.screen;
+        self.set_screen(cols, rows);
+        self.relayout();
     }
 
     /// Read the clock again. True when its text changed.
@@ -450,6 +535,12 @@ impl App {
                 self.menu = Some(kind.build(&self.menus, &open));
                 true
             }
+            Command::ReloadConfig => {
+                // Every cell that changes colour differs from the last
+                // frame, so the next draw repaints it; no clear needed.
+                self.reload_config();
+                true
+            }
             Command::Redraw => {
                 // Forget what is on screen, so the next frame paints every
                 // cell.
@@ -600,6 +691,7 @@ impl App {
             workspaces,
             zoomed: self.ws().is_zoomed(),
             notice: self.notice.clone(),
+            flash: self.flash.as_ref().map(|(text, _)| text.clone()),
         }
     }
 

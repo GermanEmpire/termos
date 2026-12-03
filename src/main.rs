@@ -37,6 +37,7 @@ makes Ctrl-a take one key instead.) Default keys, all changeable:
   w               open the windows menu: go to any window
   p               open the power menu: log out, suspend, reboot, shut down
   Ctrl-l          draw the whole screen again
+  R               read the config file again (keeps every window)
   x               close the focused window
   h j k l         focus the window left, down, up, right (arrows too)
   o, Tab          focus the next window (Shift-Tab: previous)
@@ -139,7 +140,7 @@ fn main() {
             eprintln!("termos: {err:#}");
             notice = Some(format!(
                 "config error, using the defaults: {}",
-                one_line(&err)
+                config::one_line(&err)
             ));
             config::Config::default()
         }
@@ -156,7 +157,7 @@ fn main() {
     let wallpaper = match config.desktop.load_wallpaper(config_dir.as_deref()) {
         Ok(lines) => lines,
         Err(err) if session && !check_only => {
-            notice.get_or_insert_with(|| one_line(&err));
+            notice.get_or_insert_with(|| config::one_line(&err));
             config::wallpaper_lines(config::DEFAULT_WALLPAPER)
         }
         Err(err) => {
@@ -165,7 +166,7 @@ fn main() {
         }
     };
     if check_only {
-        match config_path.or_else(config::Config::default_path) {
+        match config_path.clone().or_else(config::Config::default_path) {
             Some(path) if path.exists() => println!("termos: {} is fine", path.display()),
             Some(path) => println!("termos: no {}, using the defaults", path.display()),
             None => println!("termos: no config file, using the defaults"),
@@ -186,7 +187,14 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let result = runtime.block_on(app::run(argv, config, config_dir, wallpaper, notice));
+    let result = runtime.block_on(app::run(
+        argv,
+        config,
+        config_path,
+        config_dir,
+        wallpaper,
+        notice,
+    ));
     // Reader threads may still be blocked on the PTY or the keyboard; do not
     // wait for them.
     runtime.shutdown_background();
@@ -202,16 +210,6 @@ fn main() {
 /// A config error on one line, for the shortcut bar: where it is (for a
 /// TOML error) and what is wrong, without the file name or the drawing of
 /// the line.
-fn one_line(err: &anyhow::Error) -> String {
-    let text = err.root_cause().to_string();
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-    let what = lines.last().map_or("", |l| l.trim());
-    match lines.first().and_then(|l| l.split(" at ").nth(1)) {
-        Some(at) if lines.len() > 1 && at.starts_with("line") => format!("{at}: {what}"),
-        _ => what.to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,11 +218,11 @@ mod tests {
     fn config_errors_fit_on_one_line() {
         let toml = toml::from_str::<config::Config>("[keys]\nquit = 5\n").unwrap_err();
         let err = anyhow::Error::from(toml).context("in the config file x");
-        let line = one_line(&err);
+        let line = config::one_line(&err);
         assert!(line.starts_with("line 2, column 8: invalid type"), "{line}");
         let err = anyhow::anyhow!("[keys]: `x` is bound to both close and quit").context("in x");
         assert_eq!(
-            one_line(&err),
+            config::one_line(&err),
             "[keys]: `x` is bound to both close and quit"
         );
     }

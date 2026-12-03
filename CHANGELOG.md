@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.0.9: colour schemes, black-and-white mode, more apps, config reload
+
+- Colour schemes: the colours now live in their own files,
+  `~/.config/termos/colors/<name>.toml`, and `scheme = "<name>"` under
+  `[colors]` picks one. Keep as many as you like and switch with one
+  line. A scheme file only needs the entries it changes. Entries under
+  `[colors]` itself still work and win over the scheme.
+- Reload the config without restarting: `Ctrl-a R` (new `reload_config`
+  key, listed in `Ctrl-a ?`) reads config.toml, its colour scheme and
+  the wallpaper again and applies them, keeping every window. Keys,
+  colours, bars, clock, menus and launcher apps all change live; only
+  `[session] shell` needs a restart. A mistake shows on the shortcut bar
+  with its line and keeps the old settings.
+- termos writes two schemes to `colors/` on its first run, or when that
+  directory is missing (so existing setups get them too), and never
+  replaces them: `default` (the colours so far) and `black-white`.
+- `black-white`: a mode with no colour, only bold, reverse video, black,
+  white and grey. The focused window, the workspace on screen and the
+  picked menu line are reversed; workspaces with windows are bold,
+  empty ones grey.
+- A scheme that does not exist, or a mistake in a scheme file, is an
+  error that names the file and the line, before termos takes the screen.
+- The launcher's default list grew from 10 to 39 apps: system monitors
+  (glances, nvtop), disk usage (ncdu, gdu), file managers (yazi, lf, nnn,
+  vifm), editors (micro, Helix, Emacs), git (lazygit, tig), lazydocker,
+  k9s, Lynx, newsboat, mail (NeoMutt, aerc), chat (WeeChat, Irssi), music
+  (cmus, ncmpcpp), volume (pulsemixer, alsamixer), nmtui, bluetuith,
+  calcurse and bc. Uninstalled ones stay hidden.
+- Upgrading: a config.toml from before 0.0.9 lists every colour under
+  `[colors]`, which overrides any scheme. Delete those lines (keep
+  `[colors]`) and add `scheme = "black-white"`, or compare with
+  `termos --default-config`. A config that sets its own `apps` list keeps
+  it; copy new apps from `termos --default-config`.
+
 ## 0.0.8: hideable shortcut bar, mode indicator, help menu
 
 - `bottom_bar = false` under `[desktop]` hides the shortcut bar

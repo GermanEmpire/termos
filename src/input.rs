@@ -52,6 +52,9 @@ pub enum Command {
     /// Draw the whole screen again, for when something else wrote over it
     /// (kernel messages on the Linux console, for example).
     Redraw,
+    /// Read the config file (and its colour scheme and wallpaper) again
+    /// and apply it, keeping every window.
+    ReloadConfig,
 }
 
 /// What the router is waiting for.

@@ -37,6 +37,12 @@ pub struct Config {
     pub session: Session,
     pub desktop: Desktop,
     pub keys: Keymap,
+    /// `[colors]` as written: a scheme name and the entries set on top.
+    #[serde(rename = "colors")]
+    pub color_settings: ThemePatch,
+    /// The colours in force: defaults, scheme, then `[colors]`. Filled in
+    /// by `parse` and `load`.
+    #[serde(skip)]
     pub colors: Theme,
     pub launcher: Launcher,
     pub power: Power,
@@ -238,28 +244,61 @@ impl Config {
                 None => return Ok(Self::default()),
             },
         };
+        let dir = path.parent().map(Path::to_path_buf);
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound && !required => {
                 // First run: write the commented defaults there, so there is
                 // a file to edit. A read-only home just means no file.
                 let _ = write_default(&path);
+                if let Some(dir) = &dir {
+                    let _ = write_default_schemes(dir);
+                }
                 return Ok(Self::default());
             }
             Err(err) => {
                 return Err(err).with_context(|| format!("reading {}", path.display()));
             }
         };
-        Self::parse(&text).with_context(|| format!("in the config file {}", path.display()))
+        if let (false, Some(dir)) = (required, &dir) {
+            // Configs from before colour schemes get the scheme files too.
+            let _ = write_default_schemes(dir);
+        }
+        let mut config = Self::parse_settings(&text)
+            .with_context(|| format!("in the config file {}", path.display()))?;
+        config.colors = resolve_theme(&config.color_settings, dir.as_deref())
+            .with_context(|| format!("in the config file {}", path.display()))?;
+        Ok(config)
     }
 
+    /// Read a config's text, with the built-in colour schemes only.
+    #[cfg(test)]
     pub fn parse(text: &str) -> Result<Self> {
+        let mut config = Self::parse_settings(text)?;
+        config.colors = resolve_theme(&config.color_settings, None)?;
+        Ok(config)
+    }
+
+    /// Read a config's text, leaving `colors` at the defaults.
+    fn parse_settings(text: &str) -> Result<Self> {
         let config: Self = toml::from_str(text)
             .map_err(|err| anyhow::anyhow!("{}", err.to_string().trim_end()))?;
         config.keys.check()?;
         config.launcher.check()?;
         config.power.check()?;
         Ok(config)
+    }
+}
+
+/// An error in one line, for the shortcut bar: the TOML message with
+/// its line, without the file excerpt.
+pub fn one_line(err: &anyhow::Error) -> String {
+    let text = err.root_cause().to_string();
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let what = lines.last().map_or("", |l| l.trim());
+    match lines.first().and_then(|l| l.split(" at ").nth(1)) {
+        Some(at) if lines.len() > 1 && at.starts_with("line") => format!("{at}: {what}"),
+        _ => what.to_string(),
     }
 }
 
@@ -521,6 +560,8 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub redraw: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub reload_config: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
 }
 
@@ -560,6 +601,7 @@ impl Default for Keymap {
             windows: vec![c('w')],
             help: vec![c('?')],
             redraw: vec![Key::new(Char('l'), KeyModifiers::CONTROL)],
+            reload_config: vec![Key::plain('R')],
             quit: vec![c('q')],
         }
     }
@@ -631,6 +673,7 @@ impl Keymap {
             ),
             ("help", cmd(C::OpenMenu(MenuKind::Help)), &self.help),
             ("redraw", cmd(C::Redraw), &self.redraw),
+            ("reload_config", cmd(C::ReloadConfig), &self.reload_config),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
         ];
@@ -711,57 +754,80 @@ impl Keymap {
 // ---------------------------------------------------------------------------
 // Colours
 
-/// Colours and text styles for termos's own chrome. Each entry is a colour
-/// name (the text colour) or a table with `fg`, `bg`, `bold`, `reverse`.
-/// What an entry leaves out is not set, so the colour underneath shows
-/// (the terminal's default, or the bar's colour for the bar's keys).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Theme {
-    #[serde(deserialize_with = "style")]
-    pub border: Style,
-    #[serde(deserialize_with = "style")]
-    pub border_focused: Style,
-    #[serde(deserialize_with = "style")]
-    pub title: Style,
-    #[serde(deserialize_with = "style")]
-    pub title_focused: Style,
-    #[serde(deserialize_with = "style")]
-    pub badge: Style,
-    #[serde(deserialize_with = "style")]
-    pub bar: Style,
-    #[serde(deserialize_with = "style")]
-    pub bar_key: Style,
-    #[serde(deserialize_with = "style")]
-    pub bar_armed: Style,
-    #[serde(deserialize_with = "style")]
-    pub top_bar: Style,
-    #[serde(deserialize_with = "style")]
-    pub workspace_empty: Style,
-    #[serde(deserialize_with = "style")]
-    pub workspace_occupied: Style,
-    #[serde(deserialize_with = "style")]
-    pub workspace_active: Style,
-    #[serde(deserialize_with = "style")]
-    pub mode: Style,
-    #[serde(deserialize_with = "style")]
-    pub clock: Style,
-    #[serde(deserialize_with = "style")]
-    pub wallpaper: Style,
-    #[serde(deserialize_with = "style")]
-    pub menu: Style,
-    #[serde(deserialize_with = "style")]
-    pub menu_border: Style,
-    #[serde(deserialize_with = "style")]
-    pub menu_title: Style,
-    #[serde(deserialize_with = "style")]
-    pub menu_selected: Style,
-    #[serde(deserialize_with = "style")]
-    pub menu_detail: Style,
-    #[serde(deserialize_with = "style")]
-    pub menu_error: Style,
-    #[serde(deserialize_with = "style")]
-    pub menu_icon: Style,
+/// Lists every colour entry once, and builds from that list the theme
+/// (every entry set), the patch read from a scheme file or `[colors]`
+/// (each entry optional), and the code that walks over them.
+macro_rules! theme_entries {
+    ($($name:ident),* $(,)?) => {
+        /// Colours and text styles for termos's own chrome. Each entry is a
+        /// colour name (the text colour) or a table with `fg`, `bg`, `bold`,
+        /// `reverse`. What an entry leaves out is not set, so the colour
+        /// underneath shows (the terminal's default, or the bar's colour for
+        /// the bar's keys).
+        #[derive(Debug, Clone, PartialEq)]
+        pub struct Theme {
+            $(pub $name: Style,)*
+        }
+
+        /// Colour entries as a colour scheme file or `[colors]` writes
+        /// them: each one optional, so a file sets only what it names.
+        #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+        #[serde(default, deny_unknown_fields)]
+        pub struct ThemePatch {
+            /// Only under `[colors]`: the colour scheme to start from.
+            pub scheme: Option<String>,
+            $(
+                #[serde(deserialize_with = "opt_style")]
+                pub $name: Option<Style>,
+            )*
+        }
+
+        impl ThemePatch {
+            /// Put every entry this sets into `theme`.
+            pub fn apply_to(&self, theme: &mut Theme) {
+                $(
+                    if let Some(style) = self.$name {
+                        theme.$name = style;
+                    }
+                )*
+            }
+        }
+
+        impl Theme {
+            fn styles_mut(&mut self) -> Vec<&mut Style> {
+                vec![$(&mut self.$name),*]
+            }
+        }
+    };
+}
+
+theme_entries!(
+    border,
+    border_focused,
+    title,
+    title_focused,
+    badge,
+    bar,
+    bar_key,
+    bar_armed,
+    top_bar,
+    workspace_empty,
+    workspace_occupied,
+    workspace_active,
+    mode,
+    clock,
+    wallpaper,
+    menu,
+    menu_border,
+    menu_title,
+    menu_selected,
+    menu_detail,
+    menu_error,
+    menu_icon,
+);
+
+fn opt_style<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Style>, D::Error> {
+    style(d).map(Some)
 }
 
 impl Default for Theme {
@@ -812,35 +878,113 @@ impl Default for Theme {
 impl Theme {
     /// Fit every colour to what the host terminal can show.
     pub fn fit(mut self, depth: ColorDepth) -> Self {
-        for style in [
-            &mut self.border,
-            &mut self.border_focused,
-            &mut self.title,
-            &mut self.title_focused,
-            &mut self.badge,
-            &mut self.bar,
-            &mut self.bar_key,
-            &mut self.bar_armed,
-            &mut self.top_bar,
-            &mut self.workspace_empty,
-            &mut self.workspace_occupied,
-            &mut self.workspace_active,
-            &mut self.mode,
-            &mut self.clock,
-            &mut self.wallpaper,
-            &mut self.menu,
-            &mut self.menu_border,
-            &mut self.menu_title,
-            &mut self.menu_selected,
-            &mut self.menu_detail,
-            &mut self.menu_error,
-            &mut self.menu_icon,
-        ] {
+        for style in self.styles_mut() {
             style.fg = style.fg.map(|c| color::fit(c, depth));
             style.bg = style.bg.map(|c| color::fit(c, depth));
         }
         self
     }
+}
+
+// ---------------------------------------------------------------------------
+// Colour schemes
+
+/// The colour schemes that come with termos, as `(name, file)`. termos
+/// writes them to `colors/` next to the config on first run, and uses
+/// these copies when there is no file of that name.
+pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
+    ("default", include_str!("../colors/default.toml")),
+    ("black-white", include_str!("../colors/black-white.toml")),
+];
+
+/// The scheme `[colors]` starts from when it names none.
+pub const DEFAULT_SCHEME: &str = "default";
+
+/// Where the scheme files live: `colors/` in the config's directory.
+pub fn schemes_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join("colors")
+}
+
+/// Read one scheme file's text into its colour entries.
+pub fn parse_scheme(text: &str) -> Result<ThemePatch> {
+    let patch: ThemePatch =
+        toml::from_str(text).map_err(|err| anyhow::anyhow!("{}", err.to_string().trim_end()))?;
+    if patch.scheme.is_some() {
+        bail!("`scheme` goes under [colors] in config.toml, not in a scheme file");
+    }
+    Ok(patch)
+}
+
+/// The theme for `[colors]`: the defaults, then the scheme it names
+/// (`colors/<name>.toml` next to the config, else a built-in scheme of
+/// that name), then the entries `[colors]` sets itself.
+pub fn resolve_theme(colors: &ThemePatch, config_dir: Option<&Path>) -> Result<Theme> {
+    let name = colors
+        .scheme
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .unwrap_or(DEFAULT_SCHEME);
+    if name.contains(['/', '\\']) || name.starts_with('.') {
+        bail!("[colors] scheme: `{name}` is not a scheme name (use the file name without .toml)");
+    }
+    let file = config_dir.map(|dir| schemes_dir(dir).join(format!("{name}.toml")));
+    let text = match file.as_deref().map(std::fs::read_to_string) {
+        Some(Ok(text)) => Some(text),
+        Some(Err(err)) if err.kind() != std::io::ErrorKind::NotFound => {
+            let path = file.as_deref().unwrap_or(Path::new(""));
+            return Err(err).with_context(|| format!("reading {}", path.display()));
+        }
+        _ => None,
+    };
+    let scheme = match text {
+        Some(text) => {
+            let path = file.as_deref().unwrap_or(Path::new(""));
+            parse_scheme(&text)
+                .with_context(|| format!("in the colour scheme file {}", path.display()))?
+        }
+        None => {
+            let Some((_, text)) = BUILTIN_SCHEMES.iter().find(|(n, _)| *n == name) else {
+                let known: Vec<_> = BUILTIN_SCHEMES.iter().map(|(n, _)| *n).collect();
+                match &file {
+                    Some(path) => bail!(
+                        "[colors] scheme: no colour scheme `{name}`: there is no {} and \
+                         termos has none of that name (it has {})",
+                        path.display(),
+                        known.join(", ")
+                    ),
+                    None => bail!(
+                        "[colors] scheme: no colour scheme `{name}` (termos has {})",
+                        known.join(", ")
+                    ),
+                }
+            };
+            parse_scheme(text).with_context(|| format!("in termos's own `{name}` scheme"))?
+        }
+    };
+    let mut theme = Theme::default();
+    scheme.apply_to(&mut theme);
+    colors.apply_to(&mut theme);
+    Ok(theme)
+}
+
+/// Write the built-in schemes to `colors/` in the config's directory, if
+/// that directory is not there yet. Never replaces a file.
+pub fn write_default_schemes(config_dir: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    let dir = schemes_dir(config_dir);
+    if dir.exists() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&dir)?;
+    for (name, text) in BUILTIN_SCHEMES {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dir.join(format!("{name}.toml")))?;
+        file.write_all(text.as_bytes())?;
+    }
+    Ok(())
 }
 
 /// A colour: a name (`red`, `light-blue`, `dark-gray`, `default`), a
@@ -974,7 +1118,107 @@ mod tests {
 
     #[test]
     fn example_config_is_the_defaults() {
-        assert_eq!(Config::parse(EXAMPLE).unwrap(), Config::default());
+        let mut config = Config::parse(EXAMPLE).unwrap();
+        assert_eq!(
+            config.color_settings.scheme.as_deref(),
+            Some(DEFAULT_SCHEME)
+        );
+        config.color_settings.scheme = None;
+        assert_eq!(config, Config::default());
+    }
+
+    #[test]
+    fn builtin_default_scheme_is_the_default_theme() {
+        let mut theme = Theme::default();
+        parse_scheme(BUILTIN_SCHEMES[0].1)
+            .unwrap()
+            .apply_to(&mut theme);
+        assert_eq!(theme, Theme::default());
+        // Every entry is in the file, so it shows them all.
+        let patch = parse_scheme(BUILTIN_SCHEMES[0].1).unwrap();
+        let mut empty = Theme::default();
+        for style in empty.styles_mut() {
+            *style = Style::new().fg(Color::Indexed(99));
+        }
+        patch.apply_to(&mut empty);
+        assert_eq!(empty, Theme::default());
+    }
+
+    #[test]
+    fn black_white_scheme_has_no_colours() {
+        let config = Config::parse("[colors]\nscheme = \"black-white\"\n").unwrap();
+        let mut theme = config.colors.clone();
+        for style in theme.styles_mut() {
+            for c in [style.fg, style.bg].into_iter().flatten() {
+                assert!(
+                    matches!(
+                        c,
+                        Color::Reset | Color::Black | Color::White | Color::DarkGray
+                    ),
+                    "{c:?}"
+                );
+            }
+        }
+        // The workspace on screen, with windows and empty all differ.
+        let t = &config.colors;
+        assert_ne!(t.workspace_active, t.workspace_occupied);
+        assert_ne!(t.workspace_occupied, t.workspace_empty);
+        assert_ne!(t.border_focused, t.border);
+        assert_ne!(t.menu_selected, t.menu);
+    }
+
+    #[test]
+    fn colors_entries_win_over_the_scheme() {
+        let config =
+            Config::parse("[colors]\nscheme = \"black-white\"\nborder = \"red\"\n").unwrap();
+        assert_eq!(config.colors.border, Style::new().fg(Color::Red));
+        assert_eq!(
+            config.colors.menu_selected,
+            Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+        );
+    }
+
+    #[test]
+    fn scheme_files_next_to_the_config() {
+        let dir = std::env::temp_dir().join(format!("termos-schemes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "[colors]\nscheme = \"mine\"\n").unwrap();
+        // No such scheme yet: an error that names the file it looked for.
+        let msg = format!("{:#}", Config::load(Some(&path)).unwrap_err());
+        assert!(msg.contains("mine.toml"), "{msg}");
+
+        write_default_schemes(&dir).unwrap();
+        assert!(dir.join("colors/black-white.toml").exists());
+        std::fs::write(dir.join("colors/mine.toml"), "bar = \"green\"\n").unwrap();
+        let config = Config::load(Some(&path)).unwrap();
+        assert_eq!(config.colors.bar, Style::new().fg(Color::Green));
+        assert_eq!(config.colors.border, Theme::default().border);
+
+        // A file wins over the built-in scheme of the same name.
+        std::fs::write(dir.join("colors/default.toml"), "border = \"red\"\n").unwrap();
+        std::fs::write(&path, "").unwrap();
+        let config = Config::load(Some(&path)).unwrap();
+        assert_eq!(config.colors.border, Style::new().fg(Color::Red));
+        // ... and is never written over.
+        write_default_schemes(&dir).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("colors/default.toml")).unwrap(),
+            "border = \"red\"\n"
+        );
+
+        std::fs::write(dir.join("colors/bad.toml"), "border = \"purple\"\n").unwrap();
+        std::fs::write(&path, "[colors]\nscheme = \"bad\"\n").unwrap();
+        let msg = format!("{:#}", Config::load(Some(&path)).unwrap_err());
+        assert!(msg.contains("bad.toml") && msg.contains("purple"), "{msg}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn scheme_names_are_not_paths() {
+        assert!(Config::parse("[colors]\nscheme = \"../x\"\n").is_err());
+        assert!(Config::parse("[colors]\nscheme = \"nope\"\n").is_err());
     }
 
     #[test]

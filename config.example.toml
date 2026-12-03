@@ -14,7 +14,7 @@ shell = ""
 # A text file drawn in the middle of the empty desktop (any ASCII art).
 # A relative path is next to this file; "~/" is your home directory.
 # Without the file the desktop just says "termos". Its colour is
-# `wallpaper` under [colors] below.
+# `wallpaper` in the colour scheme (see [colors] below).
 wallpaper = "wallpaper.txt"
 # The bar along the top that lists workspaces 1 to 9. With it off, the
 # workspaces in use are listed on the right of the shortcut bar instead.
@@ -25,13 +25,13 @@ top_bar = true
 workspaces = "left"
 # The mode indicator shows while termos waits for a command key: "Ctrl-a
 # ..." after the prefix, TOGGLE MODE, RESIZE, SEND TO. In normal mode it
-# is empty. Its colour is `mode` under [colors] below.
+# is empty. Its colour is `mode` in the colour scheme.
 mode_indicator = "center"
 clock = "right"
 # How the clock reads, as in `man strftime`: %H:%M is 24-hour time,
 # %I:%M %p 12-hour, %S seconds, %a %d %b "Thu 03 Dec", %Y-%m-%d
 # "2026-12-03". It uses the system time zone (or $TZ). Its colour is
-# `clock` under [colors] below.
+# `clock` in the colour scheme.
 clock_format = "%a %d %b  %H:%M"
 # The shortcut bar along the bottom. false hides it completely and gives
 # its line to the windows; it comes back only to show a config error
@@ -108,44 +108,32 @@ help = "?"
 # on the Linux console.
 redraw = "Ctrl-l"
 
+# Read this file again, with its colour scheme and wallpaper, and apply
+# it without closing any window. A mistake in it shows on the shortcut bar
+# and keeps the settings in force. Only [session] shell needs a restart.
+reload_config = "R"
+
 quit = "q"                   # quit termos, closing every window
 
 [colors]
+# The colour scheme: a file in the colors/ directory next to this file,
+# named here without .toml. termos writes two there on its first run:
+#   "default"      cyan and yellow on blue bars
+#   "black-white"  no colour: black, white, grey, bold and reverse video
+# To make your own, copy one to colors/<name>.toml, change it, and put
+# its name here. Without the file, termos uses its own copy of "default"
+# or "black-white".
+scheme = "default"
+
+# Any colour entry from the scheme files can also go here, and wins over
+# the scheme, e.g.:
+#   border_focused = { fg = "magenta", bold = true }
+#   bar = { fg = "black", bg = "green" }
 # Each entry is a colour for the text, or a table with any of
 # fg, bg, bold, reverse. Colours: black, red, green, yellow, blue, magenta,
 # cyan, gray, dark-gray, light-red ... light-cyan, white, a palette number
-# 0-255, "#rrggbb", or "default" (the terminal's own colour). termos fits
-# colours to what the terminal can show, so on a bare Linux console stick
-# to the 16 named colours for exact results. What a table leaves out is
-# not set, and the colour underneath shows through.
-
-border = "dark-gray"                                  # unfocused window frames
-border_focused = { fg = "cyan", bold = true }         # the focused window's frame
-title = {}                                            # unfocused window titles
-title_focused = { reverse = true, bold = true }       # the focused window's title
-badge = { fg = "yellow", bold = true }                # "Ctrl-a" on the title while it waits
-bar = { fg = "white", bg = "blue" }                   # the shortcut bar
-bar_key = { fg = "yellow", bold = true }              # keys on the shortcut bar
-bar_armed = { fg = "black", bg = "yellow", bold = true }  # the bar's start while termos waits for a key
-top_bar = { fg = "white", bg = "blue" }               # the workspace bar along the top
-workspace_empty = "black"                             # a workspace with no windows
-workspace_occupied = { fg = "yellow", bold = true }   # a workspace with windows
-workspace_active = { fg = "black", bg = "cyan", bold = true }  # the workspace on screen
-mode = { fg = "black", bg = "yellow", bold = true }   # the mode indicator on the top bar
-clock = { bold = true }                               # the clock on the top bar
-# The wallpaper's colour, for the whole picture (or the "termos" text when
-# there is no wallpaper file). "default" is the terminal's own text colour;
-# try "cyan", "dark-gray" or { fg = "green", bold = true }.
-wallpaper = "default"
-
-# Menus, such as the app launcher.
-menu = {}                                             # the menu's text and background
-menu_border = { fg = "cyan", bold = true }            # its frame and the "> " prompt
-menu_title = { fg = "black", bg = "cyan", bold = true }  # the title on its frame
-menu_selected = { fg = "black", bg = "cyan", bold = true }  # the picked line
-menu_detail = "dark-gray"                             # the grey text on the right
-menu_error = { fg = "red", bold = true }              # e.g. "cannot run foo"
-menu_icon = {}                                        # the picked app's icon
+# 0-255, "#rrggbb", or "default" (the terminal's own colour). The entries
+# are listed in colors/default.toml.
 
 [launcher]
 # Leave out apps that are not installed, so one list works on every machine.
@@ -167,7 +155,7 @@ height = "auto"
 # Big icons are cut to fit. "" turns icons off.
 icons = "icons"
 
-# This menu's own colours, in place of the menu* ones under [colors]:
+# This menu's own colours, in place of the colour scheme's menu* ones:
 # any of text, border, title, selected, detail, error, icon. Every menu
 # takes width, height, icons and colors like this.
 colors = {}
@@ -183,12 +171,41 @@ apps = [
   { name = "htop", command = "htop", description = "processes" },
   { name = "btop", command = "btop", description = "processes" },
   { name = "top", command = "top", description = "processes" },
+  { name = "glances", command = "glances", description = "system monitor" },
+  { name = "nvtop", command = "nvtop", description = "GPU monitor" },
+  { name = "ncdu", command = "ncdu", description = "disk usage" },
+  { name = "gdu", command = "gdu", description = "disk usage" },
   { name = "Midnight Commander", command = "mc", description = "files" },
   { name = "ranger", command = "ranger", description = "files" },
+  { name = "yazi", command = "yazi", description = "files" },
+  { name = "lf", command = "lf", description = "files" },
+  { name = "nnn", command = "nnn", description = "files" },
+  { name = "vifm", command = "vifm", description = "files" },
   { name = "nano", command = "nano", description = "editor" },
+  { name = "micro", command = "micro", description = "editor" },
   { name = "Vim", command = "vim", description = "editor" },
   { name = "Neovim", command = "nvim", description = "editor" },
+  { name = "Helix", command = "hx", description = "editor" },
+  { name = "Emacs", command = "emacs -nw", description = "editor" },
+  { name = "lazygit", command = "lazygit", description = "git" },
+  { name = "tig", command = "tig", description = "git history" },
+  { name = "lazydocker", command = "lazydocker", description = "docker" },
+  { name = "k9s", command = "k9s", description = "kubernetes" },
   { name = "w3m", command = "w3m https://duckduckgo.com/lite", description = "web browser" },
+  { name = "Lynx", command = "lynx https://duckduckgo.com/lite", description = "web browser" },
+  { name = "newsboat", command = "newsboat", description = "RSS feeds" },
+  { name = "NeoMutt", command = "neomutt", description = "email" },
+  { name = "aerc", command = "aerc", description = "email" },
+  { name = "WeeChat", command = "weechat", description = "chat (IRC)" },
+  { name = "Irssi", command = "irssi", description = "chat (IRC)" },
+  { name = "cmus", command = "cmus", description = "music player" },
+  { name = "ncmpcpp", command = "ncmpcpp", description = "music player (MPD)" },
+  { name = "pulsemixer", command = "pulsemixer", description = "volume" },
+  { name = "alsamixer", command = "alsamixer", description = "volume" },
+  { name = "Network", command = "nmtui", description = "network (NetworkManager)" },
+  { name = "bluetuith", command = "bluetuith", description = "bluetooth" },
+  { name = "calcurse", command = "calcurse", description = "calendar" },
+  { name = "bc", command = "bc -l", description = "calculator" },
 ]
 
 [power]
