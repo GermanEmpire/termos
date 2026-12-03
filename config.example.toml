@@ -1,5 +1,6 @@
-# termos config: copy to ~/.config/termos/config.toml
-# (or $XDG_CONFIG_HOME/termos/config.toml). Every setting is optional;
+# termos config: ~/.config/termos/config.toml
+# (or $XDG_CONFIG_HOME/termos/config.toml). termos writes this file on its
+# first run if there is none. Every setting is optional;
 # anything you leave out keeps the default shown here.
 # `termos --default-config` prints this file.
 

@@ -3,8 +3,9 @@
 //! chrome (frames, titles, the shortcut bar) and every key binding,
 //! including the prefix key.
 //!
-//! Every setting is optional: a missing file, table or key keeps the
-//! default. A file that does not parse, an unknown setting, a key or
+//! Every setting is optional: a missing table or key keeps the default.
+//! When the file is missing, termos writes the commented defaults there
+//! and uses them. A file that does not parse, an unknown setting, a key or
 //! colour termos cannot read, or one key bound to two things is an error
 //! that names the file, the line and what is wrong, before termos touches
 //! the screen.
@@ -59,6 +60,9 @@ impl Config {
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound && !required => {
+                // First run: write the commented defaults there, so there is
+                // a file to edit. A read-only home just means no file.
+                let _ = write_default(&path);
                 return Ok(Self::default());
             }
             Err(err) => {
@@ -74,6 +78,20 @@ impl Config {
         config.keys.check()?;
         Ok(config)
     }
+}
+
+/// Write the example config to `path`, creating its directory. Never
+/// replaces a file that is already there.
+pub fn write_default(path: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(EXAMPLE.as_bytes())
 }
 
 // ---------------------------------------------------------------------------
@@ -755,6 +773,20 @@ mod tests {
         assert_eq!(parse_color("default"), Ok(Color::Reset));
         assert_eq!(parse_color("12"), Ok(Color::Indexed(12)));
         assert!(parse_color("#12345").is_err());
+    }
+
+    #[test]
+    fn writes_the_default_file_once() {
+        let dir = std::env::temp_dir().join(format!("termos-test-{}", std::process::id()));
+        let path = dir.join("termos").join("config.toml");
+        let _ = std::fs::remove_dir_all(&dir);
+        write_default(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), EXAMPLE);
+        // An existing file is never replaced.
+        std::fs::write(&path, "[keys]\nprefix = \"Ctrl-b\"\n").unwrap();
+        assert!(write_default(&path).is_err());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("Ctrl-b"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

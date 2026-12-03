@@ -6,7 +6,9 @@
   `$XDG_CONFIG_HOME/termos/config.toml`) sets the colours of frames,
   titles, the prefix badge and the shortcut bar, and every key binding,
   including the prefix key (still `Ctrl-a` by default). Every setting is
-  optional; without the file termos looks and works as before.
+  optional; with the defaults termos looks and works as before.
+- On first run termos writes the commented default config to that path,
+  creating the directory. It never overwrites an existing file.
 - Keys are written like `x`, `Enter`, `Ctrl-b`, `Alt-Left`, `Shift-Tab` or
   `F5`, one per command or a list. Colours are names (`cyan`,
   `light-blue`), palette numbers, or `#rrggbb`, fitted to what the

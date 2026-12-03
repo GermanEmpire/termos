@@ -49,13 +49,13 @@ Linux console, 256 or true colour in emulators). Set `TERMOS_COLORS` to
 
 termos reads `~/.config/termos/config.toml` (or
 `$XDG_CONFIG_HOME/termos/config.toml`, or the file given with
-`--config FILE`). Without it, termos uses the defaults above. To start
-from the defaults:
+`--config FILE`). The first time termos runs it creates that file with
+the defaults above, every setting commented, ready to edit. It never
+replaces a file that is already there. To check your changes without
+starting termos:
 
 ```sh
-mkdir -p ~/.config/termos
-termos --default-config > ~/.config/termos/config.toml
-termos --check-config      # check your changes without starting termos
+termos --check-config
 ```
 
 Every setting is optional. A small example:

@@ -41,8 +41,8 @@ Options:
 
 Config file:
   $XDG_CONFIG_HOME/termos/config.toml, else ~/.config/termos/config.toml.
-  It sets the colours and every key, including the prefix. Without one,
-  termos uses the defaults.
+  It sets the colours and every key, including the prefix. termos creates
+  it with the commented defaults the first time it runs.
 
 Environment:
   TERMOS_COLORS   force the host colour depth: 16, 256 or truecolor
