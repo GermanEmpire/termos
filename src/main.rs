@@ -5,7 +5,7 @@
 //! its own PTY and terminal emulator (alacritty_terminal), on nine
 //! workspaces over an ASCII wallpaper, until it is told to quit. Menus
 //! launch apps, jump between windows and handle power. It can be the login
-//! shell or a systemd service on a TTY (`--session`).
+//! shell or the session a login screen starts (`--session`).
 
 mod app;
 mod color;
@@ -71,9 +71,10 @@ Config file:
   desktop shows \"termos\".
 
 Starting at login:
-  As a systemd service on a TTY (sudo termos-service enable tty2 USER),
-  as your login shell (chsh -s /usr/bin/termos), or with exec termos in
-  ~/.bash_profile. See the README.
+  A login screen on a TTY that starts termos (needs greetd:
+  sudo termos-service enable tty3), your login shell
+  (chsh -s /usr/bin/termos), or exec termos in ~/.bash_profile. See the
+  README.
 
 Environment:
   TERMOS_COLORS   force the host colour depth: 16, 256 or truecolor

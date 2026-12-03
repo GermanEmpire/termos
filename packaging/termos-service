@@ -1,29 +1,39 @@
 #!/bin/sh
-# termos-service: start termos on a TTY at boot, in place of the login
-# prompt there, through the termos@.service systemd unit.
+# termos-service: a login screen on a TTY that starts termos, through
+# greetd and the termos-login@.service systemd unit.
 #
-#   sudo termos-service enable tty2 USER [--now] [--switch]
-#   sudo termos-service disable tty2
+#   sudo termos-service enable tty3 [--switch] [--autologin USER]
+#                                   [--greeter COMMAND] [--now]
+#   sudo termos-service disable tty3
 #   termos-service status
 set -eu
+
+CONFIG_DIR=/etc/termos
 
 usage() {
     cat <<'EOF'
 Usage:
-  termos-service enable TTY USER [--now] [--switch]
-      Run termos as USER on TTY (tty1 to tty12) from the next boot on,
-      instead of the login prompt there.
-        --now     start it right away too (not from TTY itself)
-        --switch  show that TTY when it starts, so the machine boots
-                  straight into termos
+  termos-service enable TTY [options]
+      Show a login screen on TTY (tty1 to tty12) from the next boot on.
+      After you log in, termos starts; quitting termos logs you out and
+      the login screen comes back.
+        --switch          show that TTY at boot, so the machine starts
+                          on the termos login screen
+        --autologin USER  log USER in once per boot without a password
+        --greeter CMD     the login screen program to run instead of
+                          tuigreet or agreety (it must speak greetd's
+                          protocol and start termos --session)
+        --now             start it right away too (not from TTY itself)
   termos-service disable TTY
-      Stop termos on TTY and give it back to the login prompt.
+      Take the login screen off TTY and give it back to the login prompt.
   termos-service status
-      Show which TTYs run termos.
+      Show which TTYs have the termos login screen.
+
+Needs greetd (sudo apt install greetd). tuigreet is used when it is
+installed, else agreety, the plain login prompt that comes with greetd.
 
 On Ubuntu with a desktop, the graphical session usually sits on tty1 or
-tty2; pick tty3 or higher there. On a machine without a desktop, tty1 is
-the one it boots to.
+tty2; pick tty3 or higher there.
 EOF
 }
 
@@ -39,47 +49,128 @@ need_root() {
 check_tty() {
     case "$1" in
         tty[1-9] | tty1[0-2]) ;;
-        *) die "$1 is not a TTY name such as tty2 (tty1 to tty12)" ;;
+        *) die "$1 is not a TTY name such as tty3 (tty1 to tty12)" ;;
     esac
 }
 
-dropin_dir() {
-    echo "/etc/systemd/system/termos@$1.service.d"
+find_program() {
+    for dir in /usr/local/bin /usr/local/sbin /usr/bin /usr/sbin /bin /sbin; do
+        if [ -x "$dir/$1" ]; then
+            echo "$dir/$1"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The user greetd runs the login screen as: Debian and Ubuntu make
+# _greetd, upstream and other distributions greeter.
+greeter_user() {
+    for user in _greetd greeter; do
+        if getent passwd "$user" >/dev/null; then
+            echo "$user"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Quote a string for a TOML basic string.
+toml_string() {
+    printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"
 }
 
 cmd_enable() {
-    [ $# -ge 2 ] || { usage >&2; exit 2; }
+    [ $# -ge 1 ] || { usage >&2; exit 2; }
     tty=$1
-    user=$2
-    shift 2
+    shift
     now=no
-    switch=no
-    for opt in "$@"; do
-        case "$opt" in
+    switch=false
+    autologin=
+    greeter=
+    while [ $# -gt 0 ]; do
+        case "$1" in
             --now) now=yes ;;
-            --switch) switch=yes ;;
-            *) die "unknown option $opt" ;;
+            --switch) switch=true ;;
+            --autologin)
+                [ $# -ge 2 ] || die "--autologin needs a user"
+                autologin=$2
+                shift
+                ;;
+            --greeter)
+                [ $# -ge 2 ] || die "--greeter needs a command"
+                greeter=$2
+                shift
+                ;;
+            *) die "unknown option $1 (see termos-service --help)" ;;
         esac
+        shift
     done
     check_tty "$tty"
     need_root
-    entry=$(getent passwd "$user") || die "there is no user $user"
-    uid=$(echo "$entry" | cut -d: -f3)
-    [ "$uid" != 0 ] || die "termos does not run as root; pick your own user"
 
-    dir=$(dropin_dir "$tty")
-    mkdir -p "$dir"
-    {
-        echo "# Written by termos-service. termos runs as this user on $tty."
-        echo "[Service]"
-        echo "User=$user"
-        if [ "$switch" = yes ]; then
-            echo "# Show $tty when termos starts (+ runs it as root, - ignores a failure)."
-            echo "ExecStartPre=+-/bin/chvt ${tty#tty}"
+    find_program greetd >/dev/null || die "greetd is not installed: sudo apt install greetd"
+    gruser=$(greeter_user) || die "greetd's user (_greetd or greeter) is missing; reinstall greetd"
+    termos=$(find_program termos) || die "termos is not installed in /usr/bin or /usr/local/bin"
+    session="$termos --session"
+
+    if [ -z "$greeter" ]; then
+        if tui=$(find_program tuigreet); then
+            greeter="$tui --time --remember --asterisks --greeting termos --cmd '$session'"
+            # tuigreet keeps the last user name here for --remember.
+            mkdir -p /var/cache/tuigreet
+            chown "$gruser" /var/cache/tuigreet
+        else
+            agreety=$(find_program agreety) || die "neither tuigreet nor agreety is installed"
+            greeter="$agreety --cmd '$session'"
         fi
-    } >"$dir/user.conf"
+    fi
+
+    if [ -n "$autologin" ]; then
+        uid=$(getent passwd "$autologin" | cut -d: -f3) || die "there is no user $autologin"
+        [ "$uid" != 0 ] || die "termos does not run as root; pick your own user"
+    fi
+
+    mkdir -p "$CONFIG_DIR"
+    file="$CONFIG_DIR/greetd-$tty.toml"
+    {
+        echo "# Written by termos-service: the termos login screen on $tty."
+        echo "# termos-login@$tty.service runs greetd with this file. Edit it, then:"
+        echo "#   sudo systemctl restart termos-login@$tty"
+        echo
+        echo "[terminal]"
+        echo "vt = ${tty#tty}"
+        echo "# true: show this TTY as soon as the login screen starts (at boot)."
+        echo "switch = $switch"
+        echo
+        echo "[general]"
+        echo "# Remembers that the automatic login (if any) already ran this boot."
+        echo "runfile = $(toml_string "/run/termos-greetd-$tty.run")"
+        echo
+        echo "[default_session]"
+        echo "# The login screen. It starts termos after a successful login."
+        echo "command = $(toml_string "$greeter")"
+        echo "user = $(toml_string "$gruser")"
+        if [ -n "$autologin" ]; then
+            echo
+            echo "# Logged in once per boot without a password; after you quit"
+            echo "# termos, the login screen above asks as usual."
+            echo "[initial_session]"
+            echo "command = $(toml_string "$session")"
+            echo "user = $(toml_string "$autologin")"
+        fi
+    } >"$file"
+    chmod 644 "$file"
+
+    # The termos@.service unit from before 0.0.6 was released, if any.
+    if [ -d "/etc/systemd/system/termos@$tty.service.d" ]; then
+        systemctl disable --now "termos@$tty.service" 2>/dev/null || true
+        rm -f "/etc/systemd/system/termos@$tty.service.d/user.conf"
+        rmdir "/etc/systemd/system/termos@$tty.service.d" 2>/dev/null || true
+    fi
+
     systemctl daemon-reload
-    systemctl enable "termos@$tty.service"
+    systemctl enable "termos-login@$tty.service"
 
     if [ "$now" = yes ]; then
         here=$(tty 2>/dev/null || true)
@@ -87,12 +178,12 @@ cmd_enable() {
             echo "termos-service: not starting now: you are on $tty yourself." >&2
             echo "termos-service: it starts at the next boot, or run this from another TTY." >&2
         else
-            systemctl start "termos@$tty.service"
-            echo "termos runs as $user on $tty now (Ctrl-Alt-F${tty#tty} to go there)."
+            systemctl restart "termos-login@$tty.service"
+            echo "The termos login screen is on $tty now (Ctrl-Alt-F${tty#tty} to go there)."
             return
         fi
     fi
-    echo "termos will run as $user on $tty from the next boot (Ctrl-Alt-F${tty#tty} to go there)."
+    echo "The termos login screen will be on $tty from the next boot (Ctrl-Alt-F${tty#tty} to go there)."
 }
 
 cmd_disable() {
@@ -100,29 +191,26 @@ cmd_disable() {
     tty=$1
     check_tty "$tty"
     need_root
-    systemctl disable --now "termos@$tty.service" || true
-    dir=$(dropin_dir "$tty")
-    if [ -f "$dir/user.conf" ]; then
-        rm -f "$dir/user.conf"
-        rmdir "$dir" 2>/dev/null || true
-    fi
+    systemctl disable --now "termos-login@$tty.service" || true
+    rm -f "$CONFIG_DIR/greetd-$tty.toml"
     systemctl daemon-reload
-    echo "termos no longer starts on $tty; it shows the login prompt again."
+    echo "The termos login screen is off $tty; it shows the normal login prompt again."
 }
 
 cmd_status() {
     found=no
-    for dir in /etc/systemd/system/termos@tty*.service.d; do
-        [ -f "$dir/user.conf" ] || continue
+    for file in "$CONFIG_DIR"/greetd-tty*.toml; do
+        [ -f "$file" ] || continue
         found=yes
-        unit=${dir##*/}
-        unit=${unit%.d}
-        user=$(sed -n 's/^User=//p' "$dir/user.conf")
+        tty=${file##*/greetd-}
+        tty=${tty%.toml}
+        unit="termos-login@$tty.service"
         enabled=$(systemctl is-enabled "$unit" 2>/dev/null || true)
         active=$(systemctl is-active "$unit" 2>/dev/null || true)
-        echo "$unit: user $user, $enabled, $active"
+        auto=$(sed -n '/^\[initial_session\]/,$ s/^user = "\(.*\)"/\1/p' "$file")
+        echo "$tty: $enabled, $active${auto:+, logs $auto in at boot}"
     done
-    [ "$found" = yes ] || echo "termos is not set up on any TTY."
+    [ "$found" = yes ] || echo "The termos login screen is not set up on any TTY."
 }
 
 [ $# -ge 1 ] || { usage >&2; exit 2; }
