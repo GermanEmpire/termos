@@ -1,0 +1,285 @@
+# Configuring termos
+
+Everything here is optional: termos works out of the box. [config.example.toml](../config.example.toml) lists every setting with its default.
+
+- [The config file](#the-config-file)
+- [Colour schemes](#colour-schemes)
+- [The top bar](#the-top-bar)
+- [Menus](#menus)
+- [Wallpaper and display](#wallpaper-and-display)
+
+## The config file
+
+termos reads `~/.config/termos/config.toml` (or
+`$XDG_CONFIG_HOME/termos/config.toml`, or the file given with
+`--config FILE`). The first time termos runs it creates that file with
+the defaults, every setting commented, ready to edit. It never
+replaces a file that is already there. To check your changes without
+starting termos:
+
+```sh
+termos --check-config
+```
+
+Every setting is optional. A small example:
+
+```toml
+[keys]
+prefix = "Ctrl-b"           # instead of Ctrl-a
+send_prefix = "b"           # Ctrl-b b sends Ctrl-b to the app
+new_window = ["n", "Enter"]
+quit = "Q"
+close = []                  # no key closes windows
+
+[colors]
+scheme = "black-white"      # no colours, see Colour schemes below
+border_focused = { bold = true, reverse = true }
+```
+
+Keys are written like `x`, `Q`, `Enter`, `Tab`, `Shift-Tab`, `Esc`,
+`Space`, `Left`, `PageUp`, `F5`, with `Ctrl-`, `Alt-` or `Shift-` in
+front. The commands are `new_window`, `close`, `focus_left`,
+`focus_down`, `focus_up`, `focus_right`, `focus_next`, `focus_prev`,
+`toggle_split`, `move_left`, `move_down`, `move_up`, `move_right`,
+`resize`, `zoom`, `toggle_floating`, `send_to_workspace`,
+`command_mode`, `launcher`, `power`, `windows`, `help`, `redraw`,
+`reload_config`, `volume_up`, `volume_down`, `volume_mute`, `quit` and
+`send_prefix`; each takes a key or a list. `workspaces` is a list of up
+to nine keys, the first for workspace 1. Resize mode uses the focus keys
+for its directions.
+
+## Colour schemes
+
+The colours of termos's own chrome come from a colour scheme: a file in
+`~/.config/termos/colors/`, picked by name under `[colors]`:
+
+```toml
+[colors]
+scheme = "black-white"      # colors/black-white.toml
+```
+
+termos writes its schemes there the first time it runs (or when the
+`colors/` directory is missing), and never replaces them:
+
+- `default`: cyan and yellow on blue bars.
+- `black-white`: no colour at all. Only the terminal's own text colour,
+  black, white, grey, bold and reverse video, so it looks the same on a
+  bare Linux console, a monochrome screen and light or dark terminal
+  themes. The focused window's title, the workspace on screen and the
+  picked menu line are in reverse video; workspaces with windows are
+  bold, empty ones grey.
+- `purple`: violet bars, pink-violet focus and gold highlights.
+- `green`: green bars with black text, bright green focus and lime
+  highlights.
+- `blue`: deep blue bars, sky-blue focus and aqua highlights.
+- `red`: dark red bars, bright red focus and amber highlights.
+- `orange`: rust bars, orange focus and sky-blue highlights.
+- `yellow`: gold bars with dark text, yellow focus and rust highlights.
+- `cyan`: teal bars, aqua focus and pink highlights.
+
+The colour schemes are written in `#rrggbb`. On a bare Linux console
+(16 colours) termos uses the nearest of those, picked so each scheme
+keeps its hue there; `orange` turns into red bars with yellow focus,
+since the console has no orange.
+
+To make your own, copy one to `colors/<name>.toml`, change it, and set
+`scheme = "<name>"`. Switching is one line, so you can keep as many as
+you like. A scheme file only needs the entries it changes; the rest come
+from `default`. When there is no file of that name, termos uses its own
+copy of the scheme of that name, so `scheme = "purple"` works even
+when `colors/` was written by an older termos and has no purple.toml.
+Entries under `[colors]` in
+config.toml win over the scheme, for a quick change on top of it. (A
+config.toml from before 0.0.9 lists every colour under `[colors]`, so
+it overrides any scheme: delete those lines to use one.)
+
+Colour entries are `border`, `border_focused`, `title`, `title_focused`,
+`badge`, `bar`, `bar_key`, `bar_armed`, `top_bar`, `workspace_empty`,
+`workspace_occupied`, `workspace_active`, `mode`, `clock`, `cpu`, `ram`,
+`storage`, `network`, `battery`, `volume`, `volume_muted`, `bar_warning`, `wallpaper`, and for menus
+`menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail`,
+`menu_error` and `menu_icon`. Each is a colour for the text,
+or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
+(`black` ... `white`, `light-red`, `dark-gray`, `default`), palette
+numbers 0-255, or `#rrggbb`; termos fits them to the terminal, so a bare
+Linux console gets the nearest of its 16 colours.
+[colors/default.toml](../colors/default.toml) describes each entry.
+[config.example.toml](../config.example.toml) lists every setting with its
+default.
+
+`Ctrl-a R` (`reload_config`) reads the file again while termos runs,
+with its colour scheme and wallpaper, and applies it without closing a
+window: keys, colours, bars and their modules, menus, launcher apps and icons all
+change at once, and the bar says `config reloaded` for a moment. Only
+`[session] shell` waits for a restart. A mistake in the file at that
+point shows on the shortcut bar with its line, and the settings in force
+stay as they were.
+
+A mistake in the file at startup stops termos before it takes over the
+screen, and says where:
+
+```
+termos: in the config file /home/you/.config/termos/config.toml: TOML parse error at line 3, column 8
+  |
+3 | quit = "Hyper-q"
+  |        ^^^^^^^^^
+unknown modifier `hyper` in `Hyper-q` (use Ctrl, Alt or Shift)
+```
+
+`[session]` has one setting, `shell`: the shell new windows run, such as
+`"/usr/bin/zsh"`. Left empty it is your `$SHELL`, except when `$SHELL` is
+termos itself (termos as your login shell); then windows run `/bin/bash`,
+or `/bin/sh` where there is no bash.
+
+## The top bar
+
+The bar along the top is built from modules: `workspaces` (1 to 9 in
+three colours: the one on screen, the ones with windows, the empty
+ones), `mode` (`TOGGLE MODE`, `RESIZE`, `SEND TO` or `Ctrl-a ...` while
+termos takes your keys), `clock`, `cpu`, `ram`, `storage`, `network`,
+`battery` and `volume`. `[bar]` lists them on the `left`, `center` and `right`; each
+side shows its modules left to right in the order written, and a module
+in no list is off:
+
+```toml
+[bar]
+left = ["workspaces", "mode"]
+center = []
+right = ["ram", "cpu", "clock"]
+```
+
+Each module has its own table for its options, such as
+`[bar.clock] format = "%H:%M:%S"` (strftime style),
+`[bar.ram] format = "RAM {percent}%"`, `[bar.storage] path = "/home"` or
+`[bar.network] interface = "wlan0"`; CPU, RAM, storage and battery turn
+the `bar_warning` colour past their `warn` level, and the network module
+says `NET offline` without a connection. They read `/proc`, `/sys` and
+the file system every `interval` seconds (2 by default).
+
+The `volume` module shows the default output's volume (`VOL 40%`), or
+`VOL muted` in the `volume_muted` colour. It asks `wpctl` (PipeWire, as
+on Ubuntu), `pactl` (PulseAudio) or `amixer` (ALSA), whichever works,
+and is left off the bar when none does. This works on a bare TTY too:
+PipeWire starts as a user service when you log in. `Ctrl-a +` (or `=`)
+and `Ctrl-a -` turn it up and down by `[bar.volume] step` (5%) up to
+`max` (100%), and `Ctrl-a M` mutes or unmutes; in toggle mode you can
+press them in a row. `show = false`
+hides the bar; the shortcut bar then lists the workspaces in use on its
+right. Every module and option is in
+[config.example.toml](../config.example.toml). `bottom_bar = false` hides the shortcut bar completely and
+gives its line to the windows; it only comes back to show a config error
+until the next key. Programs on other workspaces
+keep running. termos keeps running when the last window closes; quit it
+with `Ctrl-a Q`.
+
+## Menus
+
+termos has four menus, all with the same keys and look: the app
+launcher (`Ctrl-a Space`), the windows menu (`Ctrl-a w`), the power
+menu (`Ctrl-a p`) and the help menu (`Ctrl-a ?`). Each has its own key,
+and its own table in the config with `width`, `height`, `icons` and
+`colors` (see below; `[help]` takes no `icons`).
+
+**Help menu:** every key binding from your config, one command per line
+with its keys on the right, starting with the prefix. Type part of what a
+command does, or a key, to find it. Enter or Esc closes it.
+
+**Windows menu:** lists every window on every workspace with its
+workspace number. Type part of a title and press Enter to switch to that
+workspace and focus the window. The focused window is picked to start
+with.
+
+**Power menu:** Log out (quits termos), Suspend, Reboot and Shut down
+(through `systemctl`). Log out, Reboot and Shut down ask first: the menu
+shows `Reboot? y = yes, any other key = no`, and only `y` goes ahead. The
+items come from `[power] items`, so you can change them or add your own:
+
+```toml
+[power]
+items = [
+  { name = "Log out", action = "quit", confirm = true },
+  { name = "Lock", command = "vlock", action = "window" },
+  { name = "Reboot", command = "sudo reboot", confirm = true },
+]
+```
+
+`action` is `"run"` (the default: run `command` in the background),
+`"window"` (run it in a new window) or `"quit"`. Items whose program is
+not installed are left out (`hide_missing`). There is no lock by default,
+because locking a whole console needs a program such as `vlock` or
+`physlock` and the right permissions; add the one you use as above.
+
+Each menu can have its own colours, which replace the colour scheme's
+`menu*` colours for that menu only:
+
+```toml
+[power]
+colors = { border = "red", selected = { fg = "white", bg = "red", bold = true } }
+```
+
+The keys are `text`, `border`, `title`, `selected`, `detail`, `error` and
+`icon`.
+
+### App launcher
+
+`Ctrl-a Space` (or `Ctrl-a d`) opens the app launcher, a menu in the
+middle of the screen. Type to filter it, pick with `Up`/`Down` (also
+`Tab`, `Ctrl-n`/`Ctrl-p`, `PageUp`/`PageDown`, `Home`/`End`), and press
+`Enter` to open the app in a new window next to the focused one. `Esc`
+(or `Ctrl-a`) closes the menu. `Backspace` deletes a letter, `Ctrl-w` a
+word and `Ctrl-u` the whole filter. After an app opens, toggle mode is
+off, so you can type into it straight away.
+
+The menu lists the apps under `[launcher]` in the config, leaving out
+those that are not installed. The default list has about 40 common
+terminal apps (htop, btop, ncdu, lazygit, tig, yazi, ranger, nnn, vim,
+Neovim, Helix, w3m, Lynx, newsboat, NeoMutt, WeeChat, cmus, ncmpcpp,
+pulsemixer, nmtui, calcurse and more), so it shows what you have. While you type it also lists every program
+on `$PATH`, and its last line runs exactly what you typed (`run: htop -d
+10`). A program that does not exist shows an error in the menu instead.
+Add your own apps like this (setting `apps` replaces the default list):
+
+```toml
+[launcher]
+apps = [
+  { name = "Shell", command = "" },             # "" is your shell
+  { name = "htop", command = "htop -d 10", description = "processes" },
+  { name = "Notes", command = ["nano", "/home/you/notes.txt"], float = true },
+]
+```
+
+The menu's size is `width` and `height` under `[launcher]`: a number of
+cells (frame included) such as `60`, a share of the screen such as
+`"50%"`, or `"auto"` (the default) to fit the apps. Every menu takes
+these two settings in its own table.
+
+Apps can have icons: put any ASCII art in
+`~/.config/termos/icons/<app>.txt` and it shows beside the list while that
+app is picked. The file is named after the app (`htop.txt`,
+`Midnight Commander.txt`), the name in lower case with dashes
+(`midnight-commander.txt`), or the program (`mc.txt`). Programs found on
+`$PATH` get their icon by program name too. Icons bigger than the space
+are cut evenly from the sides, control characters are dropped so an icon
+can't mess up the screen, and an app without an icon just shows an empty
+panel. `icons = "other/dir"` under `[launcher]` uses another directory,
+and `icons = ""` turns them off.
+
+## Wallpaper and display
+
+The empty desktop shows a picture from a text file,
+`~/.config/termos/wallpaper.txt` by default (set `wallpaper` under
+`[desktop]` in the config to use another file). Any plain text works. It
+is drawn centred, keeping its shape, and when the screen is smaller than
+the picture it is cut evenly from both sides, so its middle stays in view.
+Tabs count as spaces to the next multiple of 8, and blank lines at the top
+and bottom are ignored. Without the file the desktop shows the built-in
+termos logo with the version under it; on a screen too small for the whole
+logo (about 115 columns by 15 rows) it shows a plain `termos` and the
+version instead. Its colour is `wallpaper` under `[colors]`.
+
+Window frames use Unicode lines in a UTF-8 locale and `+-|` otherwise (for
+example on a Linux console without a UTF-8 locale). Set `TERMOS_BORDERS` to
+`unicode` or `ascii` to choose. Apps see `TERM=xterm-256color`
+and `COLORTERM=truecolor`; termos fits colours to the host itself (16 on the
+Linux console, 256 or true colour in emulators). Set `TERMOS_COLORS` to
+`16`, `256` or `truecolor` to override the detection.

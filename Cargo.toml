@@ -1,8 +1,9 @@
 [package]
 name = "termos"
-version = "0.1.6"
+version = "0.2.0-beta.1"
 edition = "2024"
 authors = ["GermanEmpire"]
+license = "GPL-3.0-or-later"
 description = "A keyboard-first window manager for terminal apps"
 repository = "https://github.com/GermanEmpire/termos"
 readme = "README.md"
@@ -38,4 +39,35 @@ assets = [
     ["config.example.toml", "usr/share/doc/termos/", "644"],
     ["README.md", "usr/share/doc/termos/", "644"],
     ["CHANGELOG.md", "usr/share/doc/termos/", "644"],
+    ["LICENSE", "usr/share/doc/termos/", "644"],
+    ["docs/*.md", "usr/share/doc/termos/docs/", "644"],
 ]
+
+# `cargo generate-rpm` (cargo install cargo-generate-rpm) builds an .rpm for
+# Fedora, openSUSE and RHEL-like systems, after `cargo build --release`.
+[package.metadata.generate-rpm]
+summary = "A keyboard-first window manager for terminal apps"
+post_install_script = """
+grep -qxF /usr/bin/termos /etc/shells || echo /usr/bin/termos >> /etc/shells
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+"""
+post_uninstall_script = """
+if [ "$1" -eq 0 ]; then
+    sed -i '\\|^/usr/bin/termos$|d' /etc/shells
+    if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+fi
+"""
+assets = [
+    { source = "target/release/termos", dest = "/usr/bin/termos", mode = "755" },
+    { source = "packaging/termos-service", dest = "/usr/bin/termos-service", mode = "755" },
+    { source = "packaging/systemd/termos@.service", dest = "/usr/lib/systemd/system/termos@.service", mode = "644" },
+    { source = "packaging/profile.d/termos.sh", dest = "/etc/profile.d/termos.sh", mode = "644" },
+    { source = "config.example.toml", dest = "/usr/share/doc/termos/config.example.toml", mode = "644", doc = true },
+    { source = "README.md", dest = "/usr/share/doc/termos/README.md", mode = "644", doc = true },
+    { source = "CHANGELOG.md", dest = "/usr/share/doc/termos/CHANGELOG.md", mode = "644", doc = true },
+    { source = "docs/*.md", dest = "/usr/share/doc/termos/docs/", mode = "644", doc = true },
+    { source = "LICENSE", dest = "/usr/share/licenses/termos/LICENSE", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+systemd = "*"
