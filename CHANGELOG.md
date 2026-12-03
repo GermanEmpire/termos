@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.7: clock on the top bar
+
+- The top bar shows a clock, on the right by default. It reads the
+  system time zone (or `$TZ`) and turns over on the second.
+- The workspaces and the clock each go on the left, in the middle or on
+  the right of the top bar, or are left out: `workspaces` and `clock`
+  under `[desktop]` take `"left"`, `"center"` (or `"middle"`), `"right"`
+  or `"off"`. Two things in the same place sit side by side. When the bar
+  is too narrow, the right side stays whole and the middle goes first.
+- `clock_format` under `[desktop]` sets how the clock reads, in
+  `strftime` style; the default `"%a %d %b  %H:%M"` reads
+  `Thu 03 Dec  14:05`. A format termos cannot read is a config error
+  with its line.
+- New `clock` colour under `[colors]` (default bold, on the top bar's
+  colours).
+
 ## 0.0.6: system service
 
 - termos can start when you log in on a TTY: `sudo termos-service enable

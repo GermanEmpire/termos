@@ -24,7 +24,7 @@ use tokio::time::Instant;
 
 use crate::color::ColorDepth;
 use crate::config::MAX_WORKSPACES;
-use crate::config::{Config, Theme};
+use crate::config::{BarPosition, Config, Desktop, Theme};
 use crate::host::{HostGuard, HostInfo};
 use crate::input::{self, Action, Command, Mode, Router};
 use crate::layout::{self, WindowId};
@@ -43,6 +43,8 @@ enum AppEvent {
     Host(HostEvent),
     HostClosed(String),
     Signal,
+    /// A new second on the clock.
+    Tick,
 }
 
 /// Why the loop ended.
@@ -90,6 +92,8 @@ pub async fn run(
         bar: None,
         top: None,
         show_top: config.desktop.top_bar,
+        clock: String::new(),
+        desktop: config.desktop.clone(),
         router: Router::new(config.keys),
         hints,
         wallpaper,
@@ -103,6 +107,10 @@ pub async fn run(
         tx,
     };
     app.set_screen(cols, rows);
+    app.tick_clock();
+    if app.clock_shown() {
+        spawn_clock(app.tx.clone());
+    }
     if !argv.is_empty() {
         app.open_window(&argv, None)?;
     }
@@ -178,6 +186,12 @@ pub async fn run(
             AppEvent::Host(_) => {}
             AppEvent::HostClosed(err) => break Exit::HostClosed(err),
             AppEvent::Signal => break Exit::Signal,
+            AppEvent::Tick => {
+                // Draw only when the text changed, e.g. once a minute.
+                if app.tick_clock() {
+                    dirty = true;
+                }
+            }
         }
         // Draw right away when the last frame is old enough, so typing feels
         // immediate; otherwise the timer above picks it up.
@@ -223,6 +237,10 @@ struct App {
     /// The workspace bar's line at the top, when it is on and fits.
     top: Option<Rect>,
     show_top: bool,
+    /// The clock's text as last drawn.
+    clock: String,
+    /// The top bar's layout and the clock's format.
+    desktop: Desktop,
     router: Router,
     /// What the shortcut bar lists, from the key bindings.
     hints: HintBar,
@@ -243,6 +261,21 @@ struct App {
 }
 
 impl App {
+    /// Whether the clock is on screen: on the top bar, and the bar is on.
+    fn clock_shown(&self) -> bool {
+        self.show_top && self.desktop.clock != BarPosition::Off
+    }
+
+    /// Read the clock again. True when its text changed.
+    fn tick_clock(&mut self) -> bool {
+        if !self.clock_shown() {
+            return false;
+        }
+        let text = self.desktop.clock_text(&chrono::Local::now());
+        let changed = text != self.clock;
+        self.clock = text;
+        changed
+    }
     /// Share the host screen between the windows, the workspace bar on
     /// its first line and the shortcut bar on its last. A screen too small
     /// for them gives the windows what the bars would take.
@@ -623,7 +656,13 @@ impl App {
                         active: i == self.current,
                     })
                     .collect();
-                render::draw_workspace_bar(&tags, &self.theme, top, buf);
+                let bar = render::TopBar {
+                    tags: &tags,
+                    workspaces: self.desktop.workspaces,
+                    clock: self.clock_shown().then_some(self.clock.as_str()),
+                    clock_at: self.desktop.clock,
+                };
+                render::draw_top_bar(&bar, &self.theme, top, buf);
             }
             if let Some(bar) = self.bar {
                 render::draw_hints(&self.hints, &bar_state, &self.theme, bar, buf);
@@ -709,6 +748,20 @@ fn spawn_host_reader(tx: UnboundedSender<AppEvent>) -> Result<()> {
 
 /// SIGTERM and SIGHUP (systemd stopping the unit, the TTY hanging up) and
 /// SIGINT (if raw mode ever lets one through) end termos cleanly.
+/// Send a tick just after each whole second, so a clock with seconds
+/// stays exact and one without turns over with the minute.
+fn spawn_clock(tx: UnboundedSender<AppEvent>) {
+    tokio::spawn(async move {
+        loop {
+            let into = chrono::Local::now().timestamp_subsec_millis().min(999);
+            tokio::time::sleep(Duration::from_millis(u64::from(1000 - into) + 5)).await;
+            if tx.send(AppEvent::Tick).is_err() {
+                break;
+            }
+        }
+    });
+}
+
 fn spawn_signal_handlers(tx: &UnboundedSender<AppEvent>) -> Result<()> {
     for kind in [
         SignalKind::terminate(),

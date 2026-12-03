@@ -62,8 +62,12 @@ within the layer that has it, and `o`/`Tab` goes through every window on
 the workspace. While a window is zoomed, `o`/`Tab` flips through the
 windows one at a time. A bar along the top lists workspaces 1 to 9 in
 three colours: the one on screen, the ones with windows, and the empty
-ones (`top_bar = false` under `[desktop]` hides it; the shortcut bar then
-lists the workspaces in use on its right). Programs on other workspaces
+ones, and a clock (`top_bar = false` under `[desktop]` hides the bar; the
+shortcut bar then lists the workspaces in use on its right). Under
+`[desktop]`, `workspaces` and `clock` put each on the `left`, in the
+`center` (or `middle`) or on the `right` of the bar, or `off`;
+`clock_format` sets how the clock reads, in `strftime` style
+(`"%H:%M:%S"`, `"%I:%M %p"`, `"%Y-%m-%d %H:%M"`). Programs on other workspaces
 keep running. termos keeps running when the last window closes; quit it
 with `Ctrl-a q`.
 
@@ -211,7 +215,7 @@ for its directions.
 
 Colour entries are `border`, `border_focused`, `title`, `title_focused`,
 `badge`, `bar`, `bar_key`, `bar_armed`, `top_bar`, `workspace_empty`,
-`workspace_occupied`, `workspace_active`, `wallpaper`, and for menus
+`workspace_occupied`, `workspace_active`, `clock`, `wallpaper`, and for menus
 `menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail`,
 `menu_error` and `menu_icon`. Each is a colour for the text,
 or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
