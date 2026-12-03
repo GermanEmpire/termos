@@ -114,8 +114,8 @@ not installed are left out (`hide_missing`). There is no lock by default,
 because locking a whole console needs a program such as `vlock` or
 `physlock` and the right permissions; add the one you use as above.
 
-Each menu can have its own colours, which replace the shared `menu*`
-colours under `[colors]` for that menu only:
+Each menu can have its own colours, which replace the colour scheme's
+`menu*` colours for that menu only:
 
 ```toml
 [power]
@@ -136,7 +136,10 @@ word and `Ctrl-u` the whole filter. After an app opens, toggle mode is
 off, so you can type into it straight away.
 
 The menu lists the apps under `[launcher]` in the config, leaving out
-those that are not installed. While you type it also lists every program
+those that are not installed. The default list has about 40 common
+terminal apps (htop, btop, ncdu, lazygit, tig, yazi, ranger, nnn, vim,
+Neovim, Helix, w3m, Lynx, newsboat, NeoMutt, WeeChat, cmus, ncmpcpp,
+pulsemixer, nmtui, calcurse and more), so it shows what you have. While you type it also lists every program
 on `$PATH`, and its last line runs exactly what you typed (`run: htop -d
 10`). A program that does not exist shows an error in the menu instead.
 Add your own apps like this (setting `apps` replaces the default list):
@@ -208,9 +211,8 @@ quit = "Q"
 close = []                  # no key closes windows
 
 [colors]
-border_focused = { fg = "magenta", bold = true }
-bar = { fg = "black", bg = "green" }
-bar_key = "red"
+scheme = "black-white"      # no colours, see Colour schemes below
+border_focused = { bold = true, reverse = true }
 ```
 
 Keys are written like `x`, `Q`, `Enter`, `Tab`, `Shift-Tab`, `Esc`,
@@ -224,6 +226,36 @@ front. The commands are `new_window`, `close`, `focus_left`,
 to nine keys, the first for workspace 1. Resize mode uses the focus keys
 for its directions.
 
+### Colour schemes
+
+The colours of termos's own chrome come from a colour scheme: a file in
+`~/.config/termos/colors/`, picked by name under `[colors]`:
+
+```toml
+[colors]
+scheme = "black-white"      # colors/black-white.toml
+```
+
+termos writes two schemes there the first time it runs (or when the
+`colors/` directory is missing), and never replaces them:
+
+- `default`: cyan and yellow on blue bars.
+- `black-white`: no colour at all. Only the terminal's own text colour,
+  black, white, grey, bold and reverse video, so it looks the same on a
+  bare Linux console, a monochrome screen and light or dark terminal
+  themes. The focused window's title, the workspace on screen and the
+  picked menu line are in reverse video; workspaces with windows are
+  bold, empty ones grey.
+
+To make your own, copy one to `colors/<name>.toml`, change it, and set
+`scheme = "<name>"`. Switching is one line, so you can keep as many as
+you like. A scheme file only needs the entries it changes; the rest come
+from `default`. When there is no file of that name, termos uses its own
+copy of `default` or `black-white`. Entries under `[colors]` in
+config.toml win over the scheme, for a quick change on top of it. (A
+config.toml from before 0.0.9 lists every colour under `[colors]`, so
+it overrides any scheme: delete those lines to use one.)
+
 Colour entries are `border`, `border_focused`, `title`, `title_focused`,
 `badge`, `bar`, `bar_key`, `bar_armed`, `top_bar`, `workspace_empty`,
 `workspace_occupied`, `workspace_active`, `mode`, `clock`, `wallpaper`, and for menus
@@ -233,6 +265,7 @@ or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
 (`black` ... `white`, `light-red`, `dark-gray`, `default`), palette
 numbers 0-255, or `#rrggbb`; termos fits them to the terminal, so a bare
 Linux console gets the nearest of its 16 colours.
+[colors/default.toml](colors/default.toml) describes each entry.
 [config.example.toml](config.example.toml) lists every setting with its
 default.
 
