@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.0.8: hideable shortcut bar, mode indicator, help menu
+
+- `bottom_bar = false` under `[desktop]` hides the shortcut bar
+  completely; the windows get its line. A config error still shows there
+  until the next key, then the bar goes again.
+- A mode indicator on the top bar shows `TOGGLE MODE`, `RESIZE`,
+  `SEND TO` or `Ctrl-a ...` while termos takes your keys. `mode_indicator`
+  under `[desktop]` puts it on the left, in the middle (the default) or
+  on the right, or `"off"`. Its colour is `mode` under `[colors]`.
+- Help menu: `Ctrl-a ?` lists every key binding from the config with what
+  it does; type to find a command or a key. New `help` key and `[help]`
+  table (`width`, `height`, `colors`). The shortcut bar lists it as
+  `? keys`.
+
+## 0.0.7: clock on the top bar
+
+- The top bar shows a clock, on the right by default. It reads the
+  system time zone (or `$TZ`) and turns over on the second.
+- The workspaces and the clock each go on the left, in the middle or on
+  the right of the top bar, or are left out: `workspaces` and `clock`
+  under `[desktop]` take `"left"`, `"center"` (or `"middle"`), `"right"`
+  or `"off"`. Two things in the same place sit side by side. When the bar
+  is too narrow, the right side stays whole and the middle goes first.
+- `clock_format` under `[desktop]` sets how the clock reads, in
+  `strftime` style; the default `"%a %d %b  %H:%M"` reads
+  `Thu 03 Dec  14:05`. A format termos cannot read is a config error
+  with its line.
+- New `clock` colour under `[colors]` (default bold, on the top bar's
+  colours).
+
 ## 0.0.6: system service
 
 - termos can start when you log in on a TTY: `sudo termos-service enable

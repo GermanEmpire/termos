@@ -37,6 +37,7 @@ any key.)
 | `Space` or `d` | Open the app launcher (see [Menus](#menus)) |
 | `w` | Open the windows menu: jump to any window on any workspace |
 | `p` | Open the power menu: log out, suspend, reboot, shut down |
+| `?` | Open the help menu: every key binding and what it does |
 | `x` | Close the focused window |
 | `h` `j` `k` `l` or arrows | Focus the window to the left, below, above, right |
 | `o` or `Tab` | Focus the next window (`Shift-Tab`: the previous one) |
@@ -62,17 +63,31 @@ within the layer that has it, and `o`/`Tab` goes through every window on
 the workspace. While a window is zoomed, `o`/`Tab` flips through the
 windows one at a time. A bar along the top lists workspaces 1 to 9 in
 three colours: the one on screen, the ones with windows, and the empty
-ones (`top_bar = false` under `[desktop]` hides it; the shortcut bar then
-lists the workspaces in use on its right). Programs on other workspaces
+ones, and a clock (`top_bar = false` under `[desktop]` hides the bar; the
+shortcut bar then lists the workspaces in use on its right). Under
+`[desktop]`, `workspaces` and `clock` put each on the `left`, in the
+`center` (or `middle`) or on the `right` of the bar, or `off`;
+`clock_format` sets how the clock reads, in `strftime` style
+(`"%H:%M:%S"`, `"%I:%M %p"`, `"%Y-%m-%d %H:%M"`). `mode_indicator`
+(in the middle by default) shows `TOGGLE MODE`, `RESIZE`, `SEND TO` or
+`Ctrl-a ...` on the top bar while termos takes your keys, and is empty
+otherwise. `bottom_bar = false` hides the shortcut bar completely and
+gives its line to the windows; it only comes back to show a config error
+until the next key. Programs on other workspaces
 keep running. termos keeps running when the last window closes; quit it
 with `Ctrl-a q`.
 
 ## Menus
 
-termos has three menus, all with the same keys and look: the app
-launcher (`Ctrl-a Space`), the windows menu (`Ctrl-a w`) and the power
-menu (`Ctrl-a p`). Each has its own key, and its own table in the config
-with `width`, `height`, `icons` and `colors` (see below).
+termos has four menus, all with the same keys and look: the app
+launcher (`Ctrl-a Space`), the windows menu (`Ctrl-a w`), the power
+menu (`Ctrl-a p`) and the help menu (`Ctrl-a ?`). Each has its own key,
+and its own table in the config with `width`, `height`, `icons` and
+`colors` (see below; `[help]` takes no `icons`).
+
+**Help menu:** every key binding from your config, one command per line
+with its keys on the right, starting with the prefix. Type part of what a
+command does, or a key, to find it. Enter or Esc closes it.
 
 **Windows menu:** lists every window on every workspace with its
 workspace number. Type part of a title and press Enter to switch to that
@@ -204,14 +219,14 @@ front. The commands are `new_window`, `close`, `focus_left`,
 `focus_down`, `focus_up`, `focus_right`, `focus_next`, `focus_prev`,
 `toggle_split`, `move_left`, `move_down`, `move_up`, `move_right`,
 `resize`, `zoom`, `toggle_floating`, `send_to_workspace`,
-`command_mode`, `launcher`, `power`, `windows`, `redraw`, `quit` and
+`command_mode`, `launcher`, `power`, `windows`, `help`, `redraw`, `quit` and
 `send_prefix`; each takes a key or a list. `workspaces` is a list of up
 to nine keys, the first for workspace 1. Resize mode uses the focus keys
 for its directions.
 
 Colour entries are `border`, `border_focused`, `title`, `title_focused`,
 `badge`, `bar`, `bar_key`, `bar_armed`, `top_bar`, `workspace_empty`,
-`workspace_occupied`, `workspace_active`, `wallpaper`, and for menus
+`workspace_occupied`, `workspace_active`, `mode`, `clock`, `wallpaper`, and for menus
 `menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail`,
 `menu_error` and `menu_icon`. Each is a colour for the text,
 or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names

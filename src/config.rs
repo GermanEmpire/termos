@@ -23,6 +23,7 @@ use crate::color::{self, ColorDepth};
 use crate::input::Command;
 use crate::layout::Dir;
 use crate::menu::MenuKind;
+use crate::menu::help::Help;
 use crate::menu::launcher::Launcher;
 use crate::menu::power::Power;
 use crate::menu::windows::Windows;
@@ -40,6 +41,7 @@ pub struct Config {
     pub launcher: Launcher,
     pub power: Power,
     pub windows: Windows,
+    pub help: Help,
 }
 
 /// How termos runs as your session (the login shell or the TTY service).
@@ -61,6 +63,18 @@ pub struct Desktop {
     pub wallpaper: String,
     /// Show the workspace bar along the top of the screen.
     pub top_bar: bool,
+    /// Where the workspace numbers sit on the top bar.
+    pub workspaces: BarPosition,
+    /// Show the shortcut bar along the bottom of the screen.
+    pub bottom_bar: bool,
+    /// Where the mode indicator (toggle mode, resize ...) sits on the top
+    /// bar.
+    pub mode_indicator: BarPosition,
+    /// Where the clock sits on the top bar.
+    pub clock: BarPosition,
+    /// How the clock reads, in strftime style (`%H:%M`).
+    #[serde(deserialize_with = "clock_format")]
+    pub clock_format: String,
 }
 
 impl Default for Desktop {
@@ -68,7 +82,55 @@ impl Default for Desktop {
         Self {
             wallpaper: "wallpaper.txt".into(),
             top_bar: true,
+            workspaces: BarPosition::Left,
+            bottom_bar: true,
+            mode_indicator: BarPosition::Center,
+            clock: BarPosition::Right,
+            clock_format: DEFAULT_CLOCK_FORMAT.into(),
         }
+    }
+}
+
+/// The clock's format when the config does not set one.
+pub const DEFAULT_CLOCK_FORMAT: &str = "%a %d %b  %H:%M";
+
+/// Where something sits on the top bar, or `off` to leave it out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BarPosition {
+    Left,
+    #[serde(alias = "centre", alias = "middle")]
+    Center,
+    Right,
+    Off,
+}
+
+/// A clock format that chrono can read, so a typo is a config error with
+/// its line rather than a crash on the first frame.
+fn clock_format<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let text = String::deserialize(d)?;
+    chrono::format::StrftimeItems::new(&text)
+        .parse()
+        .map_err(|_| {
+            de::Error::custom(format!(
+                "`{text}` is not a clock format (see `man strftime`)"
+            ))
+        })?;
+    Ok(text)
+}
+
+impl Desktop {
+    /// The clock's text for `now`, in the configured format.
+    pub fn clock_text<Tz: chrono::TimeZone>(&self, now: &chrono::DateTime<Tz>) -> String
+    where
+        Tz::Offset: fmt::Display,
+    {
+        use fmt::Write;
+        let mut out = String::new();
+        // The format was checked when the config was read; an error here
+        // just leaves the clock blank.
+        let _ = write!(out, "{}", now.format(&self.clock_format));
+        out
     }
 }
 
@@ -455,6 +517,8 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub windows: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub help: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub redraw: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
@@ -494,6 +558,7 @@ impl Default for Keymap {
             launcher: vec![c(' '), c('d')],
             power: vec![c('p')],
             windows: vec![c('w')],
+            help: vec![c('?')],
             redraw: vec![Key::new(Char('l'), KeyModifiers::CONTROL)],
             quit: vec![c('q')],
         }
@@ -564,6 +629,7 @@ impl Keymap {
                 cmd(C::OpenMenu(MenuKind::Windows)),
                 &self.windows,
             ),
+            ("help", cmd(C::OpenMenu(MenuKind::Help)), &self.help),
             ("redraw", cmd(C::Redraw), &self.redraw),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
@@ -677,6 +743,10 @@ pub struct Theme {
     #[serde(deserialize_with = "style")]
     pub workspace_active: Style,
     #[serde(deserialize_with = "style")]
+    pub mode: Style,
+    #[serde(deserialize_with = "style")]
+    pub clock: Style,
+    #[serde(deserialize_with = "style")]
     pub wallpaper: Style,
     #[serde(deserialize_with = "style")]
     pub menu: Style,
@@ -716,6 +786,11 @@ impl Default for Theme {
                 .fg(Color::Black)
                 .bg(Color::Cyan)
                 .add_modifier(bold),
+            mode: Style::new()
+                .fg(Color::Black)
+                .bg(Color::Yellow)
+                .add_modifier(bold),
+            clock: Style::new().add_modifier(bold),
             wallpaper: Style::new().fg(Color::Reset),
             menu: Style::new(),
             menu_border: Style::new().fg(Color::Cyan).add_modifier(bold),
@@ -750,6 +825,8 @@ impl Theme {
             &mut self.workspace_empty,
             &mut self.workspace_occupied,
             &mut self.workspace_active,
+            &mut self.mode,
+            &mut self.clock,
             &mut self.wallpaper,
             &mut self.menu,
             &mut self.menu_border,
@@ -1137,6 +1214,32 @@ mod tests {
         assert!(write_default(&path).is_err());
         assert!(std::fs::read_to_string(&path).unwrap().contains("Ctrl-b"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn top_bar_layout_and_clock() {
+        let config = Config::parse(
+            "[desktop]\nworkspaces = \"middle\"\nclock = \"off\"\nclock_format = \"%H:%M:%S\"\n",
+        )
+        .unwrap();
+        assert_eq!(config.desktop.workspaces, BarPosition::Center);
+        assert_eq!(config.desktop.clock, BarPosition::Off);
+        let when = chrono::NaiveDate::from_ymd_opt(2026, 12, 3)
+            .unwrap()
+            .and_hms_opt(9, 5, 7)
+            .unwrap()
+            .and_utc();
+        assert_eq!(config.desktop.clock_text(&when), "09:05:07");
+        assert_eq!(Desktop::default().clock_text(&when), "Thu 03 Dec  09:05");
+
+        let err = Config::parse("[desktop]\nclock_format = \"%H:%Q\"\n").unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("line 2") && msg.contains("not a clock format"),
+            "{msg}"
+        );
+        let err = Config::parse("[desktop]\nclock = \"top\"\n").unwrap_err();
+        assert!(format!("{err:#}").contains("line 2"));
     }
 
     #[test]
