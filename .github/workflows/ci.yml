@@ -26,9 +26,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-deb --locked
       - run: cargo deb
-      - run: sudo apt-get update && sudo apt-get install -y greetd ./target/debian/*.deb
-      - run: systemd-analyze verify --man=no termos-login@tty3.service
-      - run: sh -n /usr/bin/termos-service
+      - run: sudo apt-get install -y ./target/debian/*.deb
       - run: grep -x /usr/bin/termos /etc/shells
       - uses: actions/upload-artifact@v4
         with:

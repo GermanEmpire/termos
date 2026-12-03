@@ -21,19 +21,15 @@ toml = "1.2.3"
 maintainer = "GermanEmpire"
 section = "utils"
 priority = "optional"
-depends = "$auto, systemd"
-recommends = "greetd"
-suggests = "tuigreet"
+depends = "$auto"
 extended-description = """\
 termos shows each terminal program in its own tiled or floating window, \
 on nine workspaces, with an app launcher and power menu. It runs inside a \
-terminal emulator or on a bare Linux TTY. With greetd it gets its own login \
-screen on a TTY (termos-login@.service), set up with termos-service."""
+terminal emulator or on a bare Linux TTY, and can be your login shell, so \
+logging in on a TTY starts it."""
 maintainer-scripts = "packaging/debian/"
 assets = [
     ["target/release/termos", "usr/bin/", "755"],
-    ["packaging/termos-service", "usr/bin/", "755"],
-    ["packaging/systemd/termos-login@.service", "usr/lib/systemd/system/", "644"],
     ["config.example.toml", "usr/share/doc/termos/", "644"],
     ["README.md", "usr/share/doc/termos/", "644"],
     ["CHANGELOG.md", "usr/share/doc/termos/", "644"],

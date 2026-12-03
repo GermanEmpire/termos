@@ -4,7 +4,4 @@ if [ "$1" = remove ] || [ "$1" = purge ]; then
     if command -v remove-shell >/dev/null; then
         remove-shell /usr/bin/termos
     fi
-    if [ -d /run/systemd/system ]; then
-        systemctl daemon-reload || true
-    fi
 fi

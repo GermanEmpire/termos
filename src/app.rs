@@ -707,7 +707,7 @@ fn spawn_host_reader(tx: UnboundedSender<AppEvent>) -> Result<()> {
     Ok(())
 }
 
-/// SIGTERM and SIGHUP (systemd stopping the unit, the TTY hanging up) and
+/// SIGTERM and SIGHUP (shutdown, the TTY hanging up) and
 /// SIGINT (if raw mode ever lets one through) end termos cleanly.
 fn spawn_signal_handlers(tx: &UnboundedSender<AppEvent>) -> Result<()> {
     for kind in [

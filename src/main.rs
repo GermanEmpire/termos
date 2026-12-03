@@ -1,11 +1,11 @@
 //! termos: a keyboard-first window manager for terminal apps.
 //!
-//! Version 0.0.6: system service. termos takes over the terminal it runs
+//! Version 0.0.6: login session. termos takes over the terminal it runs
 //! in and shows each program in its own tiled or floating window, each with
 //! its own PTY and terminal emulator (alacritty_terminal), on nine
 //! workspaces over an ASCII wallpaper, until it is told to quit. Menus
 //! launch apps, jump between windows and handle power. It can be the login
-//! shell or the session a login screen starts (`--session`).
+//! shell, after the normal login prompt on a TTY (`--session`).
 
 mod app;
 mod color;
@@ -53,7 +53,7 @@ makes Ctrl-a take one key instead.) Default keys, all changeable:
 
 Options:
   -c, --config FILE   read the config from FILE
-      --session       run as your session (login shell or TTY service):
+      --session       run as your login session:
                       a broken config shows an error and uses the
                       defaults instead of stopping termos. On when
                       termos is started as a login shell.
@@ -71,10 +71,8 @@ Config file:
   desktop shows \"termos\".
 
 Starting at login:
-  A login screen on a TTY that starts termos (needs greetd:
-  sudo termos-service enable tty3), your login shell
-  (chsh -s /usr/bin/termos), or exec termos in ~/.bash_profile. See the
-  README.
+  Make termos your login shell (chsh -s /usr/bin/termos), or put
+  exec termos --session in ~/.bash_profile for one TTY. See the README.
 
 Environment:
   TERMOS_COLORS   force the host colour depth: 16, 256 or truecolor

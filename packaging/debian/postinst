@@ -4,7 +4,3 @@ set -e
 if [ "$1" = configure ] && command -v add-shell >/dev/null; then
     add-shell /usr/bin/termos
 fi
-# Make the new termos@.service known.
-if [ -d /run/systemd/system ]; then
-    systemctl daemon-reload || true
-fi

@@ -4,14 +4,14 @@ A keyboard-first window manager for terminal (TUI) apps, written in Rust.
 Each app runs in its own PTY and is shown in a tiled or floating window.
 termos works inside a normal terminal emulator and on a bare Linux TTY.
 
-**Status: version 0.0.6 (system service).** termos takes over the
+**Status: version 0.0.6 (login session).** termos takes over the
 terminal and shows each program in its own tiled or floating window, with
 its own PTY and terminal emulator, on nine workspaces. Windows can be
 moved, resized and zoomed. Menus launch apps, jump between windows and
 log out, reboot or shut down. It starts on an empty desktop with an
 ASCII wallpaper and runs until you quit it. Colours, keys and the menus
-come from a config file. termos can have its own login screen on a
-TTY (through greetd), or be your login shell (see
+come from a config file. termos can start when you log in on a TTY,
+from your shell profile or as your login shell (see
 [Starting termos at login](#starting-termos-at-login)). Menus from outside
 programs (plugins) come in a later version. See [CHANGELOG.md](CHANGELOG.md).
 
@@ -239,95 +239,30 @@ or `/bin/sh` where there is no bash.
 
 ## Starting termos at login
 
-There are three ways to have termos start when you log in on a TTY. The
-login screen is the one to use; the other two need no root.
+Log in on a TTY as usual (`Ctrl-Alt-F3`, user name, password) and termos
+starts right after. There are two ways; neither needs anything else
+installed.
 
 ### Install
 
-On Ubuntu or Debian, build and install the package (it holds `termos`,
-`termos-service` and the systemd unit), and greetd for the login screen:
+On Ubuntu or Debian, build and install the package:
 
 ```sh
 cargo install cargo-deb      # once
 cargo deb
-sudo apt install greetd ./target/debian/termos_0.0.6-1_amd64.deb
+sudo apt install ./target/debian/termos_0.0.6-1_amd64.deb
 ```
 
-Elsewhere, copy the files by hand:
+It puts termos in `/usr/bin` and adds it to `/etc/shells`. Elsewhere,
+copy it by hand:
 
 ```sh
 cargo build --release
-sudo install -m755 target/release/termos packaging/termos-service /usr/bin/
-sudo install -m644 packaging/systemd/termos-login@.service /usr/lib/systemd/system/
-sudo systemctl daemon-reload
+sudo install -m755 target/release/termos /usr/bin/
+sudo add-shell /usr/bin/termos      # only for way 1
 ```
 
-### 1. A login screen on a TTY (recommended)
-
-[greetd](https://sr.ht/~kennylevinsen/greetd/) is a small login daemon.
-`termos-login@ttyN.service` runs it on that TTY instead of the usual
-login prompt. You log in there with your user name and password, termos
-starts as you, and quitting termos (`Ctrl-a q`, or Log out in the power
-menu) logs you out and brings the login screen back. greetd does the
-password check and opens a normal login session (PAM and logind, so
-`systemctl suspend`, sound and USB drives work as at any login); termos
-itself never runs as root.
-
-```sh
-sudo termos-service enable tty3
-```
-
-From the next boot, `Ctrl-Alt-F3` shows the login screen. Options:
-
-- `--now` starts it right away (run it from a different TTY or a terminal
-  window).
-- `--switch` shows that TTY at boot, so the machine starts on the termos
-  login screen.
-- `--autologin YOUR_USER` logs you in without a password once per boot;
-  after you quit termos, the login screen asks as usual.
-- `--greeter "COMMAND"` uses another login screen program.
-
-The login screen is [tuigreet](https://github.com/apognu/tuigreet) when it
-is installed (`sudo apt install tuigreet` on Ubuntu 24.10 and later), and
-otherwise agreety, the plain prompt that comes with greetd. Run `enable`
-again after installing tuigreet to switch to it.
-
-`termos-service status` lists the TTYs set up this way, and
-`sudo termos-service disable tty3` gives the TTY back to the normal login
-prompt. The settings are in `/etc/termos/greetd-tty3.toml` (a greetd
-config file); after editing it, run `sudo systemctl restart
-termos-login@tty3`.
-
-Which TTY: on Ubuntu with a desktop, the login screen and your desktop
-use tty1 and tty2, so take tty3 or higher. On a machine without a desktop,
-`sudo termos-service enable tty1 --switch` boots straight to it.
-
-This is a separate unit from `greetd.service`, which makes greetd the
-display manager. On Ubuntu, installing greetd may turn that one on next
-to GDM; if `systemctl is-enabled greetd` says `enabled` and you do not
-want greetd on tty7, run `sudo systemctl disable greetd`.
-
-If termos fails to start or crashes, you land back on the login screen.
-A mistake in the config file does not stop termos: it starts with the
-defaults and shows the error on the bottom bar (`termos --check-config`
-shows the whole message). greetd's messages are in
-`journalctl -u termos-login@tty3`.
-
-### 2. As your login shell
-
-Log in on any TTY and termos starts instead of bash:
-
-```sh
-chsh -s /usr/bin/termos
-```
-
-The package adds termos to `/etc/shells` (which `chsh` requires); after a
-manual install run `sudo add-shell /usr/bin/termos` first. Windows still
-run a real shell: `/bin/bash`, or the one set in `[session] shell`.
-Quitting termos logs you out. This changes the shell for SSH logins too;
-if you do not want that, use way 1 or 3.
-
-### 3. From your shell profile
+### 1. From your shell profile (recommended)
 
 Keep bash as your shell and start termos from `~/.bash_profile` (or
 `~/.profile`) when you log in on a chosen TTY:
@@ -338,14 +273,38 @@ if [ -z "$TERMOS" ] && [ "$(tty)" = /dev/tty3 ]; then
 fi
 ```
 
-`$TERMOS` is set inside termos windows, so a login shell in a window does
-not start termos again. Drop the `exec` to come back to bash when you
-quit termos. This uses the normal login prompt, so it needs nothing else
-installed.
+Logging in on tty3 starts termos; every other TTY, SSH and your desktop
+keep bash. Quitting termos (`Ctrl-a q`, or Log out in the power menu) logs
+you out and the login prompt comes back. `$TERMOS` is set inside termos
+windows, so a login shell in a window does not start termos again. Drop
+the `exec` to come back to bash when you quit termos instead.
 
-`--session` (also on whenever termos is started as a login shell) means a
-broken config file shows an error instead of stopping termos, and termos
-opens windows in your home directory.
+On Ubuntu with a desktop, the login screen and your desktop use tty1 and
+tty2, so pick tty3 or higher.
+
+### 2. As your login shell
+
+Every login on a TTY starts termos instead of bash:
+
+```sh
+chsh -s /usr/bin/termos
+```
+
+Windows still run a real shell: `/bin/bash`, or the one set in
+`[session] shell`. Quitting termos logs you out. This changes the shell
+for SSH logins too; if you do not want that, use way 1.
+
+### What `--session` does
+
+`--session` (also on whenever termos is started as a login shell) means:
+
+- A mistake in the config file does not stop termos, so it cannot lock
+  you out of the TTY: termos starts with the defaults and shows the error
+  on the bottom bar. `termos --check-config` shows the whole message.
+- termos opens windows in your home directory if it was started in `/`.
+- On shutdown, reboot or a hang-up of the TTY, termos closes every window
+  (the programs get a hang-up, as when a terminal closes) and puts the
+  console back.
 
 ### Moving between TTYs
 

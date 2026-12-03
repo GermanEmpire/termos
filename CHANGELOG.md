@@ -1,31 +1,22 @@
 # Changelog
 
-## 0.0.6: system service
+## 0.0.6: login session
 
-- A login screen for termos on a TTY: `termos-login@.service` runs greetd
-  on one TTY (not as the display manager, so GDM keeps its place) with a
-  greeter (tuigreet when installed, else agreety from greetd). After you
-  log in, termos starts as you; quitting termos logs you out and the login
-  screen comes back. termos never runs as root, and greetd does PAM.
-- `sudo termos-service enable tty3` sets it up and writes
-  `/etc/termos/greetd-tty3.toml`. Options: `--switch` (show that TTY at
-  boot), `--autologin USER` (log in once per boot without a password),
-  `--greeter CMD` (another login screen, e.g. a termos-styled one later),
-  `--now`. Also `disable` and `status`.
+- termos can start when you log in on a TTY: put `exec termos --session`
+  in `~/.bash_profile` for one TTY, or make termos your login shell
+  (`chsh -s /usr/bin/termos`). Quitting termos logs you out. The README
+  covers both.
 - `--session`: a broken config file shows its error on the bottom bar and
-  termos starts with the defaults, instead of stopping. On by itself when
-  termos is a login shell, and used by the login screen.
-- termos works as a login shell (`chsh -s /usr/bin/termos`): windows run
-  a real shell, never termos again. New `[session] shell` setting picks
-  it (empty: `$SHELL`, or `/bin/bash` when `$SHELL` is termos). As a
+  termos starts with the defaults, instead of stopping, so it cannot lock
+  you out of the TTY. On by itself when termos is a login shell. As a
   session, windows open in your home directory when termos starts in `/`.
+- As a login shell, windows run a real shell, never termos again. New
+  `[session] shell` setting picks it (empty: `$SHELL`, or `/bin/bash`
+  when `$SHELL` is termos).
 - New `redraw` key (`Ctrl-l` after the prefix) draws the whole screen
   again, for when kernel messages wrote over it on the console.
-- A `.deb` package: `cargo deb` builds it with `termos`, `termos-service`,
-  the unit and the docs, recommends greetd and adds termos to
-  `/etc/shells`. CI builds it on every pull request.
-- The README covers the three ways to start termos at login: the login
-  screen, the login shell and `~/.bash_profile`.
+- A `.deb` package: `cargo deb` builds it with `termos` and the docs, and
+  adds termos to `/etc/shells`. CI builds it on every pull request.
 
 ## 0.0.5: menus
 
