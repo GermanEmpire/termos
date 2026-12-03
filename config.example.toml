@@ -196,12 +196,19 @@ quit = "Q"                   # quit termos, closing every window
 
 [colors]
 # The colour scheme: a file in the colors/ directory next to this file,
-# named here without .toml. termos writes two there on its first run:
+# named here without .toml. termos writes these there on its first run:
 #   "default"      cyan and yellow on blue bars
 #   "black-white"  no colour: black, white, grey, bold and reverse video
+#   "purple"       violet bars, pink-violet focus, gold highlights
+#   "green"        green bars, bright green focus, lime highlights
+#   "blue"         deep blue bars, sky-blue focus, aqua highlights
+#   "red"          dark red bars, bright red focus, amber highlights
+#   "orange"       rust bars, orange focus, sky-blue highlights
+#   "yellow"       gold bars with dark text, yellow focus, rust highlights
+#   "cyan"         teal bars, aqua focus, pink highlights
 # To make your own, copy one to colors/<name>.toml, change it, and put
-# its name here. Without the file, termos uses its own copy of "default"
-# or "black-white".
+# its name here. Without the file, termos uses its own copy of the
+# scheme of that name.
 scheme = "default"
 
 # Any colour entry from the scheme files can also go here, and wins over

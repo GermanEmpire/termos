@@ -1,0 +1,41 @@
+# termos colour scheme "orange": rust bars, orange focus and sky-blue highlights.
+#
+# Pick it with `scheme = "orange"` under [colors] in config.toml. The
+# colours are #rrggbb; termos fits them to the terminal, so on a bare
+# Linux console (16 colours) each one becomes the nearest of those.
+#
+# Each entry is a colour for the text, or a table with any of fg, bg,
+# bold, reverse; see colors/default.toml for the full description.
+
+border = "#8c8070"                                    # unfocused window frames
+border_focused = { fg = "#ff9a2e", bold = true }      # the focused window's frame
+title = {}                                            # unfocused window titles
+title_focused = { fg = "black", bg = "#ff9a2e", bold = true }  # the focused window's title
+badge = { fg = "#4cc9f0", bold = true }               # "Ctrl-a" on the title while it waits
+bar = { fg = "#fff0e0", bg = "#b45309" }              # the shortcut bar
+bar_key = { fg = "#4cc9f0", bold = true }             # keys on the shortcut bar
+bar_armed = { fg = "black", bg = "#4cc9f0", bold = true }  # the bar's start while termos waits for a key
+top_bar = { fg = "#fff0e0", bg = "#b45309" }          # the workspace bar along the top
+workspace_empty = "#8c8070"                           # a workspace with no windows
+workspace_occupied = { fg = "#4cc9f0", bold = true }  # a workspace with windows
+workspace_active = { fg = "black", bg = "#ff9a2e", bold = true }  # the workspace on screen
+mode = { fg = "black", bg = "#4cc9f0", bold = true }  # the mode indicator on the top bar
+clock = { fg = "#4cc9f0", bold = true }               # the clock on the top bar
+cpu = "#fff0e0"                                       # the cpu module on the top bar
+ram = "#fff0e0"                                       # the ram module
+storage = "#fff0e0"                                   # the storage module
+network = "#fff0e0"                                   # the network module
+battery = "#fff0e0"                                   # the battery module
+volume = "#fff0e0"                                    # the volume module
+volume_muted = "#8c8070"                              # the volume module while muted
+bar_warning = { fg = "white", bg = "#d7263d", bold = true }  # a module past its warn level, or offline
+wallpaper = "#ff9a2e"                                 # the desktop's picture
+
+# Menus, such as the app launcher.
+menu = {}                                             # the menu's text and background
+menu_border = { fg = "#ff9a2e", bold = true }         # its frame and the "> " prompt
+menu_title = { fg = "black", bg = "#ff9a2e", bold = true }  # the title on its frame
+menu_selected = { fg = "black", bg = "#ff9a2e", bold = true }  # the picked line
+menu_detail = "#8c8070"                               # the grey text on the right
+menu_error = { fg = "red", bold = true }              # e.g. "cannot run foo"
+menu_icon = "#ff9a2e"                                 # the picked app's icon
