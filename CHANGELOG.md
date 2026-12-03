@@ -19,15 +19,23 @@
   `Tab` cycles through tiled and floating windows alike.
 - Workspaces 1 to 9: `Ctrl-a 1` ... `Ctrl-a 9` switches, and `Ctrl-a m`
   then a number sends the focused window there. Windows on other
-  workspaces keep running. An empty workspace says how to open a shell,
-  and termos quits only when no workspace has a window left.
+  workspaces keep running.
 - The shortcut bar lists the new keys, shows the workspaces in use on its
   right (the current one highlighted) and `zoom` while zoomed, and changes
   to the resize or send-to keys in those modes.
+- termos starts on an empty desktop instead of opening a shell (give it
+  a command, as in `termos -- htop`, to start with that in a window), and
+  keeps running when the last window closes. `Ctrl-a q` quits.
+- ASCII wallpaper: the empty desktop shows the text from
+  `~/.config/termos/wallpaper.txt` (set `[desktop] wallpaper` to use
+  another file), centred, and cut evenly on all sides when the screen is
+  smaller than the picture. Without the file it shows `termos`. It also
+  shows behind floating windows when nothing is tiled.
 - New config keys: `move_left`, `move_down`, `move_up`, `move_right`,
   `resize`, `zoom`, `toggle_floating`, `workspaces` (a list, one key per
   workspace) and `send_to_workspace`; new colours `workspace` and
-  `workspace_active`. All are in the default config. An existing config
+  `workspace_active` and `wallpaper`; and `[desktop] wallpaper`. All are
+  in the default config. An existing config
   file keeps working and gets the new keys at their defaults.
 
 ## 0.0.3: configuration

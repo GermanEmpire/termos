@@ -46,8 +46,6 @@ enum AppEvent {
 
 /// Why the loop ended.
 enum Exit {
-    /// The last window's program exited with this code.
-    Child(u32),
     Quit,
     Signal,
     HostClosed(String),
@@ -55,10 +53,11 @@ enum Exit {
 
 type HostTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 
-/// Run termos with a first window running `argv` (or the user's shell)
-/// until the last window closes. Returns the exit code termos should exit
-/// with.
-pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
+/// Run termos until it is told to quit. It starts on an empty desktop
+/// showing the wallpaper, or with a first window running `argv` when that
+/// is not empty, and keeps running when the last window closes. Returns
+/// the exit code termos should exit with.
+pub async fn run(argv: Vec<String>, config: Config, wallpaper: Vec<String>) -> Result<i32> {
     let info = HostInfo::from_env();
     let depth = ColorDepth::from_env();
     let hints = HintBar::new(&config.keys);
@@ -83,6 +82,7 @@ pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
         bar: None,
         router: Router::new(config.keys),
         hints,
+        wallpaper,
         theme,
         info,
         depth,
@@ -90,7 +90,9 @@ pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
         tx,
     };
     app.set_screen(cols, rows);
-    app.open_window(&argv, None)?;
+    if !argv.is_empty() {
+        app.open_window(&argv, None)?;
+    }
 
     let mut dirty = true;
     let mut last_draw = Instant::now() - FRAME;
@@ -122,11 +124,8 @@ pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
                 dirty = true;
             }
             AppEvent::Pty(_, PtyEvent::Closed) => {}
-            AppEvent::Pty(id, PtyEvent::Exited(code)) => {
+            AppEvent::Pty(id, PtyEvent::Exited(_)) => {
                 app.close_window(id);
-                if app.all_closed() {
-                    break Exit::Child(code);
-                }
                 dirty = true;
             }
             AppEvent::Host(HostEvent::Key(key)) => {
@@ -134,12 +133,7 @@ pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
                 match app.router.key(key, mode) {
                     Action::Write(bytes) => app.write_focused(&bytes),
                     Action::Command(Command::Quit) => break Exit::Quit,
-                    Action::Command(cmd) => {
-                        app.command(cmd, &mut host);
-                        if app.all_closed() {
-                            break Exit::Quit;
-                        }
-                    }
+                    Action::Command(cmd) => app.command(cmd, &mut host),
                     Action::None => {}
                 }
                 // The prefix badge comes and goes with key presses.
@@ -176,7 +170,6 @@ pub async fn run(argv: Vec<String>, config: Config) -> Result<i32> {
     drop(host);
     drop(guard);
     Ok(match exit {
-        Exit::Child(code) => code as i32,
         Exit::Quit => 0,
         Exit::Signal => 143,
         Exit::HostClosed(err) => anyhow::bail!("lost the terminal: {err}"),
@@ -205,6 +198,8 @@ struct App {
     router: Router,
     /// What the shortcut bar lists, from the key bindings.
     hints: HintBar,
+    /// The lines of the wallpaper, shown where no tiled window is.
+    wallpaper: Vec<String>,
     theme: Theme,
     info: HostInfo,
     depth: ColorDepth,
@@ -231,11 +226,6 @@ impl App {
 
     fn ws_mut(&mut self) -> &mut Workspace {
         &mut self.workspaces[self.current]
-    }
-
-    /// No window is left on any workspace.
-    fn all_closed(&self) -> bool {
-        self.workspaces.iter().all(Workspace::is_empty)
     }
 
     fn focused(&self) -> Option<&Window> {
@@ -437,13 +427,14 @@ impl App {
             Mode::Resize => Some("resize"),
             Mode::SendTo => Some("send to"),
         };
-        let empty = ws.is_empty();
+        // The wallpaper shows wherever no tiled window covers the screen.
+        let bare = !ws.has_tiled() && !ws.is_zoomed();
         let bar_state = self.bar_state();
         let mut cursor = None;
         host.draw(|frame| {
             let buf = frame.buffer_mut();
-            if empty {
-                render::draw_empty(&self.hints, self.current as u8 + 1, self.area, buf);
+            if bare {
+                render::draw_wallpaper(&self.wallpaper, self.theme.wallpaper, self.area, buf);
             }
             for (&(id, rect), &float) in rects.iter().zip(&floating) {
                 let Some(window) = self.windows.get(&id) else {

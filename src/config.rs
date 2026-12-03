@@ -29,8 +29,101 @@ pub const EXAMPLE: &str = include_str!("../config.example.toml");
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub desktop: Desktop,
     pub keys: Keymap,
     pub colors: Theme,
+}
+
+/// The empty desktop.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Desktop {
+    /// A text file whose contents are drawn centred on the empty desktop.
+    /// Relative to the config file's directory; `~/` means the home
+    /// directory.
+    pub wallpaper: String,
+}
+
+impl Default for Desktop {
+    fn default() -> Self {
+        Self {
+            wallpaper: "wallpaper.txt".into(),
+        }
+    }
+}
+
+/// What the desktop shows without a wallpaper file.
+pub const DEFAULT_WALLPAPER: &str = "termos";
+
+impl Desktop {
+    /// Where the wallpaper file is. `config_dir` is the config file's
+    /// directory, for a relative path.
+    pub fn wallpaper_path(&self, config_dir: Option<&Path>) -> Option<PathBuf> {
+        let name = self.wallpaper.trim();
+        if name.is_empty() {
+            return None;
+        }
+        if let Some(rest) = name.strip_prefix("~/") {
+            let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
+            return Some(PathBuf::from(home).join(rest));
+        }
+        let path = Path::new(name);
+        if path.is_absolute() {
+            Some(path.to_path_buf())
+        } else {
+            Some(config_dir?.join(path))
+        }
+    }
+
+    /// The wallpaper's lines: the file's, or `termos` when there is no
+    /// file. A file that is there but cannot be read is an error.
+    pub fn load_wallpaper(&self, config_dir: Option<&Path>) -> Result<Vec<String>> {
+        let Some(path) = self.wallpaper_path(config_dir) else {
+            return Ok(wallpaper_lines(DEFAULT_WALLPAPER));
+        };
+        match std::fs::read(&path) {
+            Ok(bytes) => Ok(wallpaper_lines(&String::from_utf8_lossy(&bytes))),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                Ok(wallpaper_lines(DEFAULT_WALLPAPER))
+            }
+            Err(err) => {
+                Err(err).with_context(|| format!("reading the wallpaper {}", path.display()))
+            }
+        }
+    }
+}
+
+/// Split wallpaper text into lines: tabs become spaces (to the next
+/// multiple of 8), control characters go, and blank lines at the top and
+/// bottom are dropped so the picture itself is centred.
+pub fn wallpaper_lines(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = text
+        .lines()
+        .map(|line| {
+            let mut out = String::new();
+            let mut col = 0;
+            for c in line.chars() {
+                if c == '\t' {
+                    let n = 8 - col % 8;
+                    out.extend(std::iter::repeat_n(' ', n));
+                    col += n;
+                } else if !c.is_control() {
+                    out.push(c);
+                    col += 1;
+                }
+            }
+            out.trim_end().to_string()
+        })
+        .collect();
+    while lines.last().is_some_and(|l| l.is_empty()) {
+        lines.pop();
+    }
+    let first = lines
+        .iter()
+        .position(|l| !l.is_empty())
+        .unwrap_or(lines.len());
+    lines.drain(..first);
+    lines
 }
 
 impl Config {
@@ -518,6 +611,8 @@ pub struct Theme {
     pub workspace: Style,
     #[serde(deserialize_with = "style")]
     pub workspace_active: Style,
+    #[serde(deserialize_with = "style")]
+    pub wallpaper: Style,
 }
 
 impl Default for Theme {
@@ -540,6 +635,7 @@ impl Default for Theme {
                 .fg(Color::Black)
                 .bg(Color::Cyan)
                 .add_modifier(bold),
+            wallpaper: Style::new(),
         }
     }
 }
@@ -558,6 +654,7 @@ impl Theme {
             &mut self.bar_armed,
             &mut self.workspace,
             &mut self.workspace_active,
+            &mut self.wallpaper,
         ] {
             style.fg = style.fg.map(|c| color::fit(c, depth));
             style.bg = style.bg.map(|c| color::fit(c, depth));
@@ -936,6 +1033,43 @@ mod tests {
         std::fs::write(&path, "[keys]\nprefix = \"Ctrl-b\"\n").unwrap();
         assert!(write_default(&path).is_err());
         assert!(std::fs::read_to_string(&path).unwrap().contains("Ctrl-b"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn wallpaper_text() {
+        assert_eq!(
+            wallpaper_lines("\n\n  /\\  \r\n\t|\n\n"),
+            vec!["  /\\".to_string(), "        |".to_string()]
+        );
+        assert!(wallpaper_lines("\n \n").is_empty());
+    }
+
+    #[test]
+    fn wallpaper_file() {
+        let dir = std::env::temp_dir().join(format!("termos-wall-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let desktop = Desktop::default();
+        // No file: just the name.
+        assert_eq!(desktop.load_wallpaper(Some(&dir)).unwrap(), vec!["termos"]);
+        std::fs::write(dir.join("wallpaper.txt"), " _\n|_|\n").unwrap();
+        assert_eq!(
+            desktop.load_wallpaper(Some(&dir)).unwrap(),
+            vec![" _", "|_|"]
+        );
+        let config = Config::parse(&format!(
+            "[desktop]\nwallpaper = \"{}\"\n",
+            dir.join("other.txt").display()
+        ))
+        .unwrap();
+        assert_eq!(
+            config.desktop.wallpaper_path(None),
+            Some(dir.join("other.txt"))
+        );
+        // A directory where the file should be is an error.
+        std::fs::create_dir(dir.join("other.txt")).unwrap();
+        assert!(config.desktop.load_wallpaper(None).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

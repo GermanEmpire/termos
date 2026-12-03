@@ -32,6 +32,11 @@ impl Workspace {
         self.tiled.is_empty() && self.floating.is_empty()
     }
 
+    /// Whether any window is tiled (so the wallpaper is covered).
+    pub fn has_tiled(&self) -> bool {
+        !self.tiled.is_empty()
+    }
+
     pub fn contains(&self, id: WindowId) -> bool {
         self.windows().contains(&id)
     }

@@ -4,7 +4,7 @@
 use alacritty_terminal::term::cell::Flags;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Modifier;
+use ratatui::style::{Modifier, Style};
 use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Widget};
@@ -314,29 +314,33 @@ pub fn draw_hints(hints: &HintBar, state: &BarState, theme: &Theme, area: Rect, 
     Line::from(spans).render(left, buf);
 }
 
-/// What an empty workspace shows: where to start.
-pub fn draw_empty(hints: &HintBar, workspace: u8, area: Rect, buf: &mut Buffer) {
-    let new = hints
-        .hints
+/// Draw the wallpaper centred on `area`. A picture bigger than the area is
+/// cut evenly on both sides (and top and bottom), so its middle stays in
+/// the middle at any screen size.
+pub fn draw_wallpaper(lines: &[String], style: Style, area: Rect, buf: &mut Buffer) {
+    let char_width = |c: char| Line::from(c.to_string()).width() as i32;
+    let width = lines
         .iter()
-        .find(|(_, what)| what == "new")
-        .map(|(k, _)| format!("{} {}", hints.prefix, k));
-    let lines = [
-        format!("Workspace {workspace} is empty."),
-        match new {
-            Some(keys) => format!("Press {keys} to open a shell."),
-            None => String::new(),
-        },
-    ];
-    let top = area.y + area.height.saturating_sub(lines.len() as u16) / 2;
-    for (i, text) in lines.iter().enumerate() {
-        let y = top + i as u16;
-        if y >= area.bottom() {
-            break;
+        .map(|l| Line::from(l.as_str()).width())
+        .max()
+        .unwrap_or(0) as i32;
+    let height = lines.len() as i32;
+    let left = area.x as i32 + (area.width as i32 - width) / 2;
+    let top = area.y as i32 + (area.height as i32 - height) / 2;
+    for (row, line) in lines.iter().enumerate() {
+        let y = top + row as i32;
+        if y < area.y as i32 || y >= area.bottom() as i32 {
+            continue;
         }
-        let w = (Line::from(text.as_str()).width() as u16).min(area.width);
-        let x = area.x + (area.width - w) / 2;
-        Line::from(text.as_str()).render(Rect::new(x, y, w, 1), buf);
+        let mut x = left;
+        for c in line.chars() {
+            let w = char_width(c);
+            // Only characters that fit whole.
+            if x >= area.x as i32 && x + w <= area.right() as i32 && w > 0 {
+                buf[(x as u16, y as u16)].set_char(c).set_style(style);
+            }
+            x += w;
+        }
     }
 }
 
@@ -580,13 +584,30 @@ mod tests {
         assert_eq!(buf[(34, 0)].bg, Color::Blue);
     }
 
-    #[test]
-    fn empty_workspace_says_how_to_start() {
-        let area = Rect::new(0, 0, 40, 4);
+    fn wall(lines: &[&str], width: u16, height: u16) -> Buffer {
+        let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        let area = Rect::new(0, 0, width, height);
         let mut buf = Buffer::empty(area);
-        draw_empty(&HintBar::new(&Keymap::default()), 2, area, &mut buf);
-        assert_eq!(row(&buf, 1).trim(), "Workspace 2 is empty.");
-        assert_eq!(row(&buf, 2).trim(), "Press Ctrl-a Enter to open a shell.");
+        draw_wallpaper(&lines, Style::new(), area, &mut buf);
+        buf
+    }
+
+    #[test]
+    fn wallpaper_is_centred() {
+        let buf = wall(&["termos"], 10, 3);
+        assert_eq!(row(&buf, 0), "          ");
+        assert_eq!(row(&buf, 1), "  termos  ");
+        // Lines keep their shape: the block is centred, not each line.
+        let buf = wall(&["/\\", "|__|"], 8, 2);
+        assert_eq!(row(&buf, 0), "  /\\    ");
+        assert_eq!(row(&buf, 1), "  |__|  ");
+    }
+
+    #[test]
+    fn big_wallpaper_is_cut_evenly() {
+        let buf = wall(&["abcdefgh", "12345678", "ABCDEFGH", "........"], 4, 2);
+        assert_eq!(row(&buf, 0), "3456");
+        assert_eq!(row(&buf, 1), "CDEF");
     }
 
     #[test]

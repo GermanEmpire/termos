@@ -7,7 +7,8 @@ termos works inside a normal terminal emulator and on a bare Linux TTY.
 **Status: version 0.0.4 (window controls).** termos takes over the
 terminal and shows each program in its own tiled or floating window, with
 its own PTY and terminal emulator, on nine workspaces. Windows can be
-moved, resized and zoomed. It exits when the last window closes. Colours
+moved, resized and zoomed. It starts on an empty desktop with an ASCII
+wallpaper and runs until you quit it. Colours
 and keys come from a config file. Menus and the systemd unit come in
 later versions. See [CHANGELOG.md](CHANGELOG.md).
 
@@ -15,8 +16,8 @@ later versions. See [CHANGELOG.md](CHANGELOG.md).
 
 ```sh
 cargo build --release
-./target/release/termos            # runs $SHELL
-./target/release/termos -- htop    # runs a given program in the first window
+./target/release/termos            # starts on the empty desktop
+./target/release/termos -- htop    # starts with a program in the first window
 ```
 
 Press `Ctrl-a`, then a key (these are the defaults; see
@@ -50,7 +51,19 @@ within the layer that has it, and `o`/`Tab` goes through every window on
 the workspace. While a window is zoomed, `o`/`Tab` flips through the
 windows one at a time. The bar shows the workspaces that have windows on
 its right, with the current one highlighted. Programs on other workspaces
-keep running.
+keep running. termos keeps running when the last window closes; quit it
+with `Ctrl-a q`.
+
+## Wallpaper
+
+The empty desktop shows a picture from a text file,
+`~/.config/termos/wallpaper.txt` by default (set `wallpaper` under
+`[desktop]` in the config to use another file). Any plain text works. It
+is drawn centred, keeping its shape, and when the screen is smaller than
+the picture it is cut evenly from both sides, so its middle stays in view.
+Tabs count as spaces to the next multiple of 8, and blank lines at the top
+and bottom are ignored. Without the file the desktop shows `termos`. Its
+colour is `wallpaper` under `[colors]`.
 
 Window frames use Unicode lines in a UTF-8 locale and `+-|` otherwise (for
 example on a Linux console without a UTF-8 locale). Set `TERMOS_BORDERS` to
@@ -99,8 +112,8 @@ to nine keys, the first for workspace 1. Resize mode uses the focus keys
 for its directions.
 
 Colour entries are `border`, `border_focused`, `title`, `title_focused`,
-`badge`, `bar`, `bar_key`, `bar_armed`, `workspace` and
-`workspace_active`. Each is a colour for the text,
+`badge`, `bar`, `bar_key`, `bar_armed`, `workspace`, `workspace_active`
+and `wallpaper`. Each is a colour for the text,
 or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
 (`black` ... `white`, `light-red`, `dark-gray`, `default`), palette
 numbers 0-255, or `#rrggbb`; termos fits them to the terminal, so a bare

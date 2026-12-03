@@ -1,8 +1,9 @@
 //! termos: a keyboard-first window manager for terminal apps.
 //!
-//! Version 0.0.3: configuration. termos takes over the terminal it runs in and
-//! shows each program in its own tiled window, each with its own PTY and
-//! terminal emulator (alacritty_terminal), until the last window closes.
+//! Version 0.0.4: window controls. termos takes over the terminal it runs
+//! in and shows each program in its own tiled or floating window, each with
+//! its own PTY and terminal emulator (alacritty_terminal), on nine
+//! workspaces over an ASCII wallpaper, until it is told to quit.
 
 mod app;
 mod color;
@@ -20,8 +21,9 @@ termos - a window manager for terminal apps
 
 Usage: termos [OPTIONS] [--] [COMMAND [ARGS...]]
 
-Runs COMMAND (default: $SHELL) in the first window. New windows run
-$SHELL. termos exits when the last window closes.
+Starts on an empty desktop with the wallpaper, or with COMMAND in the
+first window when one is given. New windows run $SHELL. termos keeps
+running when the last window closes; Ctrl-a q quits.
 
 Default keys (press Ctrl-a, then the key; change them in the config file):
   Enter, c        open a new window next to the focused one
@@ -49,7 +51,9 @@ Options:
 Config file:
   $XDG_CONFIG_HOME/termos/config.toml, else ~/.config/termos/config.toml.
   It sets the colours and every key, including the prefix. termos creates
-  it with the commented defaults the first time it runs.
+  it with the commented defaults the first time it runs. The wallpaper is
+  wallpaper.txt next to it (any text, drawn centred); without one the
+  desktop shows \"termos\".
 
 Environment:
   TERMOS_COLORS   force the host colour depth: 16, 256 or truecolor
@@ -110,6 +114,17 @@ fn main() {
             std::process::exit(1);
         }
     };
+    let config_dir = config_path
+        .clone()
+        .or_else(config::Config::default_path)
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let wallpaper = match config.desktop.load_wallpaper(config_dir.as_deref()) {
+        Ok(lines) => lines,
+        Err(err) => {
+            eprintln!("termos: {err:#}");
+            std::process::exit(1);
+        }
+    };
     if check_only {
         match config_path.or_else(config::Config::default_path) {
             Some(path) if path.exists() => println!("termos: {} is fine", path.display()),
@@ -129,7 +144,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let result = runtime.block_on(app::run(argv, config));
+    let result = runtime.block_on(app::run(argv, config, wallpaper));
     // Reader threads may still be blocked on the PTY or the keyboard; do not
     // wait for them.
     runtime.shutdown_background();
