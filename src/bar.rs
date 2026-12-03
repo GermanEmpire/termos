@@ -1,6 +1,8 @@
 //! The top bar's modules: what `[bar]` in the config says goes where, and
 //! the readings behind the system modules (CPU, RAM, storage, network,
-//! battery), taken from `/proc`, `/sys` and `statvfs` on Linux.
+//! battery), taken from `/proc`, `/sys` and `statvfs` on Linux, and the
+//! sound volume, from whichever of `wpctl` (PipeWire), `pactl`
+//! (PulseAudio) and `amixer` (ALSA) works.
 //!
 //! `[bar]` lists modules under `left`, `center` and `right`; each list is
 //! drawn left to right in the order written, and a module in no list is
@@ -31,10 +33,12 @@ pub enum Module {
     Network,
     #[serde(alias = "bat")]
     Battery,
+    #[serde(alias = "audio", alias = "sound", alias = "vol")]
+    Volume,
 }
 
 impl Module {
-    pub const ALL: [Module; 8] = [
+    pub const ALL: [Module; 9] = [
         Module::Workspaces,
         Module::Mode,
         Module::Clock,
@@ -43,6 +47,7 @@ impl Module {
         Module::Storage,
         Module::Network,
         Module::Battery,
+        Module::Volume,
     ];
 
     pub fn name(self) -> &'static str {
@@ -55,6 +60,7 @@ impl Module {
             Module::Storage => "storage",
             Module::Network => "network",
             Module::Battery => "battery",
+            Module::Volume => "volume",
         }
     }
 
@@ -62,7 +68,12 @@ impl Module {
     pub fn is_system(self) -> bool {
         matches!(
             self,
-            Module::Cpu | Module::Ram | Module::Storage | Module::Network | Module::Battery
+            Module::Cpu
+                | Module::Ram
+                | Module::Storage
+                | Module::Network
+                | Module::Battery
+                | Module::Volume
         )
     }
 }
@@ -92,6 +103,7 @@ pub struct BarConfig {
     pub storage: StorageOptions,
     pub network: NetworkOptions,
     pub battery: BatteryOptions,
+    pub volume: VolumeOptions,
 }
 
 impl Default for BarConfig {
@@ -106,6 +118,7 @@ impl Default for BarConfig {
                 Module::Storage,
                 Module::Network,
                 Module::Battery,
+                Module::Volume,
                 Module::Clock,
             ],
             separator: String::new(),
@@ -116,6 +129,7 @@ impl Default for BarConfig {
             storage: StorageOptions::default(),
             network: NetworkOptions::default(),
             battery: BatteryOptions::default(),
+            volume: VolumeOptions::default(),
         }
     }
 }
@@ -186,6 +200,7 @@ format_field!(size_format, "used", "free", "total", "percent");
 format_field!(storage_format, "used", "free", "total", "percent", "path");
 format_field!(network_format, "interface", "ip", "kind");
 format_field!(battery_format, "percent", "status");
+format_field!(volume_format, "percent");
 
 /// `[bar.cpu]`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -299,6 +314,34 @@ impl Default for BatteryOptions {
     }
 }
 
+/// `[bar.volume]`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct VolumeOptions {
+    /// `{percent}`: the default output's volume.
+    #[serde(deserialize_with = "volume_format")]
+    pub format: String,
+    /// The text while the output is muted, in the `volume_muted` colour;
+    /// `{percent}` works here too.
+    #[serde(deserialize_with = "volume_format")]
+    pub muted: String,
+    /// Percent per press of `volume_up` / `volume_down`.
+    pub step: u8,
+    /// `volume_up` stops here, in percent (over 100 amplifies).
+    pub max: u8,
+}
+
+impl Default for VolumeOptions {
+    fn default() -> Self {
+        Self {
+            format: "VOL {percent}%".into(),
+            muted: "VOL muted".into(),
+            step: 5,
+            max: 100,
+        }
+    }
+}
+
 impl BarConfig {
     /// The three sides, left to right.
     pub fn sides(&self) -> [&[Module]; 3] {
@@ -346,6 +389,18 @@ impl BarConfig {
             if warn > 100 {
                 anyhow::bail!("[bar.{name}] warn: {warn} is over 100 (percent)");
             }
+        }
+        if !(1..=100).contains(&self.volume.step) {
+            anyhow::bail!(
+                "[bar.volume] step: {} must be 1 to 100 (percent)",
+                self.volume.step
+            );
+        }
+        if !(1..=150).contains(&self.volume.max) {
+            anyhow::bail!(
+                "[bar.volume] max: {} must be 1 to 150 (percent)",
+                self.volume.max
+            );
         }
         Ok(())
     }
@@ -451,6 +506,9 @@ pub struct Status {
     pub storage: Option<Reading>,
     pub network: Option<Reading>,
     pub battery: Option<Reading>,
+    pub volume: Option<Reading>,
+    /// The sound tool that answered last; tried first next time.
+    mixer: Option<Mixer>,
     /// The CPU counters at the last reading: (busy, total).
     cpu_last: Option<(u64, u64)>,
     /// Seconds since the system modules were last read.
@@ -467,6 +525,7 @@ impl Status {
             Module::Storage => self.storage.as_ref(),
             Module::Network => self.network.as_ref(),
             Module::Battery => self.battery.as_ref(),
+            Module::Volume => self.volume.as_ref(),
             Module::Workspaces | Module::Mode => None,
         }
     }
@@ -475,8 +534,10 @@ impl Status {
     /// as after a config reload.
     pub fn reset(&mut self, config: &BarConfig) {
         let cpu_last = self.cpu_last;
+        let mixer = self.mixer;
         *self = Status {
             cpu_last,
+            mixer,
             ..Status::default()
         };
         self.read(config, true);
@@ -560,8 +621,222 @@ impl Status {
                     && status == Charge::Discharging,
             });
         changed |= set(&mut self.battery, battery);
+        changed |= self.read_volume(config);
         changed
     }
+
+    /// Read the volume now, such as right after a volume key. True when
+    /// its text changed.
+    pub fn read_volume(&mut self, config: &BarConfig) -> bool {
+        let volume = if config.show && config.has(Module::Volume) {
+            self.volume_now().map(|v| volume_reading(&config.volume, v))
+        } else {
+            None
+        };
+        set(&mut self.volume, volume)
+    }
+
+    /// The default output's volume, from the tool that answered last, or
+    /// else the first of wpctl, pactl and amixer that answers. `None`
+    /// when none does: no sound tool, or no sound server running yet.
+    fn volume_now(&mut self) -> Option<Volume> {
+        let order = self
+            .mixer
+            .into_iter()
+            .chain(Mixer::ALL.into_iter().filter(|m| Some(*m) != self.mixer));
+        for mixer in order {
+            if let Some(v) = mixer.read() {
+                self.mixer = Some(mixer);
+                return Some(v);
+            }
+        }
+        self.mixer = None;
+        None
+    }
+
+    /// Turn the volume up or down a step, or mute / unmute, with the tool
+    /// that answers. False when there is none.
+    pub fn change_volume(&mut self, change: VolumeChange, options: &VolumeOptions) -> bool {
+        let Some(now) = self.volume_now() else {
+            return false;
+        };
+        let Some(mixer) = self.mixer else {
+            return false;
+        };
+        let step = options.step;
+        match change {
+            VolumeChange::Up => {
+                // Never down: a volume already over max stays as it is.
+                let target = now
+                    .percent
+                    .saturating_add(step)
+                    .min(options.max.max(now.percent));
+                mixer.set(target)
+            }
+            VolumeChange::Down => mixer.set(now.percent.saturating_sub(step)),
+            VolumeChange::Mute => mixer.toggle_mute(),
+        }
+    }
+}
+
+/// What a volume key does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VolumeChange {
+    Up,
+    Down,
+    /// Mute, or unmute.
+    Mute,
+}
+
+/// The default output's volume in percent, and whether it is muted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Volume {
+    percent: u8,
+    muted: bool,
+}
+
+fn volume_reading(options: &VolumeOptions, v: Volume) -> Reading {
+    let format = if v.muted {
+        &options.muted
+    } else {
+        &options.format
+    };
+    Reading {
+        text: fill(format, |_| v.percent.to_string()),
+        // Drawn in the `volume_muted` colour.
+        warn: v.muted,
+    }
+}
+
+/// A command line tool that reads and sets the volume of the default
+/// output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mixer {
+    /// PipeWire (Ubuntu 22.10 and later).
+    Wpctl,
+    /// PulseAudio, or PipeWire's pulse server.
+    Pactl,
+    /// ALSA's Master control.
+    Amixer,
+}
+
+impl Mixer {
+    const ALL: [Mixer; 3] = [Mixer::Wpctl, Mixer::Pactl, Mixer::Amixer];
+
+    fn read(self) -> Option<Volume> {
+        match self {
+            Mixer::Wpctl => parse_wpctl(&run("wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"])?),
+            Mixer::Pactl => {
+                let percent =
+                    parse_pactl_volume(&run("pactl", &["get-sink-volume", "@DEFAULT_SINK@"])?)?;
+                let muted = parse_pactl_mute(&run("pactl", &["get-sink-mute", "@DEFAULT_SINK@"])?)?;
+                Some(Volume { percent, muted })
+            }
+            Mixer::Amixer => parse_amixer(&run("amixer", &["-M", "get", "Master"])?),
+        }
+    }
+
+    fn set(self, percent: u8) -> bool {
+        match self {
+            Mixer::Wpctl => {
+                let level = format!("{:.2}", f64::from(percent) / 100.0);
+                run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &level])
+            }
+            Mixer::Pactl => run(
+                "pactl",
+                &["set-sink-volume", "@DEFAULT_SINK@", &format!("{percent}%")],
+            ),
+            Mixer::Amixer => run(
+                "amixer",
+                &["-q", "-M", "set", "Master", &format!("{percent}%")],
+            ),
+        }
+        .is_some()
+    }
+
+    fn toggle_mute(self) -> bool {
+        match self {
+            Mixer::Wpctl => run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]),
+            Mixer::Pactl => run("pactl", &["set-sink-mute", "@DEFAULT_SINK@", "toggle"]),
+            Mixer::Amixer => run("amixer", &["-q", "set", "Master", "toggle"]),
+        }
+        .is_some()
+    }
+}
+
+/// Run a short command and return what it printed, or `None` when it is
+/// not installed, fails, or takes over half a second (a sound server that
+/// hangs must not freeze the screen).
+fn run(program: &str, args: &[&str]) -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + Duration::from_millis(500);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(2)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    if !status.success() {
+        return None;
+    }
+    let mut out = String::new();
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    Some(out)
+}
+
+/// `Volume: 0.40` or `Volume: 0.40 [MUTED]`.
+fn parse_wpctl(text: &str) -> Option<Volume> {
+    let rest = text.trim().strip_prefix("Volume:")?;
+    let level: f64 = rest.split_whitespace().next()?.parse().ok()?;
+    Some(Volume {
+        percent: (level * 100.0).round().clamp(0.0, 255.0) as u8,
+        muted: rest.contains("[MUTED]"),
+    })
+}
+
+/// `Volume: front-left: 26214 /  40% / -23.88 dB,   front-right: ...`:
+/// the first channel's percent.
+fn parse_pactl_volume(text: &str) -> Option<u8> {
+    text.split('/')
+        .find_map(|part| part.trim().strip_suffix('%')?.trim().parse::<u16>().ok())
+        .map(|p| p.min(255) as u8)
+}
+
+/// `Mute: yes` or `Mute: no`.
+fn parse_pactl_mute(text: &str) -> Option<bool> {
+    match text.trim().strip_prefix("Mute:")?.trim() {
+        "yes" => Some(true),
+        "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// amixer's `Front Left: Playback 26 [40%] [-30.00dB] [on]`: the first
+/// channel's percent; `[off]` is muted.
+fn parse_amixer(text: &str) -> Option<Volume> {
+    let line = text
+        .lines()
+        .find(|l| l.contains("Playback") && l.contains("%]"))?;
+    let start = line.find('[')? + 1;
+    let percent: u16 = line[start..].split('%').next()?.parse().ok()?;
+    Some(Volume {
+        percent: percent.min(255) as u8,
+        muted: line.contains("[off]"),
+    })
 }
 
 fn set(slot: &mut Option<Reading>, value: Option<Reading>) -> bool {
@@ -850,6 +1125,58 @@ mod tests {
     }
 
     #[test]
+    fn volume_outputs() {
+        let v = |percent, muted| Some(Volume { percent, muted });
+        assert_eq!(parse_wpctl("Volume: 0.40\n"), v(40, false));
+        assert_eq!(parse_wpctl("Volume: 1.25 [MUTED]\n"), v(125, true));
+        assert_eq!(parse_wpctl("Could not connect\n"), None);
+        let pactl = "Volume: front-left: 26214 /  40% / -23.88 dB,   \
+                     front-right: 26214 /  40% / -23.88 dB\n        balance 0.00\n";
+        assert_eq!(parse_pactl_volume(pactl), Some(40));
+        assert_eq!(parse_pactl_mute("Mute: yes\n"), Some(true));
+        assert_eq!(parse_pactl_mute("Mute: no\n"), Some(false));
+        let amixer = "Simple mixer control 'Master',0\n  Capabilities: pvolume pswitch\n  \
+                      Playback channels: Front Left - Front Right\n  Limits: Playback 0 - 65536\n  \
+                      Mono:\n  Front Left: Playback 26214 [40%] [on]\n  \
+                      Front Right: Playback 26214 [40%] [on]\n";
+        assert_eq!(parse_amixer(amixer), v(40, false));
+        assert_eq!(
+            parse_amixer("  Mono: Playback 10 [7%] [-30.00dB] [off]\n"),
+            v(7, true)
+        );
+        let options = VolumeOptions::default();
+        assert_eq!(
+            volume_reading(
+                &options,
+                Volume {
+                    percent: 40,
+                    muted: false
+                }
+            )
+            .text,
+            "VOL 40%"
+        );
+        let muted = volume_reading(
+            &options,
+            Volume {
+                percent: 40,
+                muted: true,
+            },
+        );
+        assert_eq!((muted.text.as_str(), muted.warn), ("VOL muted", true));
+    }
+
+    #[test]
+    fn commands_time_out() {
+        assert_eq!(run("sh", &["-c", "echo hi"]).as_deref(), Some("hi\n"));
+        assert_eq!(run("sh", &["-c", "exit 1"]), None);
+        assert_eq!(run("termos-no-such-program", &[]), None);
+        let start = std::time::Instant::now();
+        assert_eq!(run("sleep", &["5"]), None);
+        assert!(start.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[test]
     fn config_checks() {
         let mut bar = BarConfig::default();
         assert!(bar.check().is_ok());
@@ -863,6 +1190,9 @@ mod tests {
         assert!(bar.check().is_err());
         bar.interval = 1;
         bar.battery.warn = 101;
+        assert!(bar.check().is_err());
+        bar.battery.warn = 15;
+        bar.volume.step = 0;
         assert!(bar.check().is_err());
     }
 

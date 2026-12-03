@@ -527,6 +527,12 @@ impl App {
                 self.reload_config();
                 true
             }
+            Command::Volume(change) => {
+                let ok = self.status.change_volume(change, &self.top_config.volume);
+                // Show the new level at once, not at the next reading.
+                self.status.read_volume(&self.top_config);
+                ok
+            }
             Command::Redraw => {
                 // Forget what is on screen, so the next frame paints every
                 // cell.
@@ -773,6 +779,17 @@ impl App {
                         Module::Storage => text(module, theme.storage),
                         Module::Network => text(module, theme.network),
                         Module::Battery => text(module, theme.battery),
+                        // Muted is no warning: it has its own colour.
+                        Module::Volume => {
+                            status.get(module).filter(|r| !r.text.is_empty()).map(|r| {
+                                let s = if r.warn {
+                                    theme.volume_muted
+                                } else {
+                                    theme.volume
+                                };
+                                render::Segment::Text(&r.text, s)
+                            })
+                        }
                     }
                 };
                 let [left, center, right] = self

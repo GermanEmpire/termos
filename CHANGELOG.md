@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.3: a volume module
+
+- A new `volume` top bar module (or `audio`) shows the default output's
+  volume, `VOL 40%`, and `VOL muted` while it is muted. It is on by
+  default, between battery and the clock.
+- It reads the volume with `wpctl` (PipeWire, Ubuntu's default),
+  `pactl` (PulseAudio) or `amixer` (ALSA), whichever answers first, every
+  `interval` seconds. With none of them, or no sound server running, the
+  module is left off the bar until one answers.
+- `[bar.volume]`: `format` and `muted` text (both with `{percent}`),
+  `step` (5) and `max` (100, up to 150).
+- New keys: `Ctrl-a +` (or `=`) volume up, `Ctrl-a -` volume down,
+  `Ctrl-a M` mute / unmute (`volume_up`, `volume_down`, `volume_mute`
+  under `[keys]`). They work with the module off the bar too, and the bar
+  shows the new level at once.
+- New colours `volume` and `volume_muted` (dark, like an empty
+  workspace).
+- A config.toml written by an older termos lists `right = [...]` without
+  `volume`; add `"volume"` to the list to see it.
+
 ## 0.1.2: a new default wallpaper
 
 - Without a wallpaper file the empty desktop now shows the termos logo,
