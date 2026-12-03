@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.5: no leftover messages after a suspend
+
+- On a TTY, the kernel and systemd print messages straight onto the
+  console while the laptop suspends and wakes, and they stayed on top
+  of termos. termos now notices a resume (the boot-time clock moved on
+  further than the monotonic one) and draws the whole screen again at
+  once, then 2, 5 and 10 seconds later for messages that come late.
+- `Ctrl-a Ctrl-l` (`redraw`) still repaints by hand for anything else
+  that draws over termos.
+
 ## 0.1.3: a volume module
 
 - A new `volume` top bar module (or `audio`) shows the default output's

@@ -48,6 +48,9 @@ enum AppEvent {
     Signal,
     /// A new second on the clock (and a time to read the system).
     Tick,
+    /// Paint the whole screen again: the machine woke from suspend, and
+    /// the kernel or systemd may have written over termos on the console.
+    Repaint,
 }
 
 /// Why the loop ended.
@@ -86,6 +89,7 @@ pub async fn run(
     let (tx, mut rx) = mpsc::unbounded_channel();
     spawn_host_reader(tx.clone())?;
     spawn_signal_handlers(&tx)?;
+    spawn_resume_watch(tx.clone());
 
     let mut app = App {
         windows: HashMap::new(),
@@ -203,6 +207,12 @@ pub async fn run(
             AppEvent::Host(_) => {}
             AppEvent::HostClosed(err) => break Exit::HostClosed(err),
             AppEvent::Signal => break Exit::Signal,
+            AppEvent::Repaint => {
+                // Forget what is on screen, so the next frame paints every
+                // cell, also those someone else wrote over.
+                let _ = host.clear();
+                dirty = true;
+            }
             AppEvent::Tick => {
                 // Draw only when a text changed, e.g. once a minute.
                 if app.status.tick(&app.top_config) {
@@ -886,8 +896,83 @@ fn spawn_host_reader(tx: UnboundedSender<AppEvent>) -> Result<()> {
     Ok(())
 }
 
-/// SIGTERM and SIGHUP (systemd stopping the unit, the TTY hanging up) and
-/// SIGINT (if raw mode ever lets one through) end termos cleanly.
+/// How often to look whether the machine was suspended.
+const RESUME_CHECK: Duration = Duration::from_secs(2);
+/// After a resume, paint everything again now and after these delays:
+/// messages from drivers and services waking up keep coming for a few
+/// seconds.
+const RESUME_REPAINTS: [Duration; 3] = [
+    Duration::from_secs(2),
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+];
+
+/// Watch for the machine waking from suspend and send [`AppEvent::Repaint`]
+/// then. On a TTY the kernel and systemd print straight onto the console
+/// on suspend and resume, over what termos drew, and termos cannot see
+/// that; painting every cell again wipes it.
+fn spawn_resume_watch(tx: UnboundedSender<AppEvent>) {
+    let Some(mut last) = time_suspended() else {
+        return;
+    };
+    tokio::spawn(async move {
+        loop {
+            // Runs on the monotonic clock, which stops while suspended, so
+            // this wakes within RESUME_CHECK of a resume.
+            tokio::time::sleep(RESUME_CHECK).await;
+            let Some(now) = time_suspended() else { return };
+            let slept = now.saturating_sub(last) >= Duration::from_secs(1);
+            last = now;
+            if !slept {
+                continue;
+            }
+            if tx.send(AppEvent::Repaint).is_err() {
+                return;
+            }
+            let mut waited = Duration::ZERO;
+            for at in RESUME_REPAINTS {
+                tokio::time::sleep(at - waited).await;
+                waited = at;
+                if tx.send(AppEvent::Repaint).is_err() {
+                    return;
+                }
+            }
+            // A suspend during those repaints still counts as one.
+            last = time_suspended().unwrap_or(last);
+        }
+    });
+}
+
+/// How long the machine has been suspended since it booted: the boot-time
+/// clock keeps counting through a suspend, the monotonic clock does not.
+/// None where there is no such clock.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn time_suspended() -> Option<Duration> {
+    fn read(clock: libc::clockid_t) -> Option<Duration> {
+        let mut ts = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: ts is a valid timespec for clock_gettime to fill.
+        if unsafe { libc::clock_gettime(clock, &mut ts) } != 0 {
+            return None;
+        }
+        Some(Duration::new(
+            u64::try_from(ts.tv_sec).ok()?,
+            u32::try_from(ts.tv_nsec).ok()?,
+        ))
+    }
+    // Read monotonic first, so the difference never comes out negative.
+    let monotonic = read(libc::CLOCK_MONOTONIC)?;
+    let boot = read(libc::CLOCK_BOOTTIME)?;
+    Some(boot.saturating_sub(monotonic))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn time_suspended() -> Option<Duration> {
+    None
+}
+
 /// Send a tick just after each whole second, so a clock with seconds
 /// stays exact and one without turns over with the minute.
 fn spawn_clock(tx: UnboundedSender<AppEvent>) {
@@ -902,6 +987,8 @@ fn spawn_clock(tx: UnboundedSender<AppEvent>) {
     });
 }
 
+/// SIGTERM and SIGHUP (systemd stopping the unit, the TTY hanging up) and
+/// SIGINT (if raw mode ever lets one through) end termos cleanly.
 fn spawn_signal_handlers(tx: &UnboundedSender<AppEvent>) -> Result<()> {
     for kind in [
         SignalKind::terminate(),
@@ -917,4 +1004,19 @@ fn spawn_signal_handlers(tx: &UnboundedSender<AppEvent>) -> Result<()> {
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn suspended_time_reads_and_never_goes_back() {
+        let first = time_suspended().expect("boot-time clock");
+        let second = time_suspended().expect("boot-time clock");
+        // Nothing suspends between the two reads; allow for clock jitter.
+        assert!(second + Duration::from_millis(50) >= first);
+        assert!(second < first + Duration::from_millis(50));
+    }
 }
