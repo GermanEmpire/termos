@@ -41,16 +41,20 @@ show = true
 #   storage     disk space in use ("disk" works too)
 #   network     the connection and its address ("internet" works too)
 #   battery     the charge; not shown on a machine without a battery
+#   volume      the sound volume, and when it is muted ("audio" works too);
+#               read with wpctl (PipeWire), pactl or amixer, whichever
+#               works; not shown when none does
 # Each has its own table below for its options, and a colour of the same
 # name in the colour scheme (`mode` and `clock` too). CPU, RAM, storage
 # and battery take the `bar_warning` colour past their `warn` level.
 left = ["workspaces"]
 center = ["mode"]
-right = ["cpu", "ram", "storage", "network", "battery", "clock"]
+right = ["cpu", "ram", "storage", "network", "battery", "volume", "clock"]
 # Text drawn between two modules on the same side, such as " " or "|".
 # Each module already has a space on both sides.
 separator = ""
-# Seconds between two readings of cpu, ram, storage, network and battery.
+# Seconds between two readings of cpu, ram, storage, network, battery and
+# volume (the volume keys show the new level at once).
 interval = 2
 
 # In each `format`, {name} is filled in; {{ and }} are a literal brace.
@@ -96,6 +100,17 @@ name = ""
 format = "BAT {percent}%{status}"
 # At or below this percent, on battery, the module turns `bar_warning`.
 warn = 15
+
+[bar.volume]
+# {percent}: the volume of the default output (speakers, headphones).
+format = "VOL {percent}%"
+# The text while it is muted, in the `volume_muted` colour. {percent}
+# works here too.
+muted = "VOL muted"
+# Percent per press of volume_up / volume_down (see [keys]).
+step = 5
+# volume_up stops here, in percent. Up to 150; over 100 amplifies.
+max = 100
 
 [keys]
 # The key that starts every termos command. Press it, then a key below.
@@ -170,6 +185,12 @@ redraw = "Ctrl-l"
 # it without closing any window. A mistake in it shows on the shortcut bar
 # and keeps the settings in force. Only [session] shell needs a restart.
 reload_config = "R"
+
+# The sound volume of the default output, with wpctl, pactl or amixer
+# (whichever works). In toggle mode you can press them in a row.
+volume_up = ["+", "="]
+volume_down = "-"
+volume_mute = "M"            # mute or unmute
 
 quit = "Q"                   # quit termos, closing every window
 

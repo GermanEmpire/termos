@@ -19,7 +19,7 @@ use ratatui::style::{Color, Modifier, Style};
 use serde::Deserialize;
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 
-use crate::bar::BarConfig;
+use crate::bar::{BarConfig, VolumeChange};
 use crate::color::{self, ColorDepth};
 use crate::input::Command;
 use crate::layout::Dir;
@@ -539,6 +539,12 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub reload_config: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub volume_up: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub volume_down: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub volume_mute: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
 }
 
@@ -579,6 +585,9 @@ impl Default for Keymap {
             help: vec![c('?')],
             redraw: vec![Key::new(Char('l'), KeyModifiers::CONTROL)],
             reload_config: vec![Key::plain('R')],
+            volume_up: vec![c('+'), c('=')],
+            volume_down: vec![c('-')],
+            volume_mute: vec![c('M')],
             quit: vec![c('Q')],
         }
     }
@@ -651,6 +660,21 @@ impl Keymap {
             ("help", cmd(C::OpenMenu(MenuKind::Help)), &self.help),
             ("redraw", cmd(C::Redraw), &self.redraw),
             ("reload_config", cmd(C::ReloadConfig), &self.reload_config),
+            (
+                "volume_up",
+                cmd(C::Volume(VolumeChange::Up)),
+                &self.volume_up,
+            ),
+            (
+                "volume_down",
+                cmd(C::Volume(VolumeChange::Down)),
+                &self.volume_down,
+            ),
+            (
+                "volume_mute",
+                cmd(C::Volume(VolumeChange::Mute)),
+                &self.volume_mute,
+            ),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
         ];
@@ -798,6 +822,8 @@ theme_entries!(
     storage,
     network,
     battery,
+    volume,
+    volume_muted,
     bar_warning,
     wallpaper,
     menu,
@@ -845,6 +871,8 @@ impl Default for Theme {
             storage: Style::new(),
             network: Style::new(),
             battery: Style::new(),
+            volume: Style::new(),
+            volume_muted: Style::new().fg(Color::Black),
             bar_warning: Style::new()
                 .fg(Color::White)
                 .bg(Color::Red)

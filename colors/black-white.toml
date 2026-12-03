@@ -29,6 +29,8 @@ ram = {}                                              # the ram module
 storage = {}                                          # the storage module
 network = {}                                          # the network module
 battery = {}                                          # the battery module
+volume = {}                                           # the volume module
+volume_muted = "dark-gray"                            # the volume module while muted
 bar_warning = { fg = "white", bg = "black", bold = true }  # a module past its warn level, or offline
 wallpaper = "default"                                 # the desktop's picture
 

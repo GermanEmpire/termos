@@ -33,6 +33,8 @@ ram = {}                                              # the ram module
 storage = {}                                          # the storage module
 network = {}                                          # the network module
 battery = {}                                          # the battery module
+volume = {}                                           # the volume module
+volume_muted = "black"                                # the volume module while muted
 bar_warning = { fg = "white", bg = "red", bold = true }  # a module past its warn level, or offline
 # The wallpaper's colour, for the whole picture (or the "termos" text when
 # there is no wallpaper file). "default" is the terminal's own text colour;

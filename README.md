@@ -66,8 +66,8 @@ windows one at a time.
 The bar along the top is built from modules: `workspaces` (1 to 9 in
 three colours: the one on screen, the ones with windows, the empty
 ones), `mode` (`TOGGLE MODE`, `RESIZE`, `SEND TO` or `Ctrl-a ...` while
-termos takes your keys), `clock`, `cpu`, `ram`, `storage`, `network` and
-`battery`. `[bar]` lists them on the `left`, `center` and `right`; each
+termos takes your keys), `clock`, `cpu`, `ram`, `storage`, `network`,
+`battery` and `volume`. `[bar]` lists them on the `left`, `center` and `right`; each
 side shows its modules left to right in the order written, and a module
 in no list is off:
 
@@ -84,7 +84,16 @@ Each module has its own table for its options, such as
 `[bar.network] interface = "wlan0"`; CPU, RAM, storage and battery turn
 the `bar_warning` colour past their `warn` level, and the network module
 says `NET offline` without a connection. They read `/proc`, `/sys` and
-the file system every `interval` seconds (2 by default). `show = false`
+the file system every `interval` seconds (2 by default).
+
+The `volume` module shows the default output's volume (`VOL 40%`), or
+`VOL muted` in the `volume_muted` colour. It asks `wpctl` (PipeWire, as
+on Ubuntu), `pactl` (PulseAudio) or `amixer` (ALSA), whichever works,
+and is left off the bar when none does. This works on a bare TTY too:
+PipeWire starts as a user service when you log in. `Ctrl-a +` (or `=`)
+and `Ctrl-a -` turn it up and down by `[bar.volume] step` (5%) up to
+`max` (100%), and `Ctrl-a M` mutes or unmutes; in toggle mode you can
+press them in a row. `show = false`
 hides the bar; the shortcut bar then lists the workspaces in use on its
 right. Every module and option is in
 [config.example.toml](config.example.toml). `bottom_bar = false` hides the shortcut bar completely and
@@ -240,7 +249,7 @@ front. The commands are `new_window`, `close`, `focus_left`,
 `toggle_split`, `move_left`, `move_down`, `move_up`, `move_right`,
 `resize`, `zoom`, `toggle_floating`, `send_to_workspace`,
 `command_mode`, `launcher`, `power`, `windows`, `help`, `redraw`,
-`reload_config`, `quit` and
+`reload_config`, `volume_up`, `volume_down`, `volume_mute`, `quit` and
 `send_prefix`; each takes a key or a list. `workspaces` is a list of up
 to nine keys, the first for workspace 1. Resize mode uses the focus keys
 for its directions.
@@ -278,7 +287,7 @@ it overrides any scheme: delete those lines to use one.)
 Colour entries are `border`, `border_focused`, `title`, `title_focused`,
 `badge`, `bar`, `bar_key`, `bar_armed`, `top_bar`, `workspace_empty`,
 `workspace_occupied`, `workspace_active`, `mode`, `clock`, `cpu`, `ram`,
-`storage`, `network`, `battery`, `bar_warning`, `wallpaper`, and for menus
+`storage`, `network`, `battery`, `volume`, `volume_muted`, `bar_warning`, `wallpaper`, and for menus
 `menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail`,
 `menu_error` and `menu_icon`. Each is a colour for the text,
 or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names

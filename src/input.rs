@@ -55,6 +55,8 @@ pub enum Command {
     /// Read the config file (and its colour scheme and wallpaper) again
     /// and apply it, keeping every window.
     ReloadConfig,
+    /// Turn the sound up or down a step, or mute / unmute it.
+    Volume(crate::bar::VolumeChange),
 }
 
 /// What the router is waiting for.
