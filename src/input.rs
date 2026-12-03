@@ -358,6 +358,25 @@ mod tests {
         encode_key(&key(code, mods), TermMode::empty()).unwrap()
     }
     const NONE: KeyModifiers = KeyModifiers::NONE;
+
+    /// A router where the prefix takes one key, as with
+    /// `prefix_toggles = false`.
+    fn one_shot() -> Router {
+        Router::new(Keymap {
+            prefix_toggles: false,
+            ..Keymap::default()
+        })
+    }
+
+    #[test]
+    fn by_default_the_prefix_toggles() {
+        let mode = TermMode::empty();
+        let mut r = Router::default();
+        r.key(key(KeyCode::Char('a'), CTRL), mode);
+        assert_eq!(r.mode(), Mode::Command);
+        r.key(key(KeyCode::Char('a'), CTRL), mode);
+        assert_eq!(r.mode(), Mode::Normal);
+    }
     const CTRL: KeyModifiers = KeyModifiers::CONTROL;
     const ALT: KeyModifiers = KeyModifiers::ALT;
 
@@ -395,7 +414,7 @@ mod tests {
     #[test]
     fn prefix_routing() {
         let mode = TermMode::empty();
-        let mut r = Router::default();
+        let mut r = one_shot();
         assert_eq!(
             r.key(key(KeyCode::Char('l'), NONE), mode),
             Action::Write(b"l".to_vec())
@@ -425,7 +444,7 @@ mod tests {
     #[test]
     fn window_commands() {
         let mode = TermMode::empty();
-        let mut r = Router::default();
+        let mut r = one_shot();
         let mut after_prefix = |code| {
             r.key(key(KeyCode::Char('a'), CTRL), mode);
             r.key(key(code, NONE), mode)
@@ -462,7 +481,7 @@ mod tests {
     #[test]
     fn window_control_commands() {
         let mode = TermMode::empty();
-        let mut r = Router::default();
+        let mut r = one_shot();
         let mut after_prefix = |code, mods| {
             r.key(key(KeyCode::Char('a'), CTRL), mode);
             r.key(key(code, mods), mode)
@@ -487,7 +506,7 @@ mod tests {
     #[test]
     fn resize_mode_repeats_until_another_key() {
         let mode = TermMode::empty();
-        let mut r = Router::default();
+        let mut r = one_shot();
         r.key(key(KeyCode::Char('a'), CTRL), mode);
         assert_eq!(r.key(key(KeyCode::Char('r'), NONE), mode), Action::None);
         assert_eq!(r.mode(), Mode::Resize);
@@ -517,7 +536,7 @@ mod tests {
     #[test]
     fn send_to_workspace_takes_one_key() {
         let mode = TermMode::empty();
-        let mut r = Router::default();
+        let mut r = one_shot();
         r.key(key(KeyCode::Char('a'), CTRL), mode);
         r.key(key(KeyCode::Char('m'), NONE), mode);
         assert_eq!(r.mode(), Mode::SendTo);
@@ -535,7 +554,7 @@ mod tests {
     #[test]
     fn command_mode_keeps_going_until_esc() {
         let mode = TermMode::empty();
-        let mut r = Router::default();
+        let mut r = one_shot();
         r.key(key(KeyCode::Char('a'), CTRL), mode);
         assert_eq!(r.key(key(KeyCode::Char('t'), NONE), mode), Action::None);
         assert_eq!(r.mode(), Mode::Command);
@@ -587,7 +606,7 @@ mod tests {
     #[test]
     fn command_mode_toggles_off_with_its_key_or_the_prefix() {
         let mode = TermMode::empty();
-        let mut r = Router::default();
+        let mut r = one_shot();
         r.key(key(KeyCode::Char('a'), CTRL), mode);
         r.key(key(KeyCode::Char('t'), NONE), mode);
         r.key(key(KeyCode::Char('t'), NONE), mode);
@@ -648,7 +667,7 @@ mod tests {
     fn configured_keys() {
         let mode = TermMode::empty();
         let keys = crate::config::Config::parse(
-            "[keys]\nprefix = \"Ctrl-b\"\nquit = \"Q\"\nnew_window = \"n\"\nsend_prefix = \"b\"\n",
+            "[keys]\nprefix_toggles = false\nprefix = \"Ctrl-b\"\nquit = \"Q\"\nnew_window = \"n\"\nsend_prefix = \"b\"\n",
         )
         .unwrap()
         .keys;

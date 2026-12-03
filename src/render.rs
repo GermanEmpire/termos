@@ -540,10 +540,18 @@ mod tests {
         }
     }
 
+    /// Keys where the prefix takes one key (`prefix_toggles = false`).
+    fn one_shot() -> Keymap {
+        Keymap {
+            prefix_toggles: false,
+            ..Keymap::default()
+        }
+    }
+
     fn hints(mode: Mode, width: u16) -> Buffer {
         let area = Rect::new(0, 0, width, 1);
         let mut buf = Buffer::empty(area);
-        let bar = HintBar::new(&Keymap::default());
+        let bar = HintBar::new(&one_shot());
         draw_hints(&bar, &state(mode), &Theme::default(), area, &mut buf);
         buf
     }
@@ -551,7 +559,7 @@ mod tests {
     #[test]
     fn hint_bar_follows_the_config() {
         let config = crate::config::Config::parse(
-            "[keys]\nprefix = \"Ctrl-b\"\nnew_window = \"n\"\nclose = []\n\
+            "[keys]\nprefix_toggles = false\nprefix = \"Ctrl-b\"\nnew_window = \"n\"\nclose = []\n\
              focus_left = \"Left\"\nfocus_right = \"Right\"\n\
              move_left = []\nmove_down = []\nmove_up = []\nmove_right = []\n\
              workspaces = [\"F1\", \"F2\", \"F3\"]\n\
@@ -663,7 +671,7 @@ mod tests {
     fn hint_bar_shows_the_workspaces_on_the_right() {
         let area = Rect::new(0, 0, 40, 1);
         let mut buf = Buffer::empty(area);
-        let bar = HintBar::new(&Keymap::default());
+        let bar = HintBar::new(&one_shot());
         let state = BarState {
             mode: Some(Mode::Normal),
             workspaces: vec![(1, false), (3, true)],

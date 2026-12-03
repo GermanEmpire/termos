@@ -25,7 +25,9 @@ Starts on an empty desktop with the wallpaper, or with COMMAND in the
 first window when one is given. New windows run $SHELL. termos keeps
 running when the last window closes; Ctrl-a q quits.
 
-Default keys (press Ctrl-a, then the key; change them in the config file):
+Ctrl-a turns toggle mode on: every key below is then a termos command,
+until Ctrl-a or Esc turns it off. (prefix_toggles = false in the config
+makes Ctrl-a take one key instead.) Default keys, all changeable:
   Enter, c        open a new window next to the focused one
   x               close the focused window
   h j k l         focus the window left, down, up, right (arrows too)
@@ -37,9 +39,9 @@ Default keys (press Ctrl-a, then the key; change them in the config file):
   f               float the focused window, or tile it again
   1 to 9          show that workspace
   m, then 1 to 9  send the focused window to that workspace
-  t               toggle mode: keys are commands without Ctrl-a, until Esc
   q               quit termos, closing every window
-  Ctrl-a, a       send Ctrl-a to the app
+  a               send Ctrl-a to the app
+  Ctrl-a, Esc, t  leave toggle mode
 
 Options:
   -c, --config FILE   read the config from FILE

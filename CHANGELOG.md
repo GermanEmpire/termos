@@ -27,14 +27,15 @@
   the shortcut bar then lists the workspaces in use on its right.
 - The shortcut bar lists the new keys, shows `zoom` while zoomed, and
   changes to the resize or send-to keys in those modes.
-- Toggle mode: `Ctrl-a t` keeps termos listening, so every key is a
+- Toggle mode, now the default: `Ctrl-a` turns it on, and every key is a
   command without `Ctrl-a` first (`h` `j` `k` `l`, `H` `J` `K` `L`, `z`,
-  `1`-`9` ... one after another) until `Esc` turns it off. Keys that are
+  `1`-`9` ... one after another) until `Ctrl-a` or `Esc` turns it off. Keys that are
   not bound do nothing instead of reaching the app. The bar shows
   `TOGGLE MODE` and `Esc leave`, and resize mode or send-to started from it
-  come back to it. The key is `command_mode` in the config. With
-  `prefix_toggles = true` under `[keys]`, the prefix itself turns toggle
-  mode on and off (Esc still leaves).
+  come back to it. `prefix_toggles = false` under `[keys]` brings back the
+  0.0.3 behaviour, where `Ctrl-a` takes one key; toggle mode is then
+  `Ctrl-a t` (`command_mode`). In toggle mode `a` sends `Ctrl-a` to the
+  app.
 - termos starts on an empty desktop instead of opening a shell (give it
   a command, as in `termos -- htop`, to start with that in a window), and
   keeps running when the last window closes. `Ctrl-a q` quits.

@@ -437,7 +437,7 @@ impl Default for Keymap {
         let k = Key::named;
         Self {
             prefix: Key::new(Char('a'), KeyModifiers::CONTROL),
-            prefix_toggles: false,
+            prefix_toggles: true,
             send_prefix: vec![c('a')],
             new_window: vec![k(Enter), c('c')],
             close: vec![c('x')],

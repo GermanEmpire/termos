@@ -22,11 +22,12 @@ top_bar = true
 # "Shift-" in front. Each command takes one key or a list; [] unbinds it.
 prefix = "Ctrl-a"
 
-# true: the prefix turns toggle mode on and off (see command_mode below)
-# instead of taking one key, so every key after it is a termos command
-# until you press the prefix again or Esc. Send the prefix key itself to
-# the app with send_prefix while toggle mode is on.
-prefix_toggles = false
+# true: the prefix turns toggle mode on and off, so every key after it is
+# a termos command until you press the prefix again or Esc. Send the
+# prefix key itself to the app with send_prefix while toggle mode is on.
+# false: the prefix takes one key, as in tmux (toggle mode is then the
+# command_mode key below).
+prefix_toggles = true
 
 # Send the prefix key itself to the app (pressing the prefix twice does too).
 send_prefix = "a"

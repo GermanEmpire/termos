@@ -20,10 +20,13 @@ cargo build --release
 ./target/release/termos -- htop    # starts with a program in the first window
 ```
 
-Press `Ctrl-a`, then a key (these are the defaults; see
-[Configuration](#configuration) to change them). The bar along the bottom of the screen lists
-these keys, and lights up (as does the focused window's title bar) while
-`Ctrl-a` waits for its key. Any other key, such as `Esc`, cancels.
+Press `Ctrl-a` to turn toggle mode on: from then on every key below is a
+termos command, so you can press several in a row, until `Ctrl-a` or
+`Esc` turns it off and keys go to your apps again. The bar along the
+bottom of the screen lists these keys and shows `TOGGLE MODE` while it is
+on. (With `prefix_toggles = false` in the config, `Ctrl-a` takes just one
+key instead, as in tmux. See [Configuration](#configuration) to change
+any key.)
 
 | Key | Action |
 | --- | --- |
@@ -38,9 +41,9 @@ these keys, and lights up (as does the focused window's title bar) while
 | `f` | Float the focused window above the others, or tile it again |
 | `1` to `9` | Show that workspace |
 | `m`, then `1` to `9` | Send the focused window to that workspace |
-| `t` | Toggle mode: every key is a termos command without `Ctrl-a`, until `Esc` (or set `prefix_toggles = true` and `Ctrl-a` itself turns it on and off) |
 | `q` | Quit termos, closing every window |
-| `Ctrl-a` or `a` | Send `Ctrl-a` to the app |
+| `a` | Send `Ctrl-a` to the app |
+| `Ctrl-a`, `Esc` or `t` | Leave toggle mode |
 
 Everything else goes straight to the focused app. A new window splits the
 focused one along its longer side, so opening four shells gives a 2x2-like
