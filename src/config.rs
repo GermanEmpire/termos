@@ -305,8 +305,30 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub toggle_split: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub move_left: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub move_down: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub move_up: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub move_right: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub resize: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub zoom: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub toggle_floating: Vec<Key>,
+    /// One key per workspace: the first switches to workspace 1, and so on.
+    #[serde(deserialize_with = "one_or_many")]
+    pub workspaces: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub send_to_workspace: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
 }
+
+/// The most workspaces there are.
+pub const MAX_WORKSPACES: usize = 9;
 
 impl Default for Keymap {
     fn default() -> Self {
@@ -325,6 +347,15 @@ impl Default for Keymap {
             focus_next: vec![c('o'), k(Tab)],
             focus_prev: vec![Key::new(BackTab, KeyModifiers::SHIFT)],
             toggle_split: vec![c('v')],
+            move_left: vec![c('H'), Key::new(Left, KeyModifiers::SHIFT)],
+            move_down: vec![c('J'), Key::new(Down, KeyModifiers::SHIFT)],
+            move_up: vec![c('K'), Key::new(Up, KeyModifiers::SHIFT)],
+            move_right: vec![c('L'), Key::new(Right, KeyModifiers::SHIFT)],
+            resize: vec![c('r')],
+            zoom: vec![c('z')],
+            toggle_floating: vec![c('f')],
+            workspaces: ('1'..='9').map(c).collect(),
+            send_to_workspace: vec![c('m')],
             quit: vec![c('q')],
         }
     }
@@ -335,14 +366,18 @@ impl Default for Keymap {
 pub enum Binding {
     Command(Command),
     SendPrefix,
+    /// Start resize mode: direction keys resize until another key.
+    ResizeMode,
+    /// Wait for a workspace key, and send the focused window there.
+    SendToWorkspace,
 }
 
 impl Keymap {
     /// Every binding after the prefix, with its name in the config file.
-    pub fn bindings(&self) -> [(&'static str, Binding, &[Key]); 11] {
+    pub fn bindings(&self) -> Vec<(&'static str, Binding, &[Key])> {
         use Command as C;
         let cmd = Binding::Command;
-        [
+        let mut out: Vec<(&'static str, Binding, &[Key])> = vec![
             ("new_window", cmd(C::NewWindow), &self.new_window),
             ("close", cmd(C::Close), &self.close),
             ("focus_left", cmd(C::Focus(Dir::Left)), &self.focus_left),
@@ -360,9 +395,54 @@ impl Keymap {
                 &self.focus_prev,
             ),
             ("toggle_split", cmd(C::ToggleSplit), &self.toggle_split),
+            ("move_left", cmd(C::Move(Dir::Left)), &self.move_left),
+            ("move_down", cmd(C::Move(Dir::Down)), &self.move_down),
+            ("move_up", cmd(C::Move(Dir::Up)), &self.move_up),
+            ("move_right", cmd(C::Move(Dir::Right)), &self.move_right),
+            ("resize", Binding::ResizeMode, &self.resize),
+            ("zoom", cmd(C::Zoom), &self.zoom),
+            (
+                "toggle_floating",
+                cmd(C::ToggleFloating),
+                &self.toggle_floating,
+            ),
+            (
+                "send_to_workspace",
+                Binding::SendToWorkspace,
+                &self.send_to_workspace,
+            ),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
+        ];
+        for (i, key) in self.workspaces.iter().enumerate() {
+            out.push((
+                "workspaces",
+                cmd(C::Workspace(i as u8 + 1)),
+                std::slice::from_ref(key),
+            ));
+        }
+        out
+    }
+
+    /// Which workspace (1 to 9) a key picks, if it is a workspace key.
+    pub fn workspace(&self, event: &KeyEvent) -> Option<u8> {
+        self.workspaces
+            .iter()
+            .position(|k| k.matches(event))
+            .map(|i| i as u8 + 1)
+    }
+
+    /// Which direction a key names, by the focus keys (used in resize mode).
+    pub fn direction(&self, event: &KeyEvent) -> Option<Dir> {
+        [
+            (Dir::Left, &self.focus_left),
+            (Dir::Down, &self.focus_down),
+            (Dir::Up, &self.focus_up),
+            (Dir::Right, &self.focus_right),
         ]
+        .into_iter()
+        .find(|(_, keys)| keys.iter().any(|k| k.matches(event)))
+        .map(|(dir, _)| dir)
     }
 
     /// What a key pressed after the prefix is bound to.
@@ -376,8 +456,14 @@ impl Keymap {
     /// No key may do two things. The prefix pressed twice always sends the
     /// prefix, so it cannot be a command key.
     fn check(&self) -> Result<()> {
-        let mut seen: Vec<(&Key, &str)> = Vec::new();
-        for (name, _, keys) in self.bindings() {
+        if self.workspaces.len() > MAX_WORKSPACES {
+            bail!(
+                "[keys] workspaces: {} keys, but there are only {MAX_WORKSPACES} workspaces",
+                self.workspaces.len()
+            );
+        }
+        let mut seen: Vec<(&Key, &str, Binding)> = Vec::new();
+        for (name, binding, keys) in self.bindings() {
             for key in keys {
                 let event = key.event();
                 if self.prefix.matches(&event) {
@@ -386,13 +472,16 @@ impl Keymap {
                          twice already sends it to the app"
                     );
                 }
-                if let Some((_, other)) = seen.iter().find(|(k, _)| k.matches(&event)) {
-                    if *other == name {
+                if let Some((_, other, b)) = seen.iter().find(|(k, _, _)| k.matches(&event)) {
+                    if *b == binding {
                         continue;
+                    }
+                    if *other == name {
+                        bail!("[keys] {name}: `{key}` is listed twice");
                     }
                     bail!("[keys]: `{key}` is bound to both {other} and {name}");
                 }
-                seen.push((key, name));
+                seen.push((key, name, binding));
             }
         }
         Ok(())
@@ -425,6 +514,10 @@ pub struct Theme {
     pub bar_key: Style,
     #[serde(deserialize_with = "style")]
     pub bar_armed: Style,
+    #[serde(deserialize_with = "style")]
+    pub workspace: Style,
+    #[serde(deserialize_with = "style")]
+    pub workspace_active: Style,
 }
 
 impl Default for Theme {
@@ -442,6 +535,11 @@ impl Default for Theme {
                 .fg(Color::Black)
                 .bg(Color::Yellow)
                 .add_modifier(bold),
+            workspace: Style::new(),
+            workspace_active: Style::new()
+                .fg(Color::Black)
+                .bg(Color::Cyan)
+                .add_modifier(bold),
         }
     }
 }
@@ -458,6 +556,8 @@ impl Theme {
             &mut self.bar,
             &mut self.bar_key,
             &mut self.bar_armed,
+            &mut self.workspace,
+            &mut self.workspace_active,
         ] {
             style.fg = style.fg.map(|c| color::fit(c, depth));
             style.bg = style.bg.map(|c| color::fit(c, depth));
@@ -691,7 +791,7 @@ mod tests {
             keys.lookup(&ev(KeyCode::Char('a'))),
             Some(Binding::SendPrefix)
         );
-        assert_eq!(keys.lookup(&ev(KeyCode::Char('z'))), None);
+        assert_eq!(keys.lookup(&ev(KeyCode::Char('y'))), None);
     }
 
     #[test]
@@ -705,6 +805,56 @@ mod tests {
         assert!(err.to_string().contains("is the prefix key"), "{err}");
         // The same key twice in one list is fine.
         Config::parse("[keys]\nquit = [\"q\", \"q\"]\n").unwrap();
+        // But not for two workspaces.
+        let err = Config::parse("[keys]\nworkspaces = [\"1\", \"1\"]\n").unwrap_err();
+        assert!(err.to_string().contains("listed twice"), "{err}");
+        let err = Config::parse("[keys]\nmove_left = \"h\"\n").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "[keys]: `h` is bound to both focus_left and move_left"
+        );
+    }
+
+    #[test]
+    fn workspace_keys() {
+        let keys = Keymap::default();
+        let ev = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+        assert_eq!(
+            keys.lookup(&ev('3')),
+            Some(Binding::Command(Command::Workspace(3)))
+        );
+        assert_eq!(keys.workspace(&ev('9')), Some(9));
+        assert_eq!(keys.workspace(&ev('0')), None);
+        let config = Config::parse("[keys]\nworkspaces = [\"F1\", \"F2\"]\n").unwrap();
+        assert_eq!(
+            config.keys.workspace(&KeyEvent::from(KeyCode::F(2))),
+            Some(2)
+        );
+        assert_eq!(config.keys.lookup(&ev('3')), None);
+        let too_many = format!("[keys]\nworkspaces = [{}]\n", "\"x\",".repeat(10));
+        assert!(Config::parse(&too_many).is_err());
+    }
+
+    #[test]
+    fn move_keys_need_shift() {
+        let keys = Keymap::default();
+        let ev = |c, m| KeyEvent::new(KeyCode::Char(c), m);
+        assert_eq!(
+            keys.lookup(&ev('H', KeyModifiers::SHIFT)),
+            Some(Binding::Command(Command::Move(Dir::Left)))
+        );
+        assert_eq!(
+            keys.lookup(&ev('h', KeyModifiers::NONE)),
+            Some(Binding::Command(Command::Focus(Dir::Left)))
+        );
+        assert_eq!(
+            keys.lookup(&KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT)),
+            Some(Binding::Command(Command::Move(Dir::Right)))
+        );
+        assert_eq!(
+            keys.direction(&ev('j', KeyModifiers::NONE)),
+            Some(Dir::Down)
+        );
     }
 
     #[test]

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.0.4: window controls
+
+- Move windows: `Ctrl-a` then `H` `J` `K` `L` (or `Shift`-arrows) swaps
+  a tiled window with its neighbour that way, or moves a floating window
+  a step.
+- Resize mode: `Ctrl-a r`, then `l`/`j` (or `Right`/`Down`) make the
+  focused window wider or taller and `h`/`k` (or `Left`/`Up`) narrower or
+  shorter, as often as you like. Any other key, such as `Esc`, ends it.
+  Splits now keep their sizes; new windows in a resized split get an
+  average share.
+- Zoom: `Ctrl-a z` fills the screen with the focused window, and again
+  goes back. While zoomed, `o`/`Tab` flips through the windows one at a
+  time; other window commands end the zoom.
+- Floating windows: `Ctrl-a f` lifts the focused window out of the tiling
+  into a centred window drawn above the others, and back. Floating
+  windows move and resize freely and stay on screen when it shrinks.
+  `Tab` cycles through tiled and floating windows alike.
+- Workspaces 1 to 9: `Ctrl-a 1` ... `Ctrl-a 9` switches, and `Ctrl-a m`
+  then a number sends the focused window there. Windows on other
+  workspaces keep running. An empty workspace says how to open a shell,
+  and termos quits only when no workspace has a window left.
+- The shortcut bar lists the new keys, shows the workspaces in use on its
+  right (the current one highlighted) and `zoom` while zoomed, and changes
+  to the resize or send-to keys in those modes.
+- New config keys: `move_left`, `move_down`, `move_up`, `move_right`,
+  `resize`, `zoom`, `toggle_floating`, `workspaces` (a list, one key per
+  workspace) and `send_to_workspace`; new colours `workspace` and
+  `workspace_active`. All are in the default config. An existing config
+  file keeps working and gets the new keys at their defaults.
+
 ## 0.0.3: configuration
 
 - A config file at `~/.config/termos/config.toml` (or

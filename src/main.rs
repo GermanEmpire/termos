@@ -13,6 +13,7 @@ mod layout;
 mod pane;
 mod pty;
 mod render;
+mod workspace;
 
 const USAGE: &str = "\
 termos - a window manager for terminal apps
@@ -28,6 +29,12 @@ Default keys (press Ctrl-a, then the key; change them in the config file):
   h j k l         focus the window left, down, up, right (arrows too)
   o, Tab          focus the next window (Shift-Tab: previous)
   v               flip the focused split: side by side or stacked
+  H J K L         move the focused window (Shift-arrows too)
+  r               resize mode: h j k l or arrows resize, Esc ends it
+  z               zoom the focused window to fill the screen, or stop
+  f               float the focused window, or tile it again
+  1 to 9          show that workspace
+  m, then 1 to 9  send the focused window to that workspace
   q               quit termos, closing every window
   Ctrl-a, a       send Ctrl-a to the app
 
