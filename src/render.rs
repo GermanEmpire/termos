@@ -10,7 +10,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Widget};
 
 use crate::color::{self, ColorDepth};
-use crate::config::{Key, Keymap, Theme};
+use crate::config::{BarPosition, Key, Keymap, Theme};
 use crate::input::Mode;
 use crate::pane::Pane;
 
@@ -370,16 +370,32 @@ pub struct WorkspaceTag {
     pub active: bool,
 }
 
-/// Draw the workspace bar along `area` (one line): every workspace's
-/// number, coloured by whether it has windows and whether it is on
-/// screen, so it reads on a bare console too. Workspaces that do not fit
-/// are left off from the end.
-pub fn draw_workspace_bar(tags: &[WorkspaceTag], theme: &Theme, area: Rect, buf: &mut Buffer) {
+/// What the top bar shows and where.
+pub struct TopBar<'a> {
+    pub tags: &'a [WorkspaceTag],
+    pub workspaces: BarPosition,
+    /// The clock's text, `None` without a clock.
+    pub clock: Option<&'a str>,
+    pub clock_at: BarPosition,
+}
+
+/// Draw the top bar along `area` (one line): every workspace's number,
+/// coloured by whether it has windows and whether it is on screen (so it
+/// reads on a bare console too), and the clock, each on the left, in the
+/// middle or on the right. When the bar is too narrow, the right side
+/// stays whole, the left is cut at its end, and the middle goes first.
+pub fn draw_top_bar(bar: &TopBar, theme: &Theme, area: Rect, buf: &mut Buffer) {
     Clear.render(area, buf);
     buf.set_style(area, theme.top_bar);
-    let spans: Vec<Span> = tags
-        .iter()
-        .map(|tag| {
+    let mut groups: [Vec<Span>; 3] = Default::default();
+    let slot = |pos: BarPosition| match pos {
+        BarPosition::Left => Some(0),
+        BarPosition::Center => Some(1),
+        BarPosition::Right => Some(2),
+        BarPosition::Off => None,
+    };
+    if let Some(i) = slot(bar.workspaces) {
+        groups[i].extend(bar.tags.iter().map(|tag| {
             let style = if tag.active {
                 theme.workspace_active
             } else if tag.occupied {
@@ -388,9 +404,32 @@ pub fn draw_workspace_bar(tags: &[WorkspaceTag], theme: &Theme, area: Rect, buf:
                 theme.workspace_empty
             };
             Span::styled(format!(" {} ", tag.number), theme.top_bar.patch(style))
-        })
-        .collect();
-    Line::from(spans).render(area, buf);
+        }));
+    }
+    if let (Some(clock), Some(i)) = (bar.clock, slot(bar.clock_at)) {
+        groups[i].push(Span::styled(
+            format!(" {clock} "),
+            theme.top_bar.patch(theme.clock),
+        ));
+    }
+    let [left, middle, right] = groups.map(Line::from);
+    let total = area.width;
+    let width = |line: &Line| line.width().min(u16::MAX as usize) as u16;
+    let (lw, mw, mut rw) = (width(&left), width(&middle), width(&right));
+
+    if rw > total {
+        rw = 0;
+    } else {
+        right.render(Rect::new(area.x + total - rw, area.y, rw, 1), buf);
+    }
+    let lw = lw.min(total - rw);
+    left.render(Rect::new(area.x, area.y, lw, 1), buf);
+    let room = total - rw - lw;
+    if mw > 0 && mw <= room {
+        // Centred on the whole bar, nudged aside if it would cover a side.
+        let x = ((total - mw) / 2).clamp(lw, total - rw - mw);
+        middle.render(Rect::new(area.x + x, area.y, mw, 1), buf);
+    }
 }
 
 /// Draw the wallpaper centred on `area`. A picture bigger than the area is
@@ -732,7 +771,12 @@ mod tests {
                 active: n == 2,
             })
             .collect();
-        draw_workspace_bar(&tags, &Theme::default(), area, &mut buf);
+        draw_top_bar(
+            &bar(&tags, BarPosition::Left, None),
+            &Theme::default(),
+            area,
+            &mut buf,
+        );
         assert_eq!(row(&buf, 0), " 1  2  3  4  5  6  7  8  9    ");
         let fg = |x: u16| buf[(x, 0)].fg;
         assert_eq!(fg(1), Color::Yellow); // occupied
@@ -740,6 +784,111 @@ mod tests {
         assert_eq!(fg(7), Color::Black); // empty
         assert_eq!(fg(10), Color::Yellow);
         assert_eq!(buf[(29, 0)].bg, Color::Blue);
+    }
+
+    fn bar<'a>(
+        tags: &'a [WorkspaceTag],
+        at: BarPosition,
+        clock: Option<(&'a str, BarPosition)>,
+    ) -> TopBar<'a> {
+        TopBar {
+            tags,
+            workspaces: at,
+            clock: clock.map(|c| c.0),
+            clock_at: clock.map_or(BarPosition::Off, |c| c.1),
+        }
+    }
+
+    fn three() -> Vec<WorkspaceTag> {
+        (1..=3)
+            .map(|n| WorkspaceTag {
+                number: n,
+                occupied: false,
+                active: n == 1,
+            })
+            .collect()
+    }
+
+    fn top(bar: &TopBar, width: u16) -> String {
+        let area = Rect::new(0, 0, width, 1);
+        let mut buf = Buffer::empty(area);
+        draw_top_bar(bar, &Theme::default(), area, &mut buf);
+        row(&buf, 0)
+    }
+
+    #[test]
+    fn top_bar_places_workspaces_and_clock() {
+        use BarPosition::*;
+        let tags = three();
+        let clock = Some(("12:34", Right));
+        assert_eq!(
+            top(&bar(&tags, Left, clock), 24),
+            " 1  2  3          12:34 "
+        );
+        assert_eq!(
+            top(&bar(&tags, Right, Some(("12:34", Left))), 24),
+            " 12:34          1  2  3 "
+        );
+        assert_eq!(
+            top(&bar(&tags, Center, clock), 24),
+            "        1  2  3   12:34 "
+        );
+        // Pushed aside so it does not cover the workspaces.
+        assert_eq!(
+            top(&bar(&tags, Left, Some(("12:34", Center))), 24),
+            " 1  2  3  12:34         "
+        );
+        // Both in one place: side by side, the workspaces first.
+        assert_eq!(
+            top(&bar(&tags, Right, clock), 24),
+            "         1  2  3  12:34 "
+        );
+        assert_eq!(top(&bar(&tags, Off, clock), 12), "      12:34 ");
+        assert_eq!(top(&bar(&tags, Left, None), 12), " 1  2  3    ");
+    }
+
+    #[test]
+    fn narrow_top_bar_keeps_the_right_side() {
+        use BarPosition::*;
+        let tags = three();
+        // The middle goes first when it does not fit.
+        assert_eq!(
+            top(&bar(&tags, Center, Some(("12:34", Right))), 12),
+            "      12:34 "
+        );
+        // The left is cut at its end.
+        assert_eq!(
+            top(&bar(&tags, Left, Some(("12:34", Right))), 12),
+            " 1  2 12:34 "
+        );
+        // Too wide for the bar: the right side is left out.
+        assert_eq!(
+            top(&bar(&tags, Left, Some(("a long clock", Right))), 10),
+            " 1  2  3  "
+        );
+    }
+
+    #[test]
+    fn clock_has_its_own_colour() {
+        let tags = three();
+        let theme = Theme {
+            clock: Style::new().fg(Color::Red),
+            ..Theme::default()
+        };
+        let area = Rect::new(0, 0, 20, 1);
+        let mut buf = Buffer::empty(area);
+        draw_top_bar(
+            &bar(
+                &tags,
+                BarPosition::Left,
+                Some(("12:34", BarPosition::Right)),
+            ),
+            &theme,
+            area,
+            &mut buf,
+        );
+        assert_eq!(buf[(15, 0)].fg, Color::Red);
+        assert_eq!(buf[(15, 0)].bg, Color::Blue);
     }
 
     #[test]

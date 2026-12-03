@@ -19,6 +19,16 @@ wallpaper = "wallpaper.txt"
 # The bar along the top that lists workspaces 1 to 9. With it off, the
 # workspaces in use are listed on the right of the shortcut bar instead.
 top_bar = true
+# Where things sit on the top bar: "left", "center" (or "middle"),
+# "right", or "off" to leave them out. Two things in the same place sit
+# side by side, the workspaces first.
+workspaces = "left"
+clock = "right"
+# How the clock reads, as in `man strftime`: %H:%M is 24-hour time,
+# %I:%M %p 12-hour, %S seconds, %a %d %b "Thu 03 Dec", %Y-%m-%d
+# "2026-12-03". It uses the system time zone (or $TZ). Its colour is
+# `clock` under [colors] below.
+clock_format = "%a %d %b  %H:%M"
 
 [keys]
 # The key that starts every termos command. Press it, then a key below.
@@ -109,6 +119,7 @@ top_bar = { fg = "white", bg = "blue" }               # the workspace bar along 
 workspace_empty = "black"                             # a workspace with no windows
 workspace_occupied = { fg = "yellow", bold = true }   # a workspace with windows
 workspace_active = { fg = "black", bg = "cyan", bold = true }  # the workspace on screen
+clock = { bold = true }                               # the clock on the top bar
 # The wallpaper's colour, for the whole picture (or the "termos" text when
 # there is no wallpaper file). "default" is the terminal's own text colour;
 # try "cyan", "dark-gray" or { fg = "green", bold = true }.
