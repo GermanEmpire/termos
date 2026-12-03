@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.0.6: system service
+
+- termos can start when you log in on a TTY: `sudo termos-service enable
+  tty3` keeps the normal login prompt there, lists the TTY in
+  `/etc/termos/login-ttys`, and `/etc/profile.d/termos.sh` starts termos
+  after you log in with your user name and password (not for root, not
+  over SSH, not on other TTYs). Quitting termos logs you out.
+- Or logged in already at boot: `sudo termos-service enable tty3
+  --autologin USER` uses `termos@.service`, a systemd template unit that
+  runs termos as that user in a proper login session (PAM and logind),
+  never as root, in place of the login prompt. `--now` starts it straight
+  away, `--switch` shows that TTY when termos starts, so a machine boots
+  straight into it. `disable` and `status` cover both forms.
+- Quitting termos under the service gives the TTY back to the login
+  prompt. A crash restarts termos; after 3 crashes in a minute the login
+  prompt comes back instead, so a broken termos cannot lock you out.
+- `--session`: a broken config file shows its error on the bottom bar and
+  termos starts with the defaults, instead of stopping. On by itself when
+  termos is a login shell, and in the systemd unit.
+- termos works as a login shell (`chsh -s /usr/bin/termos`): windows run
+  a real shell, never termos again. New `[session] shell` setting picks
+  it (empty: `$SHELL`, or `/bin/bash` when `$SHELL` is termos). As a
+  session, windows open in your home directory when termos starts in `/`.
+- New `redraw` key (`Ctrl-l` after the prefix) draws the whole screen
+  again, for when kernel messages wrote over it on the console.
+- A `.deb` package: `cargo deb` builds it with `termos`, `termos-service`,
+  the unit and the docs, and adds termos to `/etc/shells`. CI builds it on
+  every pull request.
+- The README covers the three ways to start termos at login: the service,
+  the login shell and `~/.bash_profile`.
+
 ## 0.0.5: menus
 
 - Power menu: `Ctrl-a p` lists Log out (quits termos), Suspend, Reboot

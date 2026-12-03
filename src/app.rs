@@ -63,6 +63,7 @@ pub async fn run(
     config: Config,
     config_dir: Option<PathBuf>,
     wallpaper: Vec<String>,
+    notice: Option<String>,
 ) -> Result<i32> {
     let info = HostInfo::from_env();
     let depth = ColorDepth::from_env();
@@ -98,6 +99,7 @@ pub async fn run(
         cursor_shape: None,
         menu: None,
         menus,
+        notice,
         tx,
     };
     app.set_screen(cols, rows);
@@ -137,6 +139,12 @@ pub async fn run(
             AppEvent::Pty(_, PtyEvent::Closed) => {}
             AppEvent::Pty(id, PtyEvent::Exited(_)) => {
                 app.close_window(id);
+                dirty = true;
+            }
+            AppEvent::Host(HostEvent::Key(_)) if app.notice.is_some() => {
+                // The first key only puts the shortcuts back, so it is not
+                // lost on a command the user did not mean.
+                app.notice = None;
                 dirty = true;
             }
             AppEvent::Host(HostEvent::Key(key)) if app.menu.is_some() => {
@@ -228,6 +236,9 @@ struct App {
     menu: Option<Menu>,
     /// What the menus are built from.
     menus: MenuConfig,
+    /// A message on the shortcut bar (such as a config error) until the
+    /// next key press.
+    notice: Option<String>,
     tx: UnboundedSender<AppEvent>,
 }
 
@@ -394,6 +405,12 @@ impl App {
                 self.menu = Some(kind.build(&self.menus, &open));
                 true
             }
+            Command::Redraw => {
+                // Forget what is on screen, so the next frame paints every
+                // cell.
+                let _ = host.clear();
+                true
+            }
         };
         if !ok {
             // No room for another window, or no window that way.
@@ -536,6 +553,7 @@ impl App {
             menu: self.menu.is_some(),
             workspaces,
             zoomed: self.ws().is_zoomed(),
+            notice: self.notice.clone(),
         }
     }
 

@@ -269,6 +269,8 @@ pub struct BarState {
     pub zoomed: bool,
     /// A menu is open and takes the keys.
     pub menu: bool,
+    /// A message that takes the place of the hints, such as a config error.
+    pub notice: Option<String>,
 }
 
 /// Draw the shortcut bar along `area` (one line). It lists the commands
@@ -308,6 +310,18 @@ pub fn draw_hints(hints: &HintBar, state: &BarState, theme: &Theme, area: Rect, 
         right.render(at, buf);
     }
     let width = (area.width - right_width) as usize;
+
+    if let Some(notice) = &state.notice {
+        let spans = vec![
+            Span::styled(" ! ", theme.bar_armed),
+            Span::styled(format!(" {notice}  "), bar),
+            Span::styled("any key", key),
+            Span::styled(" dismiss", bar),
+        ];
+        let left = Rect::new(area.x, area.y, width as u16, 1);
+        Line::from(spans).render(left, buf);
+        return;
+    }
 
     let menu_keys = [
         ("Enter".to_string(), "open".to_string()),
@@ -690,6 +704,7 @@ mod tests {
             workspaces: vec![(1, false), (3, true)],
             zoomed: true,
             menu: false,
+            notice: None,
         };
         draw_hints(&bar, &state, &Theme::default(), area, &mut buf);
         assert_eq!(row(&buf, 0), " Ctrl-a then  Enter new      zoom  1  3 ");

@@ -49,6 +49,9 @@ pub enum Command {
     SendToWorkspace(u8),
     /// Open a menu, such as the app launcher.
     OpenMenu(MenuKind),
+    /// Draw the whole screen again, for when something else wrote over it
+    /// (kernel messages on the Linux console, for example).
+    Redraw,
 }
 
 /// What the router is waiting for.

@@ -4,6 +4,12 @@
 # anything you leave out keeps the default shown here.
 # `termos --default-config` prints this file.
 
+[session]
+# The shell new windows run, such as "/usr/bin/zsh". Empty: your $SHELL,
+# except when that is termos itself (termos as your login shell); then
+# /bin/bash, or /bin/sh without bash. Apps in termos see this as $SHELL.
+shell = ""
+
 [desktop]
 # A text file drawn in the middle of the empty desktop (any ASCII art).
 # A relative path is next to this file; "~/" is your home directory.
@@ -75,6 +81,10 @@ power = "p"
 # The windows menu: every window on every workspace; type part of a title
 # and press Enter to go to it.
 windows = "w"
+
+# Draw the whole screen again, e.g. after kernel messages wrote over it
+# on the Linux console.
+redraw = "Ctrl-l"
 
 quit = "q"                   # quit termos, closing every window
 
