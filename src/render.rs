@@ -604,6 +604,19 @@ mod tests {
     }
 
     #[test]
+    fn wallpaper_colour_covers_the_whole_picture() {
+        let lines = vec!["/\\".to_string(), "|__|".to_string()];
+        let area = Rect::new(0, 0, 6, 2);
+        let mut buf = Buffer::empty(area);
+        let style = Style::new().fg(Color::Green).add_modifier(Modifier::BOLD);
+        draw_wallpaper(&lines, style, area, &mut buf);
+        for (x, y) in [(2, 0), (1, 1), (2, 1), (4, 1)] {
+            assert_eq!(buf[(x, y)].fg, Color::Green, "({x}, {y})");
+            assert!(buf[(x, y)].modifier.contains(Modifier::BOLD));
+        }
+    }
+
+    #[test]
     fn big_wallpaper_is_cut_evenly() {
         let buf = wall(&["abcdefgh", "12345678", "ABCDEFGH", "........"], 4, 2);
         assert_eq!(row(&buf, 0), "3456");

@@ -635,7 +635,7 @@ impl Default for Theme {
                 .fg(Color::Black)
                 .bg(Color::Cyan)
                 .add_modifier(bold),
-            wallpaper: Style::new(),
+            wallpaper: Style::new().fg(Color::Reset),
         }
     }
 }

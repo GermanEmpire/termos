@@ -31,6 +31,11 @@
   another file), centred, and cut evenly on all sides when the screen is
   smaller than the picture. Without the file it shows `termos`. It also
   shows behind floating windows when nothing is tiled.
+  Its colour is `wallpaper` under `[colors]` (for the whole picture).
+  termos never rewrites an existing config file, so a file made by 0.0.3
+  does not list the new settings: add them by hand, or move the file away
+  and start termos to get a fresh one (`termos --default-config` prints
+  it).
 - New config keys: `move_left`, `move_down`, `move_up`, `move_right`,
   `resize`, `zoom`, `toggle_floating`, `workspaces` (a list, one key per
   workspace) and `send_to_workspace`; new colours `workspace` and

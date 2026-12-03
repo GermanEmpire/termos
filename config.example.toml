@@ -7,7 +7,8 @@
 [desktop]
 # A text file drawn in the middle of the empty desktop (any ASCII art).
 # A relative path is next to this file; "~/" is your home directory.
-# Without the file the desktop just says "termos".
+# Without the file the desktop just says "termos". Its colour is
+# `wallpaper` under [colors] below.
 wallpaper = "wallpaper.txt"
 
 [keys]
@@ -71,4 +72,7 @@ bar_key = { fg = "yellow", bold = true }              # keys on the shortcut bar
 bar_armed = { fg = "black", bg = "yellow", bold = true }  # the bar's start while termos waits for a key
 workspace = {}                                        # workspace numbers on the bar
 workspace_active = { fg = "black", bg = "cyan", bold = true }  # the workspace on screen
-wallpaper = {}                                        # the wallpaper on the empty desktop
+# The wallpaper's colour, for the whole picture (or the "termos" text when
+# there is no wallpaper file). "default" is the terminal's own text colour;
+# try "cyan", "dark-gray" or { fg = "green", bold = true }.
+wallpaper = "default"
