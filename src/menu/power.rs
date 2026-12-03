@@ -36,7 +36,8 @@ pub enum PowerAction {
     /// Run `command` in a new window (for something that wants a
     /// terminal, such as a lock program).
     Window,
-    /// Quit termos (log out, when termos is the login shell).
+    /// Quit termos (log out, when termos is the login shell or a TTY
+    /// service).
     Quit,
 }
 

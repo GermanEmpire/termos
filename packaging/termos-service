@@ -1,0 +1,137 @@
+#!/bin/sh
+# termos-service: start termos on a TTY at boot, in place of the login
+# prompt there, through the termos@.service systemd unit.
+#
+#   sudo termos-service enable tty2 USER [--now] [--switch]
+#   sudo termos-service disable tty2
+#   termos-service status
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage:
+  termos-service enable TTY USER [--now] [--switch]
+      Run termos as USER on TTY (tty1 to tty12) from the next boot on,
+      instead of the login prompt there.
+        --now     start it right away too (not from TTY itself)
+        --switch  show that TTY when it starts, so the machine boots
+                  straight into termos
+  termos-service disable TTY
+      Stop termos on TTY and give it back to the login prompt.
+  termos-service status
+      Show which TTYs run termos.
+
+On Ubuntu with a desktop, the graphical session usually sits on tty1 or
+tty2; pick tty3 or higher there. On a machine without a desktop, tty1 is
+the one it boots to.
+EOF
+}
+
+die() {
+    echo "termos-service: $*" >&2
+    exit 1
+}
+
+need_root() {
+    [ "$(id -u)" = 0 ] || die "run this with sudo"
+}
+
+check_tty() {
+    case "$1" in
+        tty[1-9] | tty1[0-2]) ;;
+        *) die "$1 is not a TTY name such as tty2 (tty1 to tty12)" ;;
+    esac
+}
+
+dropin_dir() {
+    echo "/etc/systemd/system/termos@$1.service.d"
+}
+
+cmd_enable() {
+    [ $# -ge 2 ] || { usage >&2; exit 2; }
+    tty=$1
+    user=$2
+    shift 2
+    now=no
+    switch=no
+    for opt in "$@"; do
+        case "$opt" in
+            --now) now=yes ;;
+            --switch) switch=yes ;;
+            *) die "unknown option $opt" ;;
+        esac
+    done
+    check_tty "$tty"
+    need_root
+    entry=$(getent passwd "$user") || die "there is no user $user"
+    uid=$(echo "$entry" | cut -d: -f3)
+    [ "$uid" != 0 ] || die "termos does not run as root; pick your own user"
+
+    dir=$(dropin_dir "$tty")
+    mkdir -p "$dir"
+    {
+        echo "# Written by termos-service. termos runs as this user on $tty."
+        echo "[Service]"
+        echo "User=$user"
+        if [ "$switch" = yes ]; then
+            echo "# Show $tty when termos starts (+ runs it as root, - ignores a failure)."
+            echo "ExecStartPre=+-/bin/chvt ${tty#tty}"
+        fi
+    } >"$dir/user.conf"
+    systemctl daemon-reload
+    systemctl enable "termos@$tty.service"
+
+    if [ "$now" = yes ]; then
+        here=$(tty 2>/dev/null || true)
+        if [ "$here" = "/dev/$tty" ]; then
+            echo "termos-service: not starting now: you are on $tty yourself." >&2
+            echo "termos-service: it starts at the next boot, or run this from another TTY." >&2
+        else
+            systemctl start "termos@$tty.service"
+            echo "termos runs as $user on $tty now (Ctrl-Alt-F${tty#tty} to go there)."
+            return
+        fi
+    fi
+    echo "termos will run as $user on $tty from the next boot (Ctrl-Alt-F${tty#tty} to go there)."
+}
+
+cmd_disable() {
+    [ $# -eq 1 ] || { usage >&2; exit 2; }
+    tty=$1
+    check_tty "$tty"
+    need_root
+    systemctl disable --now "termos@$tty.service" || true
+    dir=$(dropin_dir "$tty")
+    if [ -f "$dir/user.conf" ]; then
+        rm -f "$dir/user.conf"
+        rmdir "$dir" 2>/dev/null || true
+    fi
+    systemctl daemon-reload
+    echo "termos no longer starts on $tty; it shows the login prompt again."
+}
+
+cmd_status() {
+    found=no
+    for dir in /etc/systemd/system/termos@tty*.service.d; do
+        [ -f "$dir/user.conf" ] || continue
+        found=yes
+        unit=${dir##*/}
+        unit=${unit%.d}
+        user=$(sed -n 's/^User=//p' "$dir/user.conf")
+        enabled=$(systemctl is-enabled "$unit" 2>/dev/null || true)
+        active=$(systemctl is-active "$unit" 2>/dev/null || true)
+        echo "$unit: user $user, $enabled, $active"
+    done
+    [ "$found" = yes ] || echo "termos is not set up on any TTY."
+}
+
+[ $# -ge 1 ] || { usage >&2; exit 2; }
+command=$1
+shift
+case "$command" in
+    enable) cmd_enable "$@" ;;
+    disable) cmd_disable "$@" ;;
+    status) cmd_status ;;
+    -h | --help | help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac

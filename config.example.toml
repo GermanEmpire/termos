@@ -172,7 +172,7 @@ apps = [
 #   action = "run"     run command in the background (the default)
 #   action = "window"  run command in a new window, e.g. a lock program
 #   action = "quit"    quit termos, which logs you out when termos is your
-#                      login shell
+#                      login shell or the TTY service
 # confirm = true asks "y/n" first. Setting items replaces this whole list.
 # To add a lock, for example:
 #   { name = "Lock", command = "vlock", action = "window" }

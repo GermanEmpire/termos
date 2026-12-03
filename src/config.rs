@@ -42,7 +42,7 @@ pub struct Config {
     pub windows: Windows,
 }
 
-/// How termos runs as your session (the login shell, or started from ~/.bash_profile).
+/// How termos runs as your session (the login shell or the TTY service).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Session {

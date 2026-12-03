@@ -1,5 +1,5 @@
-//! termos as a session: the login shell, or started from `~/.bash_profile`
-//! after logging in on a TTY. A few things have to be right
+//! termos as a session: the login shell, or the program a systemd unit runs
+//! on a TTY in place of the login prompt. A few things have to be right
 //! before the first window opens.
 
 use std::path::Path;
@@ -18,7 +18,7 @@ pub fn prepare(config: &Session, session: bool) {
         unsafe { std::env::set_var("SHELL", shell) };
     }
 
-    // Some login setups start in `/`; windows should open at
+    // systemd and some login setups start in `/`; windows should open at
     // home, as a shell at the login prompt does.
     if session
         && std::env::current_dir().is_ok_and(|d| d == Path::new("/"))
