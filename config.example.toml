@@ -115,7 +115,7 @@ prefix_toggles = true
 send_prefix = "a"
 
 new_window = ["Enter", "c"]  # open a shell next to the focused window
-close = "x"                  # close the focused window
+close = "q"                  # close the focused window
 focus_left = ["h", "Left"]
 focus_down = ["j", "Down"]
 focus_up = ["k", "Up"]
@@ -170,7 +170,7 @@ redraw = "Ctrl-l"
 # and keeps the settings in force. Only [session] shell needs a restart.
 reload_config = "R"
 
-quit = "q"                   # quit termos, closing every window
+quit = "Q"                   # quit termos, closing every window
 
 [colors]
 # The colour scheme: a file in the colors/ directory next to this file,

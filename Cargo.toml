@@ -1,6 +1,6 @@
 [package]
 name = "termos"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 authors = ["GermanEmpire"]
 description = "A keyboard-first window manager for terminal apps"

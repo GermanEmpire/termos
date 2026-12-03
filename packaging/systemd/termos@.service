@@ -6,7 +6,7 @@
 #   sudo systemctl edit termos@tty2      # add: [Service] and User=YOUR_USER
 #   sudo systemctl enable --now termos@tty2
 #
-# Quitting termos (Ctrl-a q, or Log out in the power menu) gives the TTY
+# Quitting termos (Ctrl-a Q, or Log out in the power menu) gives the TTY
 # back to the normal login prompt until the next boot. If termos fails 3
 # times in a minute, systemd stops trying and the login prompt comes back.
 
@@ -47,7 +47,7 @@ Environment=TERM=linux
 EnvironmentFile=-/etc/default/locale
 EnvironmentFile=-/etc/locale.conf
 ExecStart=/usr/bin/termos --session
-# Ctrl-a q or Log out end termos with exit code 0: give the TTY back to
+# Ctrl-a Q or Log out end termos with exit code 0: give the TTY back to
 # the login prompt. (Not on stop or shutdown, where termos exits through
 # SIGTERM with code 143.)
 ExecStopPost=+-/bin/sh -c 'if [ "$$EXIT_STATUS" = 0 ]; then exec systemctl --no-block start getty@%i.service; fi'

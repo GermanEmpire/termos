@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(r.key(key(KeyCode::Char('a'), CTRL), mode), Action::None);
         assert!(r.armed());
         assert_eq!(
-            r.key(key(KeyCode::Char('q'), NONE), mode),
+            r.key(key(KeyCode::Char('Q'), KeyModifiers::SHIFT), mode),
             Action::Command(Command::Quit)
         );
         assert!(!r.armed());
@@ -472,7 +472,7 @@ mod tests {
         let cmd = Action::Command;
         assert_eq!(after_prefix(KeyCode::Enter), cmd(Command::NewWindow));
         assert_eq!(after_prefix(KeyCode::Char('c')), cmd(Command::NewWindow));
-        assert_eq!(after_prefix(KeyCode::Char('x')), cmd(Command::Close));
+        assert_eq!(after_prefix(KeyCode::Char('q')), cmd(Command::Close));
         assert_eq!(
             after_prefix(KeyCode::Char('h')),
             cmd(Command::Focus(Dir::Left))
@@ -703,7 +703,10 @@ mod tests {
             Action::Command(Command::Quit)
         );
         r.key(key(KeyCode::Char('b'), CTRL), mode);
-        assert_eq!(r.key(key(KeyCode::Char('q'), NONE), mode), Action::None);
+        assert_eq!(
+            r.key(key(KeyCode::Char('q'), NONE), mode),
+            Action::Command(Command::Close)
+        );
         r.key(key(KeyCode::Char('b'), CTRL), mode);
         assert_eq!(
             r.key(key(KeyCode::Char('n'), NONE), mode),
