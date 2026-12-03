@@ -16,28 +16,85 @@ shell = ""
 # Without the file the desktop just says "termos". Its colour is
 # `wallpaper` in the colour scheme (see [colors] below).
 wallpaper = "wallpaper.txt"
-# The bar along the top that lists workspaces 1 to 9. With it off, the
-# workspaces in use are listed on the right of the shortcut bar instead.
-top_bar = true
-# Where things sit on the top bar: "left", "center" (or "middle"),
-# "right", or "off" to leave them out. Two things in the same place sit
-# side by side in this order: workspaces, mode indicator, clock.
-workspaces = "left"
-# The mode indicator shows while termos waits for a command key: "Ctrl-a
-# ..." after the prefix, TOGGLE MODE, RESIZE, SEND TO. In normal mode it
-# is empty. Its colour is `mode` in the colour scheme.
-mode_indicator = "center"
-clock = "right"
-# How the clock reads, as in `man strftime`: %H:%M is 24-hour time,
-# %I:%M %p 12-hour, %S seconds, %a %d %b "Thu 03 Dec", %Y-%m-%d
-# "2026-12-03". It uses the system time zone (or $TZ). Its colour is
-# `clock` in the colour scheme.
-clock_format = "%a %d %b  %H:%M"
 # The shortcut bar along the bottom. false hides it completely and gives
 # its line to the windows; it comes back only to show a config error
-# until you press a key. With it off, keep the top bar's mode indicator
-# on to see when termos takes your keys.
+# until you press a key. With it off, keep the `mode` module on the top
+# bar to see when termos takes your keys.
 bottom_bar = true
+
+[bar]
+# The bar along the top of the screen. false hides it and gives its line
+# to the windows; the shortcut bar then lists the workspaces in use.
+show = true
+# The bar is made of modules. List them on the left, in the center or on
+# the right; each side shows its modules left to right in the order you
+# write them. A module you do not list is off, so `center = []` leaves the
+# middle empty. The modules:
+#   workspaces  workspaces 1 to 9, coloured: on screen, with windows, empty
+#               (when it is not listed, the shortcut bar lists them)
+#   mode        while termos takes your keys: "Ctrl-a ...", TOGGLE MODE,
+#               RESIZE, SEND TO; empty in normal mode
+#   clock       the date and time
+#   cpu         how busy the processor is
+#   ram         memory in use ("memory" works too)
+#   storage     disk space in use ("disk" works too)
+#   network     the connection and its address ("internet" works too)
+#   battery     the charge; not shown on a machine without a battery
+# Each has its own table below for its options, and a colour of the same
+# name in the colour scheme (`mode` and `clock` too). CPU, RAM, storage
+# and battery take the `bar_warning` colour past their `warn` level.
+left = ["workspaces"]
+center = ["mode"]
+right = ["cpu", "ram", "storage", "network", "battery", "clock"]
+# Text drawn between two modules on the same side, such as " " or "|".
+# Each module already has a space on both sides.
+separator = ""
+# Seconds between two readings of cpu, ram, storage, network and battery.
+interval = 2
+
+# In each `format`, {name} is filled in; {{ and }} are a literal brace.
+[bar.clock]
+# How the clock reads, as in `man strftime`: %H:%M is 24-hour time,
+# %I:%M %p 12-hour, %S seconds, %a %d %b "Thu 03 Dec", %Y-%m-%d
+# "2026-12-03". It uses the system time zone (or $TZ).
+format = "%a %d %b  %H:%M"
+
+[bar.cpu]
+# {percent}: all cores together, since the last reading.
+format = "CPU {percent}%"
+# From this percent up the module turns `bar_warning`. 0: never.
+warn = 90
+
+[bar.ram]
+# {used}, {free}, {total} (such as 3.1G) and {percent} used. Memory the
+# system can free at once (caches) counts as free.
+format = "RAM {used}/{total}"
+warn = 90
+
+[bar.storage]
+# The disk holding this path; "~/" is your home directory.
+path = "/"
+# {used}, {free}, {total}, {percent} used and {path}.
+format = "DISK {used}/{total}"
+warn = 90
+
+[bar.network]
+# The interface to show, such as "wlan0" or "enp0s31f6". Empty: the one
+# your internet connection (the default route) goes through.
+interface = ""
+# {interface}, {ip} (its IPv4 address) and {kind} (wifi or wired).
+format = "NET {ip}"
+# What it says with no connection, in the `bar_warning` colour. "" hides
+# the module then.
+offline = "NET offline"
+
+[bar.battery]
+# One battery, such as "BAT0". Empty: all batteries together.
+name = ""
+# {percent} and {status}: "+" charging, "-" on battery, nothing when full.
+format = "BAT {percent}%{status}"
+# At or below this percent, on battery, the module turns `bar_warning`.
+warn = 15
 
 [keys]
 # The key that starts every termos command. Press it, then a key below.

@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.1.0: a modular top bar
+
+- The top bar is now made of modules: `workspaces`, `mode`, `clock`,
+  `cpu`, `ram` (or `memory`), `storage` (or `disk`), `network` (or
+  `internet`) and `battery`. A new `[bar]` table lists them under
+  `left`, `center` and `right`; each side draws its modules left to
+  right in the order written, and a module in no list is off. Default:
+  workspaces on the left, the mode in the middle, and CPU, RAM, storage,
+  network, battery and the clock on the right.
+- Each module has its own options table: `[bar.clock] format`
+  (strftime), and for the system modules a `format` with placeholders
+  (`{percent}`, `{used}`, `{free}`, `{total}`, `{path}`, `{ip}`,
+  `{interface}`, `{kind}`, `{status}`), `[bar.storage] path`,
+  `[bar.network] interface` and `offline` text, `[bar.battery] name`. A
+  placeholder the module does not have, or a module listed twice, is an
+  error with its line.
+- CPU, RAM, storage and battery have a `warn` level and turn the new
+  `bar_warning` colour past it; the network module shows `NET offline`
+  in that colour without a connection. A machine without a battery
+  leaves the battery module out.
+- The system modules read `/proc`, `/sys` and the file system every
+  `[bar] interval` seconds (default 2). New colours `cpu`, `ram`,
+  `storage`, `network`, `battery` and `bar_warning`.
+- `[bar] separator` puts text such as `|` between modules on one side.
+- `Ctrl-a R` applies all of `[bar]` live.
+- Breaking: `top_bar`, `workspaces`, `mode_indicator`, `clock` and
+  `clock_format` under `[desktop]` are gone. Use `[bar] show`, the
+  `left`/`center`/`right` lists and `[bar.clock] format`. An old config
+  stops with an error that points to `[bar]`; delete those lines from
+  `[desktop]`, or move your config aside so termos writes a new one.
+- With the `workspaces` module left out, the shortcut bar lists the
+  workspaces in use, as it does with the top bar hidden.
+
 ## 0.0.9: colour schemes, black-and-white mode, more apps, config reload
 
 - Colour schemes: the colours now live in their own files,

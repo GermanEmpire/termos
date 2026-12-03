@@ -22,9 +22,10 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio::time::Instant;
 
+use crate::bar::{BarConfig, Module, Status};
 use crate::color::ColorDepth;
 use crate::config::MAX_WORKSPACES;
-use crate::config::{BarPosition, Config, Desktop, Theme};
+use crate::config::{Config, Theme};
 use crate::host::{HostGuard, HostInfo};
 use crate::input::{self, Action, Command, Mode, Router};
 use crate::layout::{self, WindowId};
@@ -45,7 +46,7 @@ enum AppEvent {
     Host(HostEvent),
     HostClosed(String),
     Signal,
-    /// A new second on the clock.
+    /// A new second on the clock (and a time to read the system).
     Tick,
 }
 
@@ -94,11 +95,11 @@ pub async fn run(
         area: Rect::default(),
         bar: None,
         top: None,
-        show_top: config.desktop.top_bar,
+        show_top: config.bar.show,
         show_bottom: config.desktop.bottom_bar,
         screen: (0, 0),
-        clock: String::new(),
-        desktop: config.desktop.clone(),
+        status: Status::default(),
+        top_config: config.bar.clone(),
         router: Router::new(config.keys),
         hints,
         wallpaper,
@@ -203,8 +204,8 @@ pub async fn run(
             AppEvent::HostClosed(err) => break Exit::HostClosed(err),
             AppEvent::Signal => break Exit::Signal,
             AppEvent::Tick => {
-                // Draw only when the text changed, e.g. once a minute.
-                if app.tick_clock() {
+                // Draw only when a text changed, e.g. once a minute.
+                if app.status.tick(&app.top_config) {
                     dirty = true;
                 }
                 if app
@@ -264,10 +265,10 @@ struct App {
     show_bottom: bool,
     /// The host screen's size, in cells.
     screen: (u16, u16),
-    /// The clock's text as last drawn.
-    clock: String,
-    /// The top bar's layout and the clock's format.
-    desktop: Desktop,
+    /// The top bar modules' last readings: the clock, CPU, RAM ...
+    status: Status,
+    /// `[bar]`: the top bar's modules, where they go, their options.
+    top_config: BarConfig,
     router: Router,
     /// What the shortcut bar lists, from the key bindings.
     hints: HintBar,
@@ -291,23 +292,18 @@ struct App {
     config_path: Option<PathBuf>,
     /// `[session]` as termos started with it; it does not change live.
     session: crate::config::Session,
-    /// Whether the clock's tick task runs.
+    /// Whether the once-a-second tick task runs.
     clock_running: bool,
     tx: UnboundedSender<AppEvent>,
 }
 
 impl App {
-    /// Whether the clock is on screen: on the top bar, and the bar is on.
-    fn clock_shown(&self) -> bool {
-        self.show_top && self.desktop.clock != BarPosition::Off
-    }
-
-    /// Start the clock's tick when the clock is on screen and it is not
-    /// ticking yet, and read it.
+    /// Read every module on the top bar, and start the once-a-second tick
+    /// when the bar shows a clock or a system module and it is not ticking
+    /// yet.
     fn start_clock(&mut self) {
-        self.clock.clear();
-        self.tick_clock();
-        if self.clock_shown() && !self.clock_running {
+        self.status.reset(&self.top_config);
+        if self.top_config.ticks() && !self.clock_running {
             spawn_clock(self.tx.clone());
             self.clock_running = true;
         }
@@ -340,9 +336,9 @@ impl App {
         self.menus = MenuConfig::from_config(&config, dir, self.depth);
         self.router = Router::new(config.keys);
         self.theme = config.colors.fit(self.depth);
-        self.show_top = config.desktop.top_bar;
+        self.show_top = config.bar.show;
         self.show_bottom = config.desktop.bottom_bar;
-        self.desktop = config.desktop;
+        self.top_config = config.bar;
         self.wallpaper = wallpaper;
         self.start_clock();
         let mut text = String::from("config reloaded");
@@ -361,16 +357,6 @@ impl App {
         self.relayout();
     }
 
-    /// Read the clock again. True when its text changed.
-    fn tick_clock(&mut self) -> bool {
-        if !self.clock_shown() {
-            return false;
-        }
-        let text = self.desktop.clock_text(&chrono::Local::now());
-        let changed = text != self.clock;
-        self.clock = text;
-        changed
-    }
     /// Share the host screen between the windows, the workspace bar on
     /// its first line and the shortcut bar on its last. A screen too small
     /// for them gives the windows what the bars would take.
@@ -676,12 +662,13 @@ impl App {
     }
 
     fn bar_state(&self) -> BarState {
-        // With the top bar on, the workspaces are listed there instead.
+        // With the workspaces on the top bar, they are listed there instead.
+        let on_top = self.top.is_some() && self.top_config.has(Module::Workspaces);
         let workspaces = self
             .workspaces
             .iter()
             .enumerate()
-            .filter(|_| self.top.is_none())
+            .filter(|_| !on_top)
             .filter(|&(i, ws)| i == self.current || !ws.is_empty())
             .map(|(i, _)| (i as u8 + 1, i == self.current))
             .collect();
@@ -763,13 +750,40 @@ impl App {
                         active: i == self.current,
                     })
                     .collect();
+                let theme = &self.theme;
+                let status = &self.status;
+                let segment = |module: Module| -> Option<render::Segment> {
+                    let style = |normal: ratatui::style::Style, warn: bool| {
+                        if warn { theme.bar_warning } else { normal }
+                    };
+                    let text = |m: Module, normal: ratatui::style::Style| {
+                        status
+                            .get(m)
+                            .filter(|r| !r.text.is_empty())
+                            .map(|r| render::Segment::Text(&r.text, style(normal, r.warn)))
+                    };
+                    match module {
+                        Module::Workspaces => Some(render::Segment::Workspaces(&tags)),
+                        Module::Mode => mode_text
+                            .as_deref()
+                            .map(|t| render::Segment::Text(t, theme.mode)),
+                        Module::Clock => text(module, theme.clock),
+                        Module::Cpu => text(module, theme.cpu),
+                        Module::Ram => text(module, theme.ram),
+                        Module::Storage => text(module, theme.storage),
+                        Module::Network => text(module, theme.network),
+                        Module::Battery => text(module, theme.battery),
+                    }
+                };
+                let [left, center, right] = self
+                    .top_config
+                    .sides()
+                    .map(|side| side.iter().filter_map(|m| segment(*m)).collect());
                 let bar = render::TopBar {
-                    tags: &tags,
-                    workspaces: self.desktop.workspaces,
-                    clock: self.clock_shown().then_some(self.clock.as_str()),
-                    clock_at: self.desktop.clock,
-                    mode: mode_text.as_deref(),
-                    mode_at: self.desktop.mode_indicator,
+                    left,
+                    center,
+                    right,
+                    separator: &self.top_config.separator,
                 };
                 render::draw_top_bar(&bar, &self.theme, top, buf);
             }
