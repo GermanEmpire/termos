@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0-beta.9: display off and suspend when idle
+
+- New `[idle]` table. After `display_off` minutes (5) without a key or
+  the mouse, termos turns the display off on a bare Linux TTY (console
+  blanking, which also turns the laptop panel off); any key or the mouse
+  turns it back on, and that key does nothing else.
+- After `suspend` minutes (30; `suspend_on_battery`, 15, on battery)
+  termos runs `command` (`systemctl suspend`), only where the machine can
+  suspend. A popup counts down the last `warning` seconds (30) while the
+  display is on; any key keeps it awake.
+- termos waits while a systemd inhibitor blocks idle or sleep (a video
+  player, an update), does nothing while you are on another TTY, and by
+  default suspends only on a bare TTY (`only_tty`).
+
 ## 0.2.0-beta.8: mouse support
 
 - Click a window to focus it. Drag a floating window by its title to

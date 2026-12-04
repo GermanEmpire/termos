@@ -18,7 +18,7 @@ termos runs each terminal (TUI) program in its own PTY and shows it in a
 tiled or floating window. It works inside any terminal emulator and on a
 bare Linux TTY, with no X11 or Wayland.
 
-> **Beta:** termos is in public beta (0.2.0-beta.8). It is used daily on
+> **Beta:** termos is in public beta (0.2.0-beta.9). It is used daily on
 > Ubuntu, but expect rough edges, and the config format may still change
 > before 1.0. Please report bugs in
 > [Issues](https://github.com/GermanEmpire/termos/issues).
@@ -30,6 +30,7 @@ bare Linux TTY, with no X11 or Wayland.
 - **Nine workspaces**, with a key to send a window to any of them
 - **Menus**: app launcher, window switcher, power menu and a help menu with every key
 - **A modular top bar**: workspaces, mode, clock, CPU, CPU temperature, RAM, storage, network, battery and volume
+- **Display off and suspend when idle**, with a countdown popup, on battery sooner
 - **Notification popups** for battery low, charger, network, volume and config reloads
 - **One config file** with live reload, and nine built-in colour schemes
 - **Console friendly**: 16-colour fallback, ASCII borders, a configurable TTY font and size.

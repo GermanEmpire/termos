@@ -195,6 +195,26 @@ gpm = true
 # mouse settings set the speed.
 sensitivity = 1.0
 
+[idle]
+# When nobody presses a key or moves the mouse in termos. Any key or the
+# mouse turns the display back on (that key does nothing else).
+# Minutes until the display goes off; 0 never. Only on a bare Linux TTY:
+# in a terminal emulator the desktop owns the screen.
+display_off = 5
+# Minutes until the machine suspends; 0 never. Only where it can suspend
+# (the kernel offers it and command is installed), and not while a
+# program holds a systemd inhibitor (a video player, an update).
+suspend = 30
+# The same on battery. Leave it out to use suspend's time.
+suspend_on_battery = 15
+# Seconds a "Suspending in N s" popup shows first (any key stays awake);
+# 0 none. There is no popup while the display is off.
+warning = 30
+command = "systemctl suspend"
+# Suspend only on a bare TTY. In a terminal emulator you may be busy in
+# other windows, and the desktop suspends on its own; false allows it.
+only_tty = true
+
 [keys]
 # The key that starts every termos command. Press it, then a key below.
 # Keys look like: "x", "Q", "Enter", "Tab", "Shift-Tab", "Esc", "Space",

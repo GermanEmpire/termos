@@ -153,6 +153,8 @@ pub enum Kind {
     Network,
     Config,
     Volume,
+    /// Suspending soon, when idle.
+    Idle,
 }
 
 /// One popup.
@@ -290,6 +292,13 @@ impl Notifications {
         };
         self.toasts.remove(i);
         true
+    }
+
+    /// Take down the popup of this kind, if one shows. True when it went.
+    pub fn dismiss_kind(&mut self, kind: Kind) -> bool {
+        let before = self.toasts.len();
+        self.toasts.retain(|t| t.kind != kind);
+        self.toasts.len() != before
     }
 
     /// A key was pressed: warnings have been seen. True when any went.

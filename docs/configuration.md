@@ -404,6 +404,47 @@ example). If gpm starts after termos (early at boot) or restarts, termos connect
 again within a few seconds. Without gpm the TTY has no mouse: the kernel
 doesn't give one to programs on its own.
 
+## Idle: display off and suspend
+
+When you don't press a key or move the mouse for a while, termos turns
+the display off, and later suspends the machine:
+
+```toml
+[idle]
+display_off = 5             # minutes, 0 = never (bare TTY only)
+suspend = 30                # minutes, 0 = never
+suspend_on_battery = 15     # minutes on battery; leave out for suspend's time
+warning = 30                # seconds of "Suspending in N s" first, 0 = none
+command = "systemctl suspend"
+only_tty = true             # false: suspend inside a terminal emulator too
+```
+
+- **Display off** works on a bare Linux TTY: termos blanks the console
+  (as `setterm --blank force` does), which with a graphics driver also
+  turns off the panel and its backlight. Any key or mouse movement
+  turns it back on, and that key is not passed to the app. In a terminal
+  emulator the desktop owns the screen, so `display_off` does nothing
+  there; use the desktop's own setting.
+- **Suspend** happens only where the machine can: the kernel offers a
+  sleep state (`/sys/power/state` lists `mem` or `freeze`) and `command`
+  is installed. `warning` seconds before, a popup counts down (unless the
+  display is already off); any key or the mouse keeps the machine awake.
+  After waking up the display is on again and the time starts over.
+- **On battery** `suspend_on_battery` counts instead of `suspend`
+  (0 = never on battery).
+- **Inhibitors**: while a program holds a systemd inhibitor in block mode
+  (`systemd-inhibit --list` shows them), termos waits: an `idle` one (a
+  video player) holds off both, a `sleep` one (a running update) holds off
+  suspend. termos looks again every 30 seconds.
+- **Only termos's own input counts.** Output in a window (a download, a
+  build) does not keep the machine awake; wrap long jobs in
+  `systemd-inhibit --what=idle <command>` for that. While you are on
+  another TTY termos does nothing. By default termos suspends only on a
+  bare TTY (`only_tty = true`): in a terminal emulator you may be busy in
+  other windows termos can't see, and the desktop has its own timer.
+
+`Ctrl-a R` applies a change, and starts the time over.
+
 ## Console font (bare TTY)
 
 On a bare Linux TTY termos can set the console font, and with it the
