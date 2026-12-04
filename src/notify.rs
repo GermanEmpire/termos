@@ -19,14 +19,13 @@ use std::time::{Duration, Instant};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Widget};
 use serde::Deserialize;
 
 use crate::bar::{self, Charge};
 use crate::config::Theme;
-use crate::render::ASCII_BORDER;
+use crate::render::Borders;
 
 /// At most this many popups show at once; the oldest goes first.
 const MAX_TOASTS: usize = 4;
@@ -477,7 +476,7 @@ fn volume_line(percent: u8, muted: bool, width: u16, unicode: bool) -> (String, 
 pub fn draw(
     notes: &Notifications,
     theme: &Theme,
-    unicode: bool,
+    borders: Borders,
     area: Rect,
     buf: &mut Buffer,
 ) -> Vec<Rect> {
@@ -534,7 +533,7 @@ pub fn draw(
             _ => area.x + (area.width - width) / 2,
         };
         let rect = Rect::new(x, top, width, height);
-        draw_one(toast, &lines, theme, unicode, rect, buf);
+        draw_one(toast, &lines, theme, borders, rect, buf);
         drawn.push(rect);
         y = if position.stacks_up() {
             top
@@ -549,7 +548,7 @@ fn draw_one(
     toast: &Toast,
     lines: &[String],
     theme: &Theme,
-    unicode: bool,
+    borders: Borders,
     rect: Rect,
     buf: &mut Buffer,
 ) {
@@ -562,11 +561,7 @@ fn draw_one(
     Clear.render(rect, buf);
     buf.set_style(rect, base);
     Block::bordered()
-        .border_set(if unicode {
-            border::ROUNDED
-        } else {
-            ASCII_BORDER
-        })
+        .border_set(borders.set())
         .border_style(base.patch(theme.notification_border))
         .title(Line::from(Span::styled(
             format!(" {} ", toast.title),
@@ -576,7 +571,7 @@ fn draw_one(
     let inner_x = rect.x + 2;
     let inner_w = rect.width.saturating_sub(4);
     if let Some((percent, muted)) = toast.level {
-        let (full, empty, label) = volume_line(percent, muted, inner_w, unicode);
+        let (full, empty, label) = volume_line(percent, muted, inner_w, borders.unicode());
         let bar_style = if muted {
             base.patch(theme.volume_muted)
         } else {
@@ -773,7 +768,7 @@ mod tests {
     fn screen(n: &Notifications, w: u16, h: u16, unicode: bool) -> (Vec<Rect>, Vec<String>) {
         let area = Rect::new(0, 0, w, h);
         let mut buf = Buffer::empty(area);
-        let rects = draw(n, &Theme::default(), unicode, area, &mut buf);
+        let rects = draw(n, &Theme::default(), unicode.into(), area, &mut buf);
         let rows = (0..h)
             .map(|y| (0..w).map(|x| buf[(x, y)].symbol()).collect::<String>())
             .collect();

@@ -31,14 +31,13 @@ use std::path::PathBuf;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::layout::{Position, Rect};
-use ratatui::symbols::border;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Widget};
 
 use crate::color::ColorDepth;
 use crate::config::{Config, Theme};
 use crate::layout::WindowId;
-use crate::render::{self, ASCII_BORDER};
+use crate::render::{self, Borders};
 pub use common::MenuColors;
 pub use icons::{Icon, Icons};
 pub use size::MenuSize;
@@ -430,10 +429,11 @@ const MAX_ICON_HEIGHT: u16 = 12;
 pub fn draw(
     menu: &Menu,
     theme: &Theme,
-    unicode: bool,
+    borders: Borders,
     area: Rect,
     buf: &mut Buffer,
 ) -> Option<Position> {
+    let unicode = borders.unicode();
     const MIN_WIDTH: u16 = 12;
     const MIN_HEIGHT: u16 = 4;
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
@@ -503,7 +503,7 @@ pub fn draw(
     Clear.render(rect, buf);
     buf.set_style(rect, theme.menu);
     Block::bordered()
-        .border_set(if unicode { border::PLAIN } else { ASCII_BORDER })
+        .border_set(borders.set())
         .border_style(theme.menu.patch(theme.menu_border))
         .title(Line::from(Span::styled(
             format!(" {} ", menu.title),
@@ -805,7 +805,7 @@ mod tests {
     fn screen(m: &Menu, unicode: bool, w: u16, h: u16) -> (Buffer, Option<Position>) {
         let area = Rect::new(0, 0, w, h);
         let mut buf = Buffer::empty(area);
-        let cursor = draw(m, &Theme::default(), unicode, area, &mut buf);
+        let cursor = draw(m, &Theme::default(), unicode.into(), area, &mut buf);
         (buf, cursor)
     }
 

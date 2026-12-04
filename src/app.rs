@@ -34,7 +34,7 @@ use crate::menu::{self, Menu, MenuAction, MenuConfig, Outcome, launcher};
 use crate::notify::{self, Kind, Notifications, Toast};
 use crate::pane::{Pane, Size};
 use crate::pty::{self, Pty, PtyEvent};
-use crate::render::{self, BarState, HintBar};
+use crate::render::{self, BarState, Borders, HintBar};
 use crate::workspace::Workspace;
 
 /// At most one redraw per this long (about 60 frames a second).
@@ -129,6 +129,7 @@ pub async fn run(
         hints,
         wallpaper,
         theme,
+        borders: Borders::pick(info.unicode, info.rounded, config.desktop.corners),
         info,
         depth,
         cursor_shape: None,
@@ -338,6 +339,8 @@ struct App {
     wallpaper: Wallpaper,
     theme: Theme,
     info: HostInfo,
+    /// How frames, menus and popups are drawn.
+    borders: Borders,
     depth: ColorDepth,
     cursor_shape: Option<CursorShape>,
     /// The open menu, drawn above everything; it gets every key.
@@ -435,6 +438,7 @@ impl App {
         self.theme = config.colors.fit(self.depth);
         self.show_top = config.bar.show;
         self.show_bottom = config.desktop.bottom_bar;
+        self.borders = Borders::pick(self.info.unicode, self.info.rounded, config.desktop.corners);
         self.top_config = config.bar;
         self.notes.set_config(config.notifications.clone());
         self.wallpaper = wallpaper;
@@ -926,7 +930,7 @@ impl App {
                     title,
                     focused,
                     badge: badge.filter(|_| focused),
-                    unicode: self.info.unicode,
+                    borders: self.borders,
                     theme: &self.theme,
                 };
                 render::draw_frame(&chrome, rect, buf);
@@ -1004,11 +1008,11 @@ impl App {
             }
             if let Some(open) = &self.menu {
                 // The menu covers the windows and bars, cursor included.
-                cursor = menu::draw(open, &self.theme, self.info.unicode, whole, buf)
+                cursor = menu::draw(open, &self.theme, self.borders, whole, buf)
                     .map(|p| (p.x, p.y, CursorShape::Block));
             }
             // Popups go over everything; a cursor under one is hidden.
-            let popups = notify::draw(&self.notes, &self.theme, self.info.unicode, self.area, buf);
+            let popups = notify::draw(&self.notes, &self.theme, self.borders, self.area, buf);
             if let Some((x, y, _)) = cursor
                 && popups.iter().any(|r| r.contains(Position::new(x, y)))
             {

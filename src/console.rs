@@ -361,7 +361,7 @@ fn setfont(args: &[String]) -> Result<(), String> {
 /// Whether termos runs on a Linux virtual console: only there does the
 /// keyboard-type ioctl answer.
 #[cfg(target_os = "linux")]
-fn is_virtual_console() -> bool {
+pub fn is_virtual_console() -> bool {
     const KDGKBTYPE: libc::c_ulong = 0x4B33;
     let mut kind: libc::c_char = 0;
     // SAFETY: KDGKBTYPE writes one char to the pointer it is given.
@@ -369,7 +369,7 @@ fn is_virtual_console() -> bool {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn is_virtual_console() -> bool {
+pub fn is_virtual_console() -> bool {
     false
 }
 

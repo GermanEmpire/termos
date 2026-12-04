@@ -10,6 +10,16 @@
 - When saving the console's own font fails but loading the new one
   works, termos now loads it anyway; the old font then stays after
   termos quits.
+## 0.2.0-beta.5: rounded corners
+
+- Window frames (tiled and floating), menus (the launcher, windows,
+  power and help menus) and popups can have rounded corners. Set
+  `corners = "rounded"` (the default) or `"square"` under `[desktop]`;
+  `Ctrl-a R` applies a change without a restart.
+- On a bare Linux TTY rounded corners are drawn square, as console fonts
+  don't have `╭╮╰╯` (notification popups used to try them there too).
+  Without a UTF-8 locale frames stay `+-|`. `TERMOS_BORDERS=rounded`
+  allows rounded corners on a console font that has them.
 
 ## 0.2.0-beta.4: termos after the normal login, for every shell
 
