@@ -18,7 +18,7 @@ termos runs each terminal (TUI) program in its own PTY and shows it in a
 tiled or floating window. It works inside any terminal emulator and on a
 bare Linux TTY, with no X11 or Wayland.
 
-> **Beta:** termos is in public beta (0.2.0-beta.3). It is used daily on
+> **Beta:** termos is in public beta (0.2.0-beta.4). It is used daily on
 > Ubuntu, but expect rough edges, and the config format may still change
 > before 1.0. Please report bugs in
 > [Issues](https://github.com/GermanEmpire/termos/issues).
@@ -133,7 +133,7 @@ full reference is in [docs/configuration.md](docs/configuration.md).
 With the `.deb` or `.rpm` installed, pick a TTY:
 
 ```sh
-sudo termos-service enable tty3                          # normal login prompt, then termos
+sudo termos-service enable tty3 --now                    # normal login prompt, then termos (--now: go there now)
 sudo termos-service enable tty3 --autologin YOUR_USER    # boot straight into termos
 sudo termos-service disable tty3                         # back to the plain login prompt
 ```

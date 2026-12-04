@@ -30,6 +30,7 @@ jobs:
       - run: systemd-analyze verify --man=no termos@tty3.service
       - run: grep -x /usr/bin/termos /etc/shells
       - run: sh -n /etc/profile.d/termos.sh /usr/bin/termos-service
+      - run: test -f /usr/share/fish/vendor_conf.d/termos.fish
       - uses: actions/upload-artifact@v4
         with:
           name: termos-deb

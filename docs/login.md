@@ -42,7 +42,7 @@ sudo systemctl daemon-reload
 
 | | Command | On that TTY |
 | --- | --- | --- |
-| Normal login (default) | `sudo termos-service enable tty3` | the usual login prompt; whoever logs in gets termos |
+| Normal login (default) | `sudo termos-service enable tty3 [--now] [--switch]` | the usual login prompt; whoever logs in gets termos |
 | Logged in | `sudo termos-service enable tty3 --autologin YOUR_USER` | termos, already logged in as you, no password |
 
 Running `enable` again with the other form switches the TTY over.
@@ -56,8 +56,22 @@ user name and password as always. When you log in there, the hook
 the login prompt comes back. It only acts on the TTYs listed in
 `/etc/termos/login-ttys`, so other TTYs, SSH logins and your desktop are
 untouched, and root gets a normal shell there (a way in if termos ever
-breaks). It works for bash and sh login shells; other shells read
-`/etc/profile` only if their own profile includes it.
+breaks). It works whatever the login shell: bash, sh, dash and ksh read
+the hook through `/etc/profile`, zsh through a line `enable` adds to the
+system zprofile (`/etc/zsh/zprofile` on Debian and Ubuntu, `/etc/zprofile`
+on Fedora), and fish through `/usr/share/fish/vendor_conf.d/termos.fish`.
+If you install zsh later, run `enable` again to add the zsh line.
+
+`--now` shows the login prompt on that TTY right away, switching the
+screen there (also from a terminal window on your desktop). `--switch`
+shows it at every boot too, so the machine boots to that login prompt.
+If you are logged in on that TTY while you run `enable`, log out there
+and in again to get termos.
+
+Nothing happens after logging in? `termos-service status` warns about a
+missing hook or an unreadable `/etc/termos/login-ttys`. Check that
+`tty` prints the TTY you enabled, and that `echo $TERMOS` prints nothing
+(it is set only inside termos).
 
 **Logged in:** `termos@ttyN.service` runs termos on that TTY instead of the login
 prompt, as your user, in a normal login session (PAM and logind, so
