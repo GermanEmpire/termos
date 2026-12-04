@@ -61,6 +61,8 @@ show = true
 #               RESIZE, SEND TO; empty in normal mode
 #   clock       the date and time
 #   cpu         how busy the processor is
+#   temp        the processor's temperature ("cputemp" works too); not
+#               shown where there is no sensor, such as in a VM
 #   ram         memory in use ("memory" works too)
 #   storage     disk space in use ("disk" works too)
 #   network     the connection and its address ("internet" works too)
@@ -69,16 +71,17 @@ show = true
 #               read with wpctl (PipeWire), pactl or amixer, whichever
 #               works; not shown when none does
 # Each has its own table below for its options, and a colour of the same
-# name in the colour scheme (`mode` and `clock` too). CPU, RAM, storage
-# and battery take the `bar_warning` colour past their `warn` level.
+# name in the colour scheme (`mode` and `clock` too). CPU, temp, RAM,
+# storage and battery take the `bar_warning` colour past their `warn`
+# level.
 left = ["workspaces"]
 center = ["mode"]
-right = ["cpu", "ram", "storage", "network", "battery", "volume", "clock"]
+right = ["cpu", "temp", "ram", "storage", "network", "battery", "volume", "clock"]
 # Text drawn between two modules on the same side, such as " " or "|".
 # Each module already has a space on both sides.
 separator = ""
-# Seconds between two readings of cpu, ram, storage, network, battery and
-# volume (the volume keys show the new level at once).
+# Seconds between two readings of cpu, temp, ram, storage, network,
+# battery and volume (the volume keys show the new level at once).
 interval = 2
 
 # In each `format`, {name} is filled in; {{ and }} are a literal brace.
@@ -93,6 +96,21 @@ format = "%a %d %b  %H:%M"
 format = "CPU {percent}%"
 # From this percent up the module turns `bar_warning`. 0: never.
 warn = 90
+
+[bar.temp]
+# Which sensor. Empty: the processor's own, found by itself (coretemp on
+# Intel, k10temp on AMD, else the ThinkPad or ACPI sensor). Or a hwmon
+# chip's name ("coretemp", "thinkpad" ...), a thermal zone's type
+# ("x86_pkg_temp", "acpitz" ...), or a file such as
+# "/sys/class/hwmon/hwmon4/temp1_input". `sensors` (lm-sensors) lists
+# the chips.
+sensor = ""
+# {temp}: degrees; {sensor}: the sensor's name, such as "coretemp".
+format = "TEMP {temp}°C"
+# true: {temp} in Fahrenheit (warn stays in Celsius).
+fahrenheit = false
+# From this many degrees Celsius up the module turns `bar_warning`. 0: never.
+warn = 85
 
 [bar.ram]
 # {used}, {free}, {total} (such as 3.1G) and {percent} used. Memory the

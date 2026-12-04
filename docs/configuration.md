@@ -96,7 +96,7 @@ it overrides any scheme: delete those lines to use one.)
 
 Colour entries are `border`, `border_focused`, `title`, `title_focused`,
 `badge`, `bar`, `bar_key`, `bar_armed`, `top_bar`, `workspace_empty`,
-`workspace_occupied`, `workspace_active`, `mode`, `clock`, `cpu`, `ram`,
+`workspace_occupied`, `workspace_active`, `mode`, `clock`, `cpu`, `temp`, `ram`,
 `storage`, `network`, `battery`, `volume`, `volume_muted`, `bar_warning`, `wallpaper`, and for menus
 `menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail`,
 `menu_error` and `menu_icon`, and for notification popups `notification`,
@@ -139,7 +139,7 @@ or `/bin/sh` where there is no bash.
 The bar along the top is built from modules: `workspaces` (1 to 9 in
 three colours: the one on screen, the ones with windows, the empty
 ones), `mode` (`TOGGLE MODE`, `RESIZE`, `SEND TO` or `Ctrl-a ...` while
-termos takes your keys), `clock`, `cpu`, `ram`, `storage`, `network`,
+termos takes your keys), `clock`, `cpu`, `temp`, `ram`, `storage`, `network`,
 `battery` and `volume`. `[bar]` lists them on the `left`, `center` and `right`; each
 side shows its modules left to right in the order written, and a module
 in no list is off:
@@ -154,10 +154,20 @@ right = ["ram", "cpu", "clock"]
 Each module has its own table for its options, such as
 `[bar.clock] format = "%H:%M:%S"` (strftime style),
 `[bar.ram] format = "RAM {percent}%"`, `[bar.storage] path = "/home"` or
-`[bar.network] interface = "wlan0"`; CPU, RAM, storage and battery turn
+`[bar.network] interface = "wlan0"`; CPU, temp, RAM, storage and battery turn
 the `bar_warning` colour past their `warn` level, and the network module
 says `NET offline` without a connection. They read `/proc`, `/sys` and
 the file system every `interval` seconds (2 by default).
+
+The `temp` module shows the processor's temperature (`TEMP 52°C`). It
+finds the sensor by itself: `coretemp` on Intel, `k10temp` or
+`zenpower` on AMD (the whole package, not one core), else the ThinkPad
+or ACPI sensor in `/sys/class/hwmon` and `/sys/class/thermal`. It is
+left off the bar where there is none, such as in most VMs.
+`[bar.temp] sensor` picks another one, by its chip name (as `sensors`
+shows it), thermal zone type, or the path of its file;
+`fahrenheit = true` shows Fahrenheit, and `warn` (85) is in degrees
+Celsius. `{sensor}` in `format` shows the sensor's name.
 
 The `volume` module shows the default output's volume (`VOL 40%`), or
 `VOL muted` in the `volume_muted` colour. It asks `wpctl` (PipeWire, as
