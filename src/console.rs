@@ -78,6 +78,32 @@ fn is_path(font: &str) -> bool {
     font.contains('/') || font.starts_with('~')
 }
 
+/// Why the font could not be set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontError {
+    pub message: String,
+    /// The console may not be ready yet (early at boot, before the
+    /// framebuffer console takes over from the boot one, the kernel
+    /// answers "Function not implemented"), so trying again later can
+    /// work. A font that is not there is not transient.
+    pub transient: bool,
+}
+
+impl std::fmt::Display for FontError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl From<String> for FontError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            transient: false,
+        }
+    }
+}
+
 /// The console's font as termos changed it, and the one to put back.
 #[derive(Debug, Default)]
 pub struct ConsoleFont {
@@ -98,7 +124,7 @@ impl ConsoleFont {
         &mut self,
         config: &ConsoleConfig,
         config_dir: Option<&Path>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, FontError> {
         self.restore = config.restore_font;
         if !config.wanted() {
             return Ok(self.put_back(true));
@@ -121,20 +147,32 @@ impl ConsoleFont {
             }
         };
         args.push(font.clone());
-        match setfont(&args) {
-            Ok(()) => {
+        let result = setfont(&args);
+        let result = match (result, saved) {
+            (Ok(()), saved) => {
                 if saved.is_some() {
                     self.saved = saved;
                 }
+                Ok(())
+            }
+            (Err(err), Some(path)) => {
+                let _ = std::fs::remove_file(&path);
+                // Saving the old font can fail where loading works (the
+                // console reads no font back): load it anyway, it just
+                // stays after termos quits.
+                setfont(std::slice::from_ref(&font)).map_err(|_| err)
+            }
+            (Err(err), None) => Err(err),
+        };
+        match result {
+            Ok(()) => {
                 self.current = Some(font);
                 Ok(true)
             }
-            Err(err) => {
-                if let Some(path) = saved {
-                    let _ = std::fs::remove_file(path);
-                }
-                Err(err)
-            }
+            Err(message) => Err(FontError {
+                transient: is_transient(&message),
+                message,
+            }),
         }
     }
 
@@ -278,6 +316,21 @@ fn sizes(names: &[String], family: &str) -> Vec<u16> {
         .collect()
 }
 
+/// Whether a setfont error says the console cannot do fonts right now,
+/// rather than that the font is wrong: the kernel's ENOSYS (no font
+/// support in the console driver yet), EBUSY or EINVAL (the console is
+/// in graphics mode, such as while the boot splash holds it), EAGAIN.
+fn is_transient(message: &str) -> bool {
+    [
+        "Function not implemented",
+        "Device or resource busy",
+        "Invalid argument",
+        "Resource temporarily unavailable",
+    ]
+    .iter()
+    .any(|m| message.contains(m))
+}
+
 /// Run `setfont` on the console termos runs on (its standard input).
 fn setfont(args: &[String]) -> Result<(), String> {
     let output = Command::new("setfont")
@@ -412,6 +465,14 @@ mod tests {
         };
         assert!(cfg.check().is_err());
         assert!(ConsoleConfig::default().check().is_ok());
+    }
+
+    #[test]
+    fn a_console_not_ready_is_tried_again() {
+        assert!(is_transient(
+            "kdfontop.c:92 get_font_kdfontop: ioctl(KDFONTOP): Function not implemented"
+        ));
+        assert!(!is_transient("Cannot open font file Foo16"));
     }
 
     #[test]

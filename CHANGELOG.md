@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0-beta.6: console font at boot
+
+- With `--autologin`, termos starts so early at boot that the console
+  could not take a font yet (`ioctl(KDFONTOP): Function not
+  implemented`), so `[console]` only worked after `Ctrl-a R`. termos now
+  tries the font again in the background (after 0.5, 1, 2, 4, 8, 15 and
+  30 seconds) and shows an error only when the last try fails.
+- When saving the console's own font fails but loading the new one
+  works, termos now loads it anyway; the old font then stays after
+  termos quits.
+
 ## 0.2.0-beta.4: termos after the normal login, for every shell
 
 - `termos-service enable TTY` (normal login, no `--autologin`) now

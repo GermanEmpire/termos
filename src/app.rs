@@ -55,6 +55,8 @@ enum AppEvent {
     Repaint,
     /// A notification popup's time may be up.
     Expire,
+    /// Try the console font again: the console was not ready for it.
+    RetryFont,
 }
 
 /// Why the loop ended.
@@ -84,9 +86,17 @@ pub async fn run(
     // The console font first: it decides how many cells the screen has.
     let mut console_font = ConsoleFont::default();
     let mut notice = notice;
-    if let Err(err) = console_font.apply(&config.console, config_dir.as_deref()) {
-        notice.get_or_insert(format!("console font: {err}"));
+    // At boot (autologin) the console may not take a font yet: try again
+    // a few times in the background before saying so.
+    let mut retry_font = false;
+    match console_font.apply(&config.console, config_dir.as_deref()) {
+        Err(err) if err.transient => retry_font = true,
+        Err(err) => {
+            notice.get_or_insert(format!("console font: {err}"));
+        }
+        Ok(_) => {}
     }
+    let console_config = config.console.clone();
     let menus = MenuConfig::from_config(&config, config_dir, depth);
     let theme = config.colors.fit(depth);
     let (cols, rows) = terminal::size().context("reading the terminal size")?;
@@ -130,8 +140,13 @@ pub async fn run(
         session: config.session.clone(),
         clock_running: false,
         console_font,
+        console_config,
+        font_retries: 0,
         tx,
     };
+    if retry_font {
+        app.retry_font_later();
+    }
     app.set_screen(cols, rows);
     app.start_clock();
     if !argv.is_empty() {
@@ -227,6 +242,10 @@ pub async fn run(
                 // Forget what is on screen, so the next frame paints every
                 // cell, also those someone else wrote over.
                 let _ = host.clear();
+                dirty = true;
+            }
+            AppEvent::RetryFont => {
+                app.retry_font();
                 dirty = true;
             }
             AppEvent::Expire => {
@@ -339,6 +358,10 @@ struct App {
     clock_running: bool,
     /// The bare TTY's font from `[console]`, and the one to put back.
     console_font: ConsoleFont,
+    /// `[console]` in force, for trying the font again.
+    console_config: crate::console::ConsoleConfig,
+    /// How often the console font was tried again since it last failed.
+    font_retries: u32,
     tx: UnboundedSender<AppEvent>,
 }
 
@@ -416,6 +439,8 @@ impl App {
         self.notes.set_config(config.notifications.clone());
         self.wallpaper = wallpaper;
         self.start_clock();
+        self.console_config = config.console.clone();
+        self.font_retries = 0;
         let font = self
             .console_font
             .apply(&config.console, self.menus.dir.as_deref());
@@ -470,6 +495,51 @@ impl App {
         let (cols, rows) = self.screen;
         self.set_screen(cols, rows);
         self.relayout();
+    }
+
+    /// Delays between tries of the console font at boot: about a minute
+    /// in all, long enough for the graphics driver to take the console.
+    const FONT_RETRIES: [u64; 7] = [500, 1000, 2000, 4000, 8000, 15000, 30000];
+
+    fn retry_font_later(&mut self) {
+        let Some(&ms) = Self::FONT_RETRIES.get(self.font_retries as usize) else {
+            return;
+        };
+        self.font_retries += 1;
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            let _ = tx.send(AppEvent::RetryFont);
+        });
+    }
+
+    /// Try the console font again; say what went wrong only once the
+    /// last try failed.
+    fn retry_font(&mut self) {
+        let config = self.console_config.clone();
+        match self.console_font.apply(&config, self.menus.dir.as_deref()) {
+            Ok(changed) => {
+                self.font_retries = 0;
+                if changed {
+                    if let Ok((cols, rows)) = terminal::size() {
+                        self.set_screen(cols, rows);
+                        self.relayout();
+                    }
+                    let _ = self.tx.send(AppEvent::Repaint);
+                }
+            }
+            Err(err)
+                if err.transient && (self.font_retries as usize) < Self::FONT_RETRIES.len() =>
+            {
+                self.retry_font_later();
+            }
+            Err(err) => {
+                self.notice = Some(format!("console font: {err}"));
+                let (cols, rows) = self.screen;
+                self.set_screen(cols, rows);
+                self.relayout();
+            }
+        }
     }
 
     /// Share the host screen between the windows, the workspace bar on
