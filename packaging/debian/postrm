@@ -4,6 +4,13 @@ if [ "$1" = remove ] || [ "$1" = purge ]; then
     if command -v remove-shell >/dev/null; then
         remove-shell /usr/bin/termos
     fi
+    # The zsh line termos-service enable added (harmless once the hook is
+    # gone, but tidy it away).
+    for f in /etc/zsh/zprofile /etc/zprofile; do
+        if [ -f "$f" ]; then
+            sed -i '/^# termos login hook (termos-service)$/,+1d' "$f" || true
+        fi
+    done
     if [ -d /run/systemd/system ]; then
         systemctl daemon-reload || true
     fi

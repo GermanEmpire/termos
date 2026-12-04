@@ -3,7 +3,7 @@
 # through the termos@.service systemd unit, or after the normal login
 # prompt, through /etc/profile.d/termos.sh.
 #
-#   sudo termos-service enable tty3
+#   sudo termos-service enable tty3 [--now] [--switch]
 #   sudo termos-service enable tty3 --autologin USER [--now] [--switch]
 #   sudo termos-service disable tty3
 #   termos-service status
@@ -12,10 +12,12 @@ set -eu
 usage() {
     cat <<'EOF'
 Usage:
-  termos-service enable TTY
+  termos-service enable TTY [--now] [--switch]
       Keep the normal login prompt on TTY (tty1 to tty12): whoever logs
-      in there with their user name and password gets termos. Quitting
-      termos logs out.
+      in there with their user name and password gets termos, whatever
+      their shell (bash, sh, zsh or fish). Quitting termos logs out.
+        --now     show that login prompt right away
+        --switch  show it at every boot too
   termos-service enable TTY --autologin USER [--now] [--switch]
       Run termos as USER on TTY from the next boot on, already logged
       in with no password, instead of the login prompt there.
@@ -50,19 +52,98 @@ check_tty() {
 }
 
 LOGIN_TTYS=/etc/termos/login-ttys
+PROFILE_HOOK=/etc/profile.d/termos.sh
+ZSH_MARK="# termos login hook (termos-service)"
 
-# Add or remove a TTY in the list the profile hook reads.
+# Add or remove a TTY in the list the login hooks read. Every user's
+# login shell reads it, so it has to stay readable whatever root's umask.
 login_tty_add() {
     mkdir -p "${LOGIN_TTYS%/*}"
+    chmod 755 "${LOGIN_TTYS%/*}"
     if ! grep -qx "$1" "$LOGIN_TTYS" 2>/dev/null; then
         echo "$1" >>"$LOGIN_TTYS"
     fi
+    chmod 644 "$LOGIN_TTYS"
 }
 
 login_tty_remove() {
     [ -f "$LOGIN_TTYS" ] || return 0
     grep -vx "$1" "$LOGIN_TTYS" >"$LOGIN_TTYS.new" || true
+    chmod 644 "$LOGIN_TTYS.new"
     mv "$LOGIN_TTYS.new" "$LOGIN_TTYS"
+    if ! grep -q . "$LOGIN_TTYS"; then
+        rm -f "$LOGIN_TTYS"
+        zsh_hook_remove
+    fi
+}
+
+# zsh's system zprofile: Debian, Ubuntu and Arch keep it in /etc/zsh,
+# Fedora and openSUSE in /etc. Empty when zsh isn't installed.
+zsh_zprofile() {
+    if [ -d /etc/zsh ]; then
+        echo /etc/zsh/zprofile
+    elif [ -e /etc/zprofile ] || [ -e /etc/zshrc ] || command -v zsh >/dev/null 2>&1; then
+        echo /etc/zprofile
+    fi
+}
+
+# zsh login shells don't read /etc/profile on Debian and Ubuntu, so the
+# profile hook never runs for zsh users there: add a line that runs it.
+zsh_hook_add() {
+    file=$(zsh_zprofile)
+    [ -n "$file" ] || return 0
+    grep -qxF "$ZSH_MARK" "$file" 2>/dev/null && return 0
+    {
+        echo "$ZSH_MARK"
+        echo "[ -r $PROFILE_HOOK ] && emulate sh -c '. $PROFILE_HOOK'"
+    } >>"$file"
+}
+
+zsh_hook_remove() {
+    file=$(zsh_zprofile)
+    [ -n "$file" ] && [ -f "$file" ] || return 0
+    grep -qxF "$ZSH_MARK" "$file" || return 0
+    # Drop the mark and the line after it.
+    awk -v mark="$ZSH_MARK" '$0 == mark { skip = 1; next } skip { skip = 0; next } { print }' \
+        "$file" >"$file.termos-new"
+    chmod --reference="$file" "$file.termos-new" 2>/dev/null || chmod 644 "$file.termos-new"
+    mv "$file.termos-new" "$file"
+}
+
+# --switch for the login prompt: start getty on TTY at boot and show it.
+login_switch_dir() {
+    echo "/etc/systemd/system/getty@$1.service.d"
+}
+
+login_switch_on() {
+    dir=$(login_switch_dir "$1")
+    mkdir -p "$dir"
+    {
+        echo "# Written by termos-service enable $1 --switch: show $1 when its"
+        echo "# login prompt starts (+ runs it as root, - ignores a failure)."
+        echo "[Service]"
+        echo "ExecStartPre=+-/bin/chvt ${1#tty}"
+    } >"$dir/termos-switch.conf"
+    systemctl daemon-reload
+    systemctl enable "getty@$1.service" 2>/dev/null || true
+}
+
+login_switch_off() {
+    dir=$(login_switch_dir "$1")
+    [ -f "$dir/termos-switch.conf" ] || return 0
+    rm -f "$dir/termos-switch.conf"
+    rmdir "$dir" 2>/dev/null || true
+    systemctl disable "getty@$1.service" 2>/dev/null || true
+    systemctl daemon-reload
+}
+
+# Show TTY now, as root can from anywhere, also from a desktop terminal.
+switch_to() {
+    if command -v chvt >/dev/null 2>&1; then
+        chvt "${1#tty}" || true
+    else
+        echo "termos-service: chvt is missing (it comes with kbd); press Ctrl-Alt-F${1#tty}." >&2
+    fi
 }
 
 # Turn the autologin unit off on a TTY (for --login and disable).
@@ -82,13 +163,28 @@ dropin_dir() {
 
 cmd_enable_login() {
     tty=$1
+    now=$2
+    switch=$3
     check_tty "$tty"
     need_root
-    [ -r /etc/profile.d/termos.sh ] || die "/etc/profile.d/termos.sh is missing; reinstall termos"
+    [ -r "$PROFILE_HOOK" ] || die "$PROFILE_HOOK is missing; reinstall termos"
     autologin_off "$tty"
     login_tty_add "$tty"
+    zsh_hook_add
+    if [ "$switch" = yes ]; then
+        login_switch_on "$tty"
+    else
+        login_switch_off "$tty"
+    fi
     echo "Log in on $tty (Ctrl-Alt-F${tty#tty}) with your user name and password to start termos."
     echo "Quitting termos logs you out. root gets a normal shell there."
+    here=$(tty 2>/dev/null || true)
+    if [ "$here" = "/dev/$tty" ]; then
+        echo "You are logged in on $tty now: log out (exit) and log in again to get termos."
+    elif [ "$now" = yes ]; then
+        systemctl start "getty@$tty.service" 2>/dev/null || true
+        switch_to "$tty"
+    fi
 }
 
 cmd_enable() {
@@ -114,8 +210,7 @@ cmd_enable() {
         shift
     done
     if [ -z "$user" ]; then
-        [ "$now" = no ] && [ "$switch" = no ] || die "--now and --switch go with --autologin USER"
-        cmd_enable_login "$tty"
+        cmd_enable_login "$tty" "$now" "$switch"
         return
     fi
     check_tty "$tty"
@@ -136,6 +231,7 @@ cmd_enable() {
         fi
     } >"$dir/user.conf"
     login_tty_remove "$tty"
+    login_switch_off "$tty"
     systemctl daemon-reload
     systemctl enable "termos@$tty.service"
 
@@ -160,6 +256,7 @@ cmd_disable() {
     need_root
     autologin_off "$tty"
     login_tty_remove "$tty"
+    login_switch_off "$tty"
     echo "termos no longer starts on $tty; it shows the login prompt again."
 }
 
@@ -181,8 +278,19 @@ cmd_status() {
         while read -r tty; do
             [ -n "$tty" ] || continue
             found=yes
-            echo "$tty: termos after the normal login"
+            if [ -f "$(login_switch_dir "$tty")/termos-switch.conf" ]; then
+                echo "$tty: termos after the normal login, shown at boot"
+            else
+                echo "$tty: termos after the normal login"
+            fi
         done <"$LOGIN_TTYS"
+        [ -r "$PROFILE_HOOK" ] || echo "warning: $PROFILE_HOOK is missing, so the login can't start termos; reinstall termos" >&2
+        [ -r "$LOGIN_TTYS" ] && [ -n "$(find "$LOGIN_TTYS" -perm -004)" ] \
+            || echo "warning: $LOGIN_TTYS isn't readable by everyone; run: sudo chmod 644 $LOGIN_TTYS" >&2
+        zp=$(zsh_zprofile)
+        if [ -n "$zp" ] && ! grep -qxF "$ZSH_MARK" "$zp" 2>/dev/null; then
+            echo "warning: zsh users won't get termos; run termos-service enable again to add the zsh hook" >&2
+        fi
     fi
     [ "$found" = yes ] || echo "termos is not set up on any TTY."
 }

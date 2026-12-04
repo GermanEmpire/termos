@@ -1,6 +1,6 @@
 [package]
 name = "termos"
-version = "0.2.0-beta.3"
+version = "0.2.0-beta.4"
 edition = "2024"
 authors = ["GermanEmpire"]
 license = "GPL-3.0-or-later"
@@ -37,6 +37,7 @@ assets = [
     ["packaging/termos-service", "usr/bin/", "755"],
     ["packaging/systemd/termos@.service", "usr/lib/systemd/system/", "644"],
     ["packaging/profile.d/termos.sh", "etc/profile.d/", "644"],
+    ["packaging/fish/termos.fish", "usr/share/fish/vendor_conf.d/", "644"],
     ["config.example.toml", "usr/share/doc/termos/", "644"],
     ["README.md", "usr/share/doc/termos/", "644"],
     ["CHANGELOG.md", "usr/share/doc/termos/", "644"],
@@ -55,6 +56,9 @@ if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
 post_uninstall_script = """
 if [ "$1" -eq 0 ]; then
     sed -i '\\|^/usr/bin/termos$|d' /etc/shells
+    for f in /etc/zsh/zprofile /etc/zprofile; do
+        [ -f "$f" ] && sed -i '/^# termos login hook (termos-service)$/,+1d' "$f" || true
+    done
     if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
 fi
 """
@@ -63,6 +67,7 @@ assets = [
     { source = "packaging/termos-service", dest = "/usr/bin/termos-service", mode = "755" },
     { source = "packaging/systemd/termos@.service", dest = "/usr/lib/systemd/system/termos@.service", mode = "644" },
     { source = "packaging/profile.d/termos.sh", dest = "/etc/profile.d/termos.sh", mode = "644" },
+    { source = "packaging/fish/termos.fish", dest = "/usr/share/fish/vendor_conf.d/termos.fish", mode = "644" },
     { source = "config.example.toml", dest = "/usr/share/doc/termos/config.example.toml", mode = "644", doc = true },
     { source = "README.md", dest = "/usr/share/doc/termos/README.md", mode = "644", doc = true },
     { source = "CHANGELOG.md", dest = "/usr/share/doc/termos/CHANGELOG.md", mode = "644", doc = true },

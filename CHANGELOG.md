@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0-beta.4: termos after the normal login, for every shell
+
+- `termos-service enable TTY` (normal login, no `--autologin`) now
+  starts termos whatever your login shell is. Before, only bash and sh
+  read the hook, so zsh users (zsh on Ubuntu and Debian doesn't read
+  `/etc/profile`) and fish users got a plain shell. `enable` now adds a
+  line to the system zprofile for zsh, and the package ships
+  `/usr/share/fish/vendor_conf.d/termos.fish` for fish. `disable` takes
+  the zsh line out again when no TTY is left.
+- `enable TTY --now` (without `--autologin`) shows that TTY's login
+  prompt right away; it used to stop with "--now and --switch go with
+  --autologin USER" and set nothing up. `--switch` shows it at every boot.
+- `/etc/termos/login-ttys` is always readable by every user, even when
+  root's umask is strict, as each user's login reads it.
+- `termos-service status` warns when the login hook is missing, the TTY
+  list isn't readable, or the zsh line is missing.
+- `enable` run on the TTY itself says to log out and in again there.
+
 ## 0.2.0-beta.3: notification popups
 
 - termos now shows small popups in a corner of the screen, which go
