@@ -45,6 +45,8 @@ pub struct Config {
     pub notifications: crate::notify::NotifyConfig,
     /// `[mouse]`: clicks, drags and the wheel.
     pub mouse: crate::mouse::MouseConfig,
+    /// `[idle]`: the display off and suspend when nobody uses termos.
+    pub idle: crate::idle::IdleConfig,
     pub keys: Keymap,
     /// `[colors]` as written: a scheme name and the entries set on top.
     #[serde(rename = "colors")]
@@ -284,6 +286,7 @@ impl Config {
         config.bar.check()?;
         config.notifications.check()?;
         config.mouse.check()?;
+        config.idle.check()?;
         config.launcher.check()?;
         config.power.check()?;
         Ok(config)

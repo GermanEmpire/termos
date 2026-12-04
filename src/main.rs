@@ -14,6 +14,7 @@ mod config;
 mod console;
 mod gpm;
 mod host;
+mod idle;
 mod input;
 mod layout;
 mod menu;

@@ -33,6 +33,7 @@ use crate::config::MAX_WORKSPACES;
 use crate::config::{Config, Theme, Wallpaper};
 use crate::console::ConsoleFont;
 use crate::host::{HostGuard, HostInfo};
+use crate::idle::{self, Idle, Step, What};
 use crate::input::{self, Action, Command, Mode, Router};
 use crate::layout::{self, Dir, WindowId};
 use crate::menu::{self, Menu, MenuAction, MenuConfig, Outcome, launcher};
@@ -152,6 +153,9 @@ pub async fn run(
         console_config,
         font_retries: 0,
         mouse: config.mouse.clone(),
+        idle: Idle::new(config.idle.clone(), std::time::Instant::now()),
+        can_suspend: false,
+        can_blank: false,
         on_vt: crate::console::is_virtual_console(),
         gpm: None,
         sensitivity: Arc::new(AtomicU32::new(1.0f32.to_bits())),
@@ -161,6 +165,7 @@ pub async fn run(
         tx,
     };
     app.apply_mouse();
+    app.apply_idle();
     if retry_font {
         app.retry_font_later();
     }
@@ -183,6 +188,18 @@ pub async fn run(
             }
         };
         let Some(event) = event else { break Exit::Quit };
+        if matches!(
+            event,
+            AppEvent::Host(HostEvent::Key(_) | HostEvent::Mouse(_) | HostEvent::Paste(_))
+                | AppEvent::Gpm(_)
+        ) && app.wake()
+        {
+            // The key or the mouse that turned the display back on, or
+            // stopped a suspend, does nothing else.
+            let _ = host.clear();
+            dirty = true;
+            continue;
+        }
         if matches!(event, AppEvent::Host(HostEvent::Key(_))) && app.flash.take().is_some() {
             // A passing message goes with the next key, which still does
             // what it does.
@@ -276,6 +293,9 @@ pub async fn run(
             AppEvent::HostClosed(err) => break Exit::HostClosed(err),
             AppEvent::Signal => break Exit::Signal,
             AppEvent::Repaint => {
+                // Also sent after a resume: the idle time starts over, and
+                // a display turned off before the suspend comes back on.
+                app.wake();
                 // Forget what is on screen, so the next frame paints every
                 // cell, also those someone else wrote over.
                 let _ = host.clear();
@@ -303,6 +323,9 @@ pub async fn run(
                 for until in ends {
                     app.expire_at(until);
                 }
+                if app.idle_tick() {
+                    dirty = true;
+                }
                 if app
                     .flash
                     .as_ref()
@@ -324,6 +347,9 @@ pub async fn run(
 
     for window in app.windows.values_mut() {
         window.pty.kill();
+    }
+    if app.idle.is_blank() {
+        let _ = idle::set_display(true);
     }
     // Back to the console's own font before the login prompt returns.
     app.console_font.quit();
@@ -403,6 +429,13 @@ struct App {
     font_retries: u32,
     /// `[mouse]` in force.
     mouse: MouseConfig,
+    /// `[idle]`: the timers for the display off and suspend.
+    idle: Idle,
+    /// Whether termos may suspend the machine when idle here.
+    can_suspend: bool,
+    /// Whether termos can turn the display off here (a console that
+    /// took the ioctl, or has not been tried yet).
+    can_blank: bool,
     /// termos runs on a Linux virtual console, where the mouse comes from
     /// gpm rather than the host terminal.
     on_vt: bool,
@@ -467,7 +500,8 @@ impl App {
     /// yet.
     fn start_clock(&mut self) {
         self.status.reset(&self.top_config);
-        let ticks = self.top_config.ticks() || self.notes.config.watches();
+        let ticks =
+            self.top_config.ticks() || self.notes.config.watches() || self.idle.config.wanted();
         if ticks && !self.clock_running {
             spawn_clock(self.tx.clone());
             self.clock_running = true;
@@ -536,6 +570,9 @@ impl App {
         self.notes.set_config(config.notifications.clone());
         self.mouse = config.mouse.clone();
         self.apply_mouse();
+        self.idle
+            .set_config(config.idle.clone(), std::time::Instant::now());
+        self.apply_idle();
         self.wallpaper = wallpaper;
         self.start_clock();
         self.console_config = config.console.clone();
@@ -594,6 +631,83 @@ impl App {
         let (cols, rows) = self.screen;
         self.set_screen(cols, rows);
         self.relayout();
+    }
+
+    /// Work out what `[idle]` can do here: turn the display off on a
+    /// Linux console, suspend where the machine can (and, by default,
+    /// only on a console).
+    fn apply_idle(&mut self) {
+        let config = &self.idle.config;
+        self.can_blank = self.on_vt;
+        self.can_suspend = (self.on_vt || !config.only_tty)
+            && config.wanted()
+            && idle::suspend_available(&config.command);
+    }
+
+    /// A key, the mouse, or a resume: the idle time starts over, a
+    /// "suspending" popup goes, and a dark display comes back on. True
+    /// when the display was off or the popup showed.
+    fn wake(&mut self) -> bool {
+        let warned = self.idle.is_warning() && self.notes.dismiss_kind(Kind::Idle);
+        if !self.idle.input(std::time::Instant::now()) {
+            return warned;
+        }
+        let _ = idle::set_display(true);
+        true
+    }
+
+    /// Once a second: the display off, the warning, or suspend, when it is
+    /// time. True when something on screen changed.
+    fn idle_tick(&mut self) -> bool {
+        let now = std::time::Instant::now();
+        if self.on_vt && !idle::console_in_front() {
+            // Someone may be busy on another TTY.
+            return self.wake();
+        }
+        let host = idle::Host {
+            can_blank: self.can_blank,
+            can_suspend: self.can_suspend,
+            on_battery: self.can_suspend && on_battery(),
+        };
+        match self.idle.tick(now, host) {
+            Step::Nothing => false,
+            Step::Blank => {
+                if idle::inhibited(What::Idle) {
+                    self.idle.inhibited(now);
+                } else if idle::set_display(false).is_ok() {
+                    self.idle.blanked();
+                } else {
+                    // This console does not take it; don't try every second.
+                    self.can_blank = false;
+                }
+                false
+            }
+            Step::Warn(secs) => {
+                self.notify(
+                    Toast::new(
+                        Kind::Idle,
+                        "Suspending",
+                        format!("in {secs} s, press any key to stay awake"),
+                    )
+                    .warning(),
+                );
+                true
+            }
+            Step::Suspend => {
+                self.notes.dismiss_kind(Kind::Idle);
+                if idle::inhibited(What::Sleep) {
+                    self.idle.inhibited(now);
+                } else {
+                    let command = self.idle.config.command.clone();
+                    if let Err(err) = spawn_detached(&command) {
+                        self.notify(Toast::new(Kind::Idle, "Not suspended", err).warning());
+                        self.can_suspend = false;
+                    }
+                    self.idle.suspended(now);
+                }
+                true
+            }
+        }
     }
 
     /// Delays between tries of the console font at boot: about a minute
@@ -1551,6 +1665,16 @@ fn spawn_detached(argv: &[String]) -> Result<(), String> {
         let _ = child.wait();
     });
     Ok(())
+}
+
+/// Whether the machine runs on its battery: by the charger when it lists
+/// one, else by the battery discharging.
+fn on_battery() -> bool {
+    match crate::bar::read_ac() {
+        Some(ac) => !ac,
+        None => crate::bar::read_battery("")
+            .is_some_and(|(_, charge)| charge == crate::bar::Charge::Discharging),
+    }
 }
 
 /// The innermost error, which says what actually went wrong (e.g. "No
