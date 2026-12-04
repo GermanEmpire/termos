@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.0-beta.8: mouse support
+
+- Click a window to focus it. Drag a floating window by its title to
+  move it, or by its side and bottom edges to resize it. Drag the edge
+  between two tiled windows to resize them, and drag a tiled window's
+  title onto another to swap them.
+- The wheel scrolls a window's history (10 000 lines); the title shows
+  `[+N]` while scrolled up, and typing goes back down. Full-screen apps
+  without the mouse (`less`, `man`) get arrow keys.
+- Apps that turn on mouse reporting (vim, htop, mc ...) get clicks,
+  drags, motion and the wheel inside their window, in the encoding they
+  asked for (SGR, UTF-8 or the classic one).
+- Click a workspace on the top bar to show it, or use the wheel on them;
+  click the volume to mute it, wheel on it to change it. Click a menu
+  item to run it (the power menu asks first: click again to confirm),
+  click outside a menu to close it, click a popup to take it down.
+- On a bare Linux TTY the mouse comes from gpm (`sudo apt install
+  gpm`): termos is a gpm client and draws the pointer itself.
+- New `[mouse]` table: `enable`, `scroll_lines`, `gpm`. In a terminal
+  emulator, hold Shift to select text with the emulator.
+
 ## 0.2.0-beta.7: CPU temperature on the bar
 
 - New top bar module `temp` (also `cputemp`), on by default after

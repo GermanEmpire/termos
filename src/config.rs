@@ -43,6 +43,8 @@ pub struct Config {
     pub bar: BarConfig,
     /// `[notifications]`: popups for battery, network, volume, config.
     pub notifications: crate::notify::NotifyConfig,
+    /// `[mouse]`: clicks, drags and the wheel.
+    pub mouse: crate::mouse::MouseConfig,
     pub keys: Keymap,
     /// `[colors]` as written: a scheme name and the entries set on top.
     #[serde(rename = "colors")]
@@ -281,6 +283,7 @@ impl Config {
         config.console.check()?;
         config.bar.check()?;
         config.notifications.check()?;
+        config.mouse.check()?;
         config.launcher.check()?;
         config.power.check()?;
         Ok(config)

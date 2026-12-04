@@ -7,6 +7,7 @@ Everything here is optional: termos works out of the box. [config.example.toml](
 - [The top bar](#the-top-bar)
 - [Menus](#menus)
 - [Wallpaper and display](#wallpaper-and-display)
+- [Mouse](#mouse)
 - [Console font (bare TTY)](#console-font-bare-tty)
 
 ## The config file
@@ -343,6 +344,59 @@ on the bar; `[bar.battery] name` and `[bar.network] interface` pick which
 battery and interface. Popups work the same in a terminal emulator and
 on a bare TTY (with ASCII frames and a `#---` bar where the console has
 no Unicode).
+
+## Mouse
+
+The mouse works out of the box. What it does:
+
+- **Click** a window to focus it (a floating one comes to the top).
+- **Drag a floating window's title** to move it, and **its other edges
+  or bottom corners** to resize it.
+- **Drag the edge between two tiled windows** to resize them, as with
+  `Ctrl-a r`.
+- **Drag a tiled window's title onto another tiled window** to swap
+  the two.
+- **The wheel** scrolls a window's history (the title shows `[+N]`,
+  how many lines up you are; typing takes you back down). In a
+  full-screen app that doesn't use the mouse, such as `less` or `man`,
+  the wheel sends arrow keys instead.
+- **Apps that ask for the mouse** (vim with `set mouse=a`, htop, mc,
+  tmux ...) get clicks, drags and the wheel inside their window, like
+  in any terminal. The frame stays termos's, so its edges still resize.
+- **The top bar**: click a workspace to show it, or use the wheel on the
+  workspaces to go through them. Click the volume to mute, wheel on it
+  to turn it up and down.
+- **Menus**: click an item to run it (the power menu asks first: click
+  it again to confirm), the wheel moves the pick, a click outside
+  closes the menu.
+- **Popups**: click one to take it down.
+
+```toml
+[mouse]
+enable = true               # false: the mouse is the terminal's again
+scroll_lines = 3            # lines per wheel step, 1 to 100
+gpm = true                  # bare TTY: read the mouse from gpm
+```
+
+In a terminal emulator termos turns on the emulator's mouse reporting,
+so the emulator's own text selection needs `Shift` held while you drag
+(most emulators: GNOME Terminal, Konsole, kitty, Alacritty, xterm).
+`enable = false` gives the mouse back to the emulator; `Ctrl-a R`
+applies it at once.
+
+**On a bare Linux TTY** the mouse comes from gpm, the console mouse
+daemon. Install and start it once:
+
+```sh
+sudo apt install gpm        # Debian, Ubuntu; it starts at boot from then on
+```
+
+termos then connects to gpm on its own console and draws the pointer as
+a reversed cell. While termos runs, gpm's own copy and paste is off on
+that TTY; `gpm = false` (or `enable = false`) leaves the mouse to gpm.
+If gpm starts after termos (early at boot) or restarts, termos connects
+again within a few seconds. Without gpm the TTY has no mouse: the kernel
+doesn't give one to programs on its own.
 
 ## Console font (bare TTY)
 

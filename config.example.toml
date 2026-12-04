@@ -176,6 +176,21 @@ network = true               # connected or disconnected
 config = true                # config reloaded (off: a line on the bottom bar)
 volume = true                # volume up, down, mute, with a level bar
 
+[mouse]
+# Click a window to focus it, drag a floating window by its title to move
+# it, drag any frame edge to resize (tiled windows too), drag a tiled
+# window's title onto another to swap them, scroll a window's history with
+# the wheel, click the workspaces and volume on the top bar, menu items and
+# popups. Apps that ask for the mouse (vim, htop, mc ...) get clicks and
+# the wheel inside their window. In a terminal emulator, hold Shift to
+# select text with the emulator as usual.
+enable = true
+# Lines one wheel step scrolls.
+scroll_lines = 3
+# On a bare Linux TTY the mouse comes from gpm (sudo apt install gpm);
+# false leaves the mouse to gpm's own copy and paste there.
+gpm = true
+
 [keys]
 # The key that starts every termos command. Press it, then a key below.
 # Keys look like: "x", "Q", "Enter", "Tab", "Shift-Tab", "Esc", "Space",

@@ -5,7 +5,9 @@ use std::io::{self, IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ratatui::crossterm::cursor::{MoveTo, SetCursorStyle, Show};
-use ratatui::crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
+use ratatui::crossterm::event::{
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+};
 use ratatui::crossterm::style::ResetColor;
 use ratatui::crossterm::terminal::{
     Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -13,6 +15,23 @@ use ratatui::crossterm::terminal::{
 use ratatui::crossterm::{execute, queue};
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Whether the host terminal reports the mouse to termos.
+static MOUSE: AtomicBool = AtomicBool::new(false);
+
+/// Have the host terminal report mouse clicks, drags, motion and the
+/// wheel (SGR encoding), or stop it, leaving the mouse to the terminal's
+/// own text selection.
+pub fn set_mouse_capture(on: bool) {
+    if !ACTIVE.load(Ordering::SeqCst) || MOUSE.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    let mut out = io::stdout();
+    let _ = if on {
+        execute!(out, EnableMouseCapture)
+    } else {
+        execute!(out, DisableMouseCapture)
+    };
+}
 
 /// What kind of host terminal this is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +118,9 @@ pub fn restore(info: HostInfo) {
         return;
     }
     let mut out = io::stdout();
+    if MOUSE.swap(false, Ordering::SeqCst) {
+        let _ = queue!(out, DisableMouseCapture);
+    }
     let _ = queue!(out, ResetColor, DisableBracketedPaste);
     if info.console {
         // The Linux console has no alternate screen, so wipe what termos

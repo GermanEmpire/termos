@@ -188,6 +188,9 @@ pub struct Menu {
     /// draw (paging and scrolling depend on them).
     scroll: Cell<usize>,
     rows: Cell<usize>,
+    /// Where the last draw put the menu's box and its list, for clicks.
+    frame: Cell<Rect>,
+    list: Cell<Rect>,
 }
 
 impl Menu {
@@ -206,6 +209,8 @@ impl Menu {
             confirming: false,
             scroll: Cell::new(0),
             rows: Cell::new(10),
+            frame: Cell::new(Rect::default()),
+            list: Cell::new(Rect::default()),
         };
         menu.refilter();
         menu
@@ -368,6 +373,58 @@ impl Menu {
         Outcome::Stay
     }
 
+    /// A left click at cell `x, y`: an item runs (as Enter would, asking
+    /// first where it asks), a click outside the menu closes it.
+    pub fn click(&mut self, x: u16, y: u16) -> Outcome {
+        let at = Position::new(x, y);
+        if !self.frame.get().contains(at) {
+            return Outcome::Close;
+        }
+        let list = self.list.get();
+        if !list.contains(at) {
+            return Outcome::Stay;
+        }
+        let n = self.scroll.get() + usize::from(y - list.y);
+        if n >= self.shown.len() {
+            return Outcome::Stay;
+        }
+        if self.confirming {
+            // A second click on the same item says yes.
+            self.confirming = false;
+            if n != self.selected {
+                self.selected = n;
+                return Outcome::Stay;
+            }
+            return match self.selected() {
+                Some(item) => Outcome::Run(item.action.clone()),
+                None => Outcome::Stay,
+            };
+        }
+        self.selected = n;
+        match self.selected() {
+            Some(item) if item.confirm.is_some() => {
+                self.confirming = true;
+                Outcome::Stay
+            }
+            Some(item) => Outcome::Run(item.action.clone()),
+            None => Outcome::Stay,
+        }
+    }
+
+    /// A wheel step: the pick moves one item, without wrapping around.
+    pub fn wheel(&mut self, down: bool) {
+        self.confirming = false;
+        let len = self.shown.len();
+        if len == 0 {
+            return;
+        }
+        self.selected = if down {
+            (self.selected + 1).min(len - 1)
+        } else {
+            self.selected.saturating_sub(1)
+        };
+    }
+
     fn edited(&mut self) {
         self.error = None;
         self.refilter();
@@ -500,6 +557,8 @@ pub fn draw(
         height,
     );
 
+    menu.frame.set(rect);
+    menu.list.set(Rect::default());
     Clear.render(rect, buf);
     buf.set_style(rect, theme.menu);
     Block::bordered()
@@ -579,6 +638,8 @@ pub fn draw(
     }
     scroll = scroll.min(menu.shown.len().saturating_sub(rows));
     menu.scroll.set(scroll);
+    menu.list
+        .set(Rect::new(inner.x, y, list_width, rows as u16));
 
     if menu.shown.is_empty() {
         let empty = Line::from(Span::styled(
@@ -677,6 +738,41 @@ mod tests {
         for c in text.chars() {
             press(menu, KeyCode::Char(c));
         }
+    }
+
+    #[test]
+    fn clicks_run_items_and_close_outside() {
+        let mut m = menu();
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        draw(&m, &Theme::default(), Borders::Square, area, &mut buf);
+        let list = m.list.get();
+        assert!(list.height >= 4);
+        // The third row is Midnight Commander.
+        assert_eq!(m.click(list.x + 2, list.y + 2), Outcome::Run(open(&["mc"])));
+        // Inside the box but not on an item: nothing.
+        let frame = m.frame.get();
+        assert_eq!(m.click(frame.x + 1, frame.y), Outcome::Stay);
+        assert_eq!(m.click(0, 0), Outcome::Close);
+        m.wheel(true);
+        assert_eq!(m.selected().unwrap().label, "vim");
+        m.wheel(true);
+        assert_eq!(m.selected().unwrap().label, "vim");
+    }
+
+    #[test]
+    fn a_click_asks_first_where_enter_would() {
+        let mut item = MenuItem::new("Shut down", "", open(&["poweroff"]));
+        item.confirm = Some("Shut down?".into());
+        let mut m = Menu::new("Power", vec![item, MenuItem::new("Other", "", open(&[]))]);
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        draw(&m, &Theme::default(), Borders::Square, area, &mut buf);
+        let list = m.list.get();
+        assert_eq!(m.click(list.x, list.y), Outcome::Stay);
+        draw(&m, &Theme::default(), Borders::Square, area, &mut buf);
+        let list = m.list.get();
+        assert_eq!(m.click(list.x, list.y), Outcome::Run(open(&["poweroff"])));
     }
 
     #[test]

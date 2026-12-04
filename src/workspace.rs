@@ -275,6 +275,44 @@ impl Workspace {
         }
     }
 
+    /// The window drawn at cell `x, y`, top one first, and its rectangle.
+    pub fn window_at(&self, x: u16, y: u16, area: Rect) -> Option<(WindowId, Rect)> {
+        let point = ratatui::layout::Position::new(x, y);
+        self.rects(area)
+            .into_iter()
+            .rev()
+            .find(|(_, r)| r.contains(point))
+    }
+
+    /// Put floating window `id` at `rect` (kept inside `area`).
+    pub fn set_float_rect(&mut self, id: WindowId, rect: Rect, area: Rect) -> bool {
+        match self.floating.iter_mut().find(|(w, _)| *w == id) {
+            Some((_, r)) => {
+                let new = clamp_into(rect, area);
+                let changed = *r != new;
+                *r = new;
+                changed
+            }
+            None => false,
+        }
+    }
+
+    /// Swap two tiled windows' places.
+    pub fn swap_tiled(&mut self, a: WindowId, b: WindowId) -> bool {
+        self.zoomed = false;
+        self.tiled.swap(a, b)
+    }
+
+    /// Whether tiled window `id` shares its `side` edge with another one.
+    pub fn has_edge(&self, id: WindowId, side: Dir) -> bool {
+        !self.zoomed && self.tiled.has_edge(id, side)
+    }
+
+    /// Drag the `side` edge of tiled window `id` to `target`.
+    pub fn drag_edge(&mut self, id: WindowId, side: Dir, target: u16, area: Rect) -> bool {
+        self.tiled.drag_edge(id, side, target, area)
+    }
+
     /// Zoom the focused window to fill the area, or stop zooming.
     pub fn toggle_zoom(&mut self) -> bool {
         if self.focused().is_none() {
