@@ -47,6 +47,10 @@ pub struct Config {
     pub mouse: crate::mouse::MouseConfig,
     /// `[idle]`: the display off and suspend when nobody uses termos.
     pub idle: crate::idle::IdleConfig,
+    /// `[scrollback]`: history length and the Shift-PageUp keys.
+    pub scrollback: crate::copy::ScrollbackConfig,
+    /// `[clipboard]`: copy and paste.
+    pub clipboard: crate::copy::ClipboardConfig,
     pub keys: Keymap,
     /// `[colors]` as written: a scheme name and the entries set on top.
     #[serde(rename = "colors")]
@@ -287,6 +291,7 @@ impl Config {
         config.notifications.check()?;
         config.mouse.check()?;
         config.idle.check()?;
+        config.scrollback.check()?;
         config.launcher.check()?;
         config.power.check()?;
         Ok(config)
@@ -561,6 +566,10 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub help: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub copy_mode: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub paste: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub redraw: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
     pub reload_config: Vec<Key>,
@@ -609,6 +618,8 @@ impl Default for Keymap {
             power: vec![c('p')],
             windows: vec![c('w')],
             help: vec![c('?')],
+            copy_mode: vec![c('['), k(PageUp)],
+            paste: vec![c(']')],
             redraw: vec![Key::new(Char('l'), KeyModifiers::CONTROL)],
             reload_config: vec![Key::plain('R')],
             volume_up: vec![c('+'), c('=')],
@@ -684,6 +695,8 @@ impl Keymap {
                 &self.windows,
             ),
             ("help", cmd(C::OpenMenu(MenuKind::Help)), &self.help),
+            ("copy_mode", cmd(C::CopyMode), &self.copy_mode),
+            ("paste", cmd(C::Paste), &self.paste),
             ("redraw", cmd(C::Redraw), &self.redraw),
             ("reload_config", cmd(C::ReloadConfig), &self.reload_config),
             (
@@ -865,6 +878,8 @@ theme_entries!(
     notification_title,
     notification_warning,
     notification_bar,
+    selection,
+    search_match,
 );
 
 fn opt_style<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Style>, D::Error> {
@@ -935,6 +950,8 @@ impl Default for Theme {
                 .bg(Color::Red)
                 .add_modifier(bold),
             notification_bar: Style::new().fg(Color::Cyan),
+            selection: Style::new().add_modifier(Modifier::REVERSED),
+            search_match: Style::new().fg(Color::Black).bg(Color::Yellow),
         }
     }
 }

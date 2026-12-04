@@ -6,7 +6,11 @@ use std::sync::mpsc;
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::term::{Config, Term, TermMode};
+use alacritty_terminal::index::{Boundary, Column, Direction, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::term::search::{Match, RegexSearch};
+use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
+use alacritty_terminal::vi_mode::ViMotion;
 use alacritty_terminal::vte::ansi::{CursorShape, Processor};
 
 use crate::color;
@@ -16,8 +20,9 @@ use crate::color;
 const CELL_WIDTH: u16 = 8;
 const CELL_HEIGHT: u16 = 16;
 
-/// Lines of scrollback kept per window.
-const SCROLLBACK: usize = 10_000;
+/// Lines of scrollback kept per window, until `[scrollback] lines` says
+/// otherwise.
+pub const SCROLLBACK: usize = 10_000;
 
 /// A size in character cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +71,20 @@ pub struct Effects {
     pub reply: Vec<u8>,
     /// The app rang the bell.
     pub bell: bool,
+    /// The app copied this text with OSC 52 (when apps may).
+    pub copy: Option<String>,
+}
+
+/// Copy mode: the keyboard moves a cursor through the window's history
+/// and selects text. alacritty_terminal's vi mode does the moving.
+#[derive(Debug, Default)]
+pub struct CopyState {
+    /// The search being typed, and which way it goes.
+    pub prompt: Option<(String, Direction)>,
+    /// The last search, for `n` and `N`.
+    last: Option<(String, Direction)>,
+    /// The match the cursor is on, to highlight.
+    found: Option<Match>,
 }
 
 pub struct Pane {
@@ -74,6 +93,10 @@ pub struct Pane {
     events: mpsc::Receiver<Event>,
     size: Size,
     title: Option<String>,
+    /// Copy mode, while it is on.
+    copy: Option<CopyState>,
+    /// Where a mouse selection started, in the grid.
+    anchor: Option<Point>,
 }
 
 impl Pane {
@@ -89,12 +112,34 @@ impl Pane {
             events,
             size,
             title: None,
+            copy: None,
+            anchor: None,
         }
+    }
+
+    /// How many lines of history to keep, and whether the app may copy
+    /// to the clipboard with OSC 52. Reading the clipboard is never
+    /// allowed: any app could read what you copied.
+    pub fn set_options(&mut self, scrollback: usize, app_copy: bool) {
+        let config = Config {
+            scrolling_history: scrollback,
+            osc52: if app_copy {
+                Osc52::OnlyCopy
+            } else {
+                Osc52::Disabled
+            },
+            ..Config::default()
+        };
+        self.term.set_options(config);
     }
 
     /// Parse output from the app.
     pub fn feed(&mut self, bytes: &[u8]) -> Effects {
         self.parser.advance(&mut self.term, bytes);
+        if let Some(copy) = self.copy.as_mut() {
+            // The lines moved under the match.
+            copy.found = None;
+        }
         self.drain_events()
     }
 
@@ -114,8 +159,10 @@ impl Pane {
                 Event::Title(title) => self.title = Some(title),
                 Event::ResetTitle => self.title = None,
                 Event::Bell => effects.bell = true,
-                // Clipboard access (OSC 52) needs an allowlist first; see the
-                // design doc's risks table. The rest only matter to a GUI.
+                // Only when `set_options` allowed it.
+                Event::ClipboardStore(_, text) => effects.copy = Some(text),
+                // Clipboard reads are never answered; the rest only
+                // matter to a GUI.
                 _ => {}
             }
         }
@@ -188,7 +235,240 @@ impl Pane {
         if row < 0 || row >= self.size.rows as i32 {
             return None;
         }
-        Some((cursor.point.column.0 as u16, row as u16, cursor.shape))
+        // Copy mode's cursor is always a block, whatever the app set.
+        let shape = if self.copy.is_some() {
+            CursorShape::Block
+        } else {
+            cursor.shape
+        };
+        Some((cursor.point.column.0 as u16, row as u16, shape))
+    }
+
+    // -----------------------------------------------------------------
+    // Selection and copy mode
+
+    /// The grid point at `col, row` of the window as it shows now.
+    fn view_point(&self, col: u16, row: u16) -> Point {
+        let col = col.min(self.size.cols - 1);
+        let row = row.min(self.size.rows - 1);
+        let line = i32::from(row) - self.display_offset() as i32;
+        Point::new(Line(line), Column(usize::from(col)))
+    }
+
+    /// Whether the cell at `col, row` of the view is selected, and
+    /// whether it is in the search match copy mode's cursor is on.
+    pub fn marks(&self) -> Marks {
+        let selection = self
+            .term
+            .selection
+            .as_ref()
+            .and_then(|s| s.to_range(&self.term));
+        let found = self.copy.as_ref().and_then(|c| c.found.clone());
+        Marks {
+            selection,
+            found,
+            offset: self.display_offset() as i32,
+        }
+    }
+
+    /// Start a mouse selection at `col, row`: by cells, words or lines.
+    pub fn select_start(&mut self, col: u16, row: u16, ty: SelectionType) {
+        let point = self.view_point(col, row);
+        self.anchor = Some(point);
+        self.term.selection = Some(Selection::new(ty, point, Side::Left));
+        if self.copy.is_some() {
+            self.term.vi_goto_point(point);
+        }
+    }
+
+    /// Stretch the mouse selection to `col, row`. Both the cell it
+    /// started on and this one are in it, whichever way it goes.
+    pub fn select_to(&mut self, col: u16, row: u16) {
+        let Some(anchor) = self.anchor else {
+            return;
+        };
+        let Some(ty) = self.term.selection.as_ref().map(|s| s.ty) else {
+            return;
+        };
+        let point = self.view_point(col, row);
+        let (from, to) = if point >= anchor {
+            (Side::Left, Side::Right)
+        } else {
+            (Side::Right, Side::Left)
+        };
+        let mut selection = Selection::new(ty, anchor, from);
+        selection.update(point, to);
+        self.term.selection = Some(selection);
+        if self.copy.is_some() {
+            self.term.vi_mode_cursor.point = point;
+        }
+    }
+
+    /// The selected text, if anything is selected.
+    pub fn selection_text(&self) -> Option<String> {
+        self.term
+            .selection_to_string()
+            .filter(|text| !text.is_empty())
+    }
+
+    pub fn has_selection(&self) -> bool {
+        self.term
+            .selection
+            .as_ref()
+            .and_then(|s| s.to_range(&self.term))
+            .is_some()
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.term.selection = None;
+        self.anchor = None;
+    }
+
+    pub fn in_copy(&self) -> bool {
+        self.copy.is_some()
+    }
+
+    pub fn copy_state(&self) -> Option<&CopyState> {
+        self.copy.as_ref()
+    }
+
+    pub fn copy_state_mut(&mut self) -> Option<&mut CopyState> {
+        self.copy.as_mut()
+    }
+
+    /// Turn copy mode on, with its cursor where the app's cursor is (or
+    /// at the top, when the view is scrolled away from it).
+    pub fn enter_copy(&mut self) {
+        if self.copy.is_none() {
+            self.term.toggle_vi_mode();
+            self.copy = Some(CopyState::default());
+        }
+    }
+
+    /// Turn copy mode off: the selection goes, and the view goes back to
+    /// the bottom, where the app writes.
+    pub fn leave_copy(&mut self) {
+        if self.copy.take().is_some() {
+            self.term.toggle_vi_mode();
+        }
+        self.clear_selection();
+        self.scroll_to_bottom();
+    }
+
+    /// Move copy mode's cursor.
+    pub fn motion(&mut self, motion: ViMotion) {
+        self.term.vi_motion(motion);
+    }
+
+    /// Move copy mode's cursor and the view up (`lines` > 0) or down.
+    pub fn page(&mut self, lines: i32) {
+        self.term.vi_mode_cursor = self.term.vi_mode_cursor.scroll(&self.term, lines);
+        self.term.scroll_display(Scroll::Delta(lines));
+    }
+
+    /// Copy mode's cursor to the oldest line of the history.
+    pub fn goto_top(&mut self) {
+        let line = self.term.topmost_line();
+        self.term.vi_goto_point(Point::new(line, Column(0)));
+    }
+
+    /// Copy mode's cursor to the last line, where the app writes.
+    pub fn goto_bottom(&mut self) {
+        let line = self.term.bottommost_line();
+        self.term.vi_goto_point(Point::new(line, Column(0)));
+    }
+
+    /// Start selecting at copy mode's cursor, by cells, lines or a block;
+    /// the same kind again stops, another kind switches to it.
+    pub fn toggle_selection(&mut self, ty: SelectionType) {
+        let point = self.term.vi_mode_cursor.point;
+        match self.term.selection.as_mut() {
+            Some(s) if s.ty == ty && !s.is_empty() => self.clear_selection(),
+            Some(s) if !s.is_empty() => s.ty = ty,
+            _ => {
+                let mut selection = Selection::new(ty, point, Side::Left);
+                selection.include_all();
+                self.term.selection = Some(selection);
+            }
+        }
+    }
+
+    /// The line copy mode's cursor is on, as text.
+    pub fn cursor_line_text(&self) -> String {
+        let line = self.term.vi_mode_cursor.point.line;
+        let last = Column(self.term.columns() - 1);
+        let text = self
+            .term
+            .bounds_to_string(Point::new(line, Column(0)), Point::new(line, last));
+        text.trim_end().to_string()
+    }
+
+    /// Search for `pattern` (a regex; lower case ignores case) from copy
+    /// mode's cursor, and put the cursor on the match. Returns false
+    /// when nothing matches or the pattern is no regex.
+    pub fn search(&mut self, pattern: &str, dir: Direction) -> bool {
+        let Ok(mut regex) = RegexSearch::new(pattern) else {
+            return false;
+        };
+        let cursor = self.term.vi_mode_cursor.point;
+        let origin = match dir {
+            Direction::Right => cursor.add(&self.term, Boundary::None, 1),
+            Direction::Left => cursor.sub(&self.term, Boundary::None, 1),
+        };
+        let side = match dir {
+            Direction::Right => Side::Left,
+            Direction::Left => Side::Right,
+        };
+        let Some(found) = self.term.search_next(&mut regex, origin, dir, side, None) else {
+            return false;
+        };
+        self.term.vi_goto_point(*found.start());
+        if let Some(copy) = self.copy.as_mut() {
+            copy.found = Some(found);
+            copy.last = Some((pattern.to_string(), dir));
+        }
+        true
+    }
+
+    /// The last search again: the same way, or (`reverse`) the other.
+    pub fn search_again(&mut self, reverse: bool) -> bool {
+        let Some((pattern, dir)) = self.copy.as_ref().and_then(|c| c.last.clone()) else {
+            return false;
+        };
+        let way = match (dir, reverse) {
+            (d, false) => d,
+            (Direction::Right, true) => Direction::Left,
+            (Direction::Left, true) => Direction::Right,
+        };
+        let found = self.search(&pattern, way);
+        // `N` does not turn the search around for good.
+        if let Some(copy) = self.copy.as_mut() {
+            copy.last = Some((pattern, dir));
+        }
+        found
+    }
+}
+
+/// What to highlight in a pane's view.
+pub struct Marks {
+    selection: Option<alacritty_terminal::selection::SelectionRange>,
+    found: Option<Match>,
+    offset: i32,
+}
+
+impl Marks {
+    /// Whether anything is highlighted at all.
+    pub fn any(&self) -> bool {
+        self.selection.is_some() || self.found.is_some()
+    }
+
+    /// Is the cell at `col, row` of the view selected, and is it in the
+    /// search match?
+    pub fn at(&self, col: u16, row: u16) -> (bool, bool) {
+        let point = Point::new(Line(i32::from(row) - self.offset), Column(usize::from(col)));
+        let selected = self.selection.as_ref().is_some_and(|s| s.contains(point));
+        let found = self.found.as_ref().is_some_and(|m| m.contains(&point));
+        (selected, found)
     }
 }
 

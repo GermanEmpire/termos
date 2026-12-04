@@ -11,13 +11,14 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 
+use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::vte::ansi::CursorShape;
 use anyhow::{Context, Result};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::cursor::SetCursorStyle;
 use ratatui::crossterm::event::{
-    self, Event as HostEvent, MouseButton, MouseEvent, MouseEventKind,
+    self, Event as HostEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::crossterm::{queue, terminal};
 use ratatui::layout::{Position, Rect};
@@ -32,6 +33,7 @@ use crate::color::ColorDepth;
 use crate::config::MAX_WORKSPACES;
 use crate::config::{Config, Theme, Wallpaper};
 use crate::console::ConsoleFont;
+use crate::copy::{self, ClipboardConfig, ScrollbackConfig};
 use crate::host::{HostGuard, HostInfo};
 use crate::idle::{self, Idle, Step, What};
 use crate::input::{self, Action, Command, Mode, Router};
@@ -66,6 +68,9 @@ enum AppEvent {
     Expire,
     /// Try the console font again: the console was not ready for it.
     RetryFont,
+    /// The desktop's clipboard was read, to paste into a window (`None`:
+    /// that did not work, so termos's own clipboard goes in).
+    Pasted(WindowId, Option<String>),
 }
 
 /// Why the loop ended.
@@ -162,6 +167,11 @@ pub async fn run(
         pointer: None,
         drag: None,
         hits: Hits::default(),
+        scrollback: config.scrollback.clone(),
+        clipboard: config.clipboard.clone(),
+        copied: String::new(),
+        to_host: Vec::new(),
+        last_click: None,
         tx,
     };
     app.apply_mouse();
@@ -223,6 +233,10 @@ pub async fn run(
                     // Pass the bell on to the host terminal.
                     let _ = host.backend_mut().write_all(b"\x07");
                 }
+                if let Some(text) = effects.copy {
+                    // The app copied with OSC 52.
+                    app.set_clipboard(text, false);
+                }
                 dirty = true;
             }
             AppEvent::Pty(_, PtyEvent::Closed) => {}
@@ -245,6 +259,14 @@ pub async fn run(
                 if app.menu_key(key, &mut host) {
                     break Exit::Quit;
                 }
+                dirty = true;
+            }
+            AppEvent::Host(HostEvent::Key(key))
+                if app.router.mode() == Mode::Normal
+                    && !app.router.is_prefix(&key)
+                    && (app.copy_key(&key, &mut host) || app.page_key(&key)) =>
+            {
+                // Copy mode, or Shift-PageUp/Down, took the key.
                 dirty = true;
             }
             AppEvent::Host(HostEvent::Key(key)) => {
@@ -279,10 +301,20 @@ pub async fn run(
                 dirty |= redraw;
             }
             AppEvent::Host(HostEvent::Paste(text)) => {
-                if let Some(window) = app.focused() {
-                    let bytes = input::encode_paste(&text, window.pane.mode());
-                    app.write_focused(&bytes);
+                // The host terminal's own paste (Ctrl-Shift-V and such).
+                if let Some(id) = app.ws().focused() {
+                    app.paste_text(id, &text);
+                    dirty = true;
                 }
+            }
+            AppEvent::Pasted(id, text) => {
+                let text = text
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| app.copied.clone());
+                if !app.paste_text(id, &text) {
+                    let _ = host.backend_mut().write_all(b"\x07");
+                }
+                dirty = true;
             }
             AppEvent::Host(HostEvent::Resize(cols, rows)) => {
                 app.set_screen(cols, rows);
@@ -449,6 +481,17 @@ struct App {
     drag: Option<Drag>,
     /// Where the last frame put the things a click can land on.
     hits: Hits,
+    /// `[scrollback]` in force.
+    scrollback: ScrollbackConfig,
+    /// `[clipboard]` in force.
+    clipboard: ClipboardConfig,
+    /// termos's own clipboard: the last text copied.
+    copied: String,
+    /// Bytes for the host terminal (OSC 52), sent with the next frame.
+    to_host: Vec<u8>,
+    /// The last click in a window: when, where, and how many in a row,
+    /// for double and triple clicks.
+    last_click: Option<(std::time::Instant, (u16, u16), u8)>,
     tx: UnboundedSender<AppEvent>,
 }
 
@@ -492,6 +535,8 @@ enum Drag {
     },
     /// A tiled window's title, to drop on another tiled window.
     Swap { id: WindowId },
+    /// Selecting text in a window.
+    Select { id: WindowId },
 }
 
 impl App {
@@ -570,6 +615,13 @@ impl App {
         self.notes.set_config(config.notifications.clone());
         self.mouse = config.mouse.clone();
         self.apply_mouse();
+        self.scrollback = config.scrollback.clone();
+        self.clipboard = config.clipboard.clone();
+        for window in self.windows.values_mut() {
+            window
+                .pane
+                .set_options(self.scrollback.lines, self.clipboard.app_copy);
+        }
         self.idle
             .set_config(config.idle.clone(), std::time::Instant::now());
         self.apply_idle();
@@ -782,10 +834,130 @@ impl App {
 
     fn write_focused(&mut self, bytes: &[u8]) {
         if let Some(window) = self.ws().focused().and_then(|id| self.windows.get_mut(&id)) {
-            // Typing goes back to where the app writes.
+            // Typing goes back to where the app writes, and drops a
+            // selection made with the mouse.
             window.pane.scroll_to_bottom();
+            window.pane.clear_selection();
             let _ = window.pty.write(bytes);
         }
+    }
+
+    /// A key for the focused window's copy mode. Returns false when it
+    /// is not in copy mode, so the key goes on as usual.
+    fn copy_key(&mut self, key: &event::KeyEvent, host: &mut HostTerminal) -> bool {
+        let Some(window) = self.ws().focused().and_then(|id| self.windows.get_mut(&id)) else {
+            return false;
+        };
+        if !window.pane.in_copy() {
+            return false;
+        }
+        match copy::key(&mut window.pane, key) {
+            copy::Outcome::Stay => {}
+            copy::Outcome::Bell => {
+                let _ = host.backend_mut().write_all(b"\x07");
+            }
+            copy::Outcome::Leave => window.pane.leave_copy(),
+            copy::Outcome::Copy(text) => {
+                window.pane.leave_copy();
+                self.set_clipboard(text, true);
+            }
+        }
+        true
+    }
+
+    /// Shift-PageUp and Shift-PageDown scroll the focused window's history
+    /// a page, outside full-screen apps. True when the key did that.
+    fn page_key(&mut self, key: &event::KeyEvent) -> bool {
+        use ratatui::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+        if !self.scrollback.page_keys
+            || key.kind == KeyEventKind::Release
+            || key.modifiers != KeyModifiers::SHIFT
+        {
+            return false;
+        }
+        let up = match key.code {
+            KeyCode::PageUp => true,
+            KeyCode::PageDown => false,
+            _ => return false,
+        };
+        let Some(window) = self.ws().focused().and_then(|id| self.windows.get_mut(&id)) else {
+            return false;
+        };
+        if window
+            .pane
+            .mode()
+            .contains(alacritty_terminal::term::TermMode::ALT_SCREEN)
+        {
+            return false;
+        }
+        let page = i32::from(window.pane.size().rows.saturating_sub(1).max(1));
+        window.pane.scroll(if up { page } else { -page });
+        true
+    }
+
+    /// Put `text` on termos's clipboard, the desktop's and (OSC 52) the
+    /// host terminal's, as `[clipboard]` says. `say` shows how much was
+    /// copied on the shortcut bar.
+    fn set_clipboard(&mut self, text: String, say: bool) {
+        if text.is_empty() {
+            return;
+        }
+        copy::copy_to_system(&self.clipboard, &text);
+        // The Linux console has no clipboard to give it to.
+        if self.clipboard.osc52 && !self.info.console {
+            self.to_host.extend(copy::osc52(&text));
+        }
+        if say {
+            let n = text.chars().count();
+            let what = if n == 1 { "character" } else { "characters" };
+            self.flash_for(format!("copied {n} {what}"));
+        }
+        self.copied = text;
+    }
+
+    /// A passing message on the shortcut bar, gone after a few seconds.
+    fn flash_for(&mut self, text: String) {
+        self.flash = Some((text, Instant::now() + FLASH));
+        let tx = self.tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(FLASH + Duration::from_millis(50)).await;
+            let _ = tx.send(AppEvent::Tick);
+        });
+    }
+
+    /// Paste into window `id`: the desktop's clipboard when termos runs on
+    /// a desktop, else termos's own.
+    fn paste_into(&mut self, id: WindowId) {
+        if copy::pastes_from_system(&self.clipboard) {
+            let tx = self.tx.clone();
+            copy::read_system(&self.clipboard, move |text| {
+                let _ = tx.send(AppEvent::Pasted(id, text));
+            });
+        } else {
+            let _ = self.tx.send(AppEvent::Pasted(id, None));
+        }
+    }
+
+    /// Type `text` into window `id` as a paste. False when there is
+    /// nothing to paste or no such window.
+    fn paste_text(&mut self, id: WindowId, text: &str) -> bool {
+        let Some(window) = self.windows.get_mut(&id) else {
+            return false;
+        };
+        if text.is_empty() {
+            return false;
+        }
+        if window.pane.in_copy() {
+            window.pane.leave_copy();
+        }
+        let mut mode = window.pane.mode();
+        if !self.clipboard.bracketed_paste {
+            mode.remove(alacritty_terminal::term::TermMode::BRACKETED_PASTE);
+        }
+        window.pane.scroll_to_bottom();
+        window.pane.clear_selection();
+        let _ = window.pty.write(&input::encode_paste(text, mode));
+        true
     }
 
     /// Open a window running `argv` (the shell when empty) next to the
@@ -812,14 +984,9 @@ impl App {
         self.next_id += 1;
         let area = self.area;
         self.ws_mut().insert_tiled(id, area);
-        self.windows.insert(
-            id,
-            Window {
-                pane: Pane::new(size),
-                pty,
-                name,
-            },
-        );
+        let mut pane = Pane::new(size);
+        pane.set_options(self.scrollback.lines, self.clipboard.app_copy);
+        self.windows.insert(id, Window { pane, pty, name });
         self.relayout();
         Ok(true)
     }
@@ -949,6 +1116,26 @@ impl App {
                 let _ = host.clear();
                 true
             }
+            Command::CopyMode => {
+                let id = self.ws().focused();
+                match id.and_then(|id| self.windows.get_mut(&id)) {
+                    Some(window) => {
+                        window.pane.enter_copy();
+                        // Keys go to copy mode now, also from toggle mode.
+                        self.router.reset();
+                        true
+                    }
+                    None => false,
+                }
+            }
+            Command::Paste => match self.ws().focused() {
+                Some(id) => {
+                    self.router.reset();
+                    self.paste_into(id);
+                    true
+                }
+                None => false,
+            },
         };
         if !ok {
             // No room for another window, or no window that way.
@@ -1270,7 +1457,15 @@ impl App {
         let Some(mode) = self.windows.get(&id).map(|w| w.pane.mode()) else {
             return false;
         };
-        let wants_mouse = mode.intersects(alacritty_terminal::term::TermMode::MOUSE_MODE);
+        let in_copy = self.windows.get(&id).is_some_and(|w| w.pane.in_copy());
+        // In copy mode termos has the mouse; Shift or Alt takes it from an
+        // app that asked for it, to select text there.
+        let bypass = ev
+            .modifiers
+            .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
+        let wants_mouse =
+            mode.intersects(alacritty_terminal::term::TermMode::MOUSE_MODE) && !in_copy;
+        let ours = !wants_mouse || bypass;
         match ev.kind {
             MouseEventKind::Down(button) => {
                 // Any click focuses (and raises) the window.
@@ -1282,6 +1477,14 @@ impl App {
                 let zoomed = self.ws().is_zoomed();
                 let from = (x, y);
                 self.drag = match (part, button) {
+                    (Part::Inside, MouseButton::Left) if ours => self.select_start(id, ev),
+                    (Part::Inside, MouseButton::Middle) if ours => {
+                        if self.clipboard.middle_click_paste {
+                            self.paste_into(id);
+                        }
+                        None
+                    }
+                    (Part::Inside, _) if in_copy => None,
                     (Part::Inside, _) => self.encode_for(id, ev, None).map(|bytes| {
                         self.write_to(id, &bytes);
                         Drag::App { id, button }
@@ -1340,7 +1543,7 @@ impl App {
                     return false;
                 };
                 use alacritty_terminal::term::TermMode;
-                if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+                if !in_copy && mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
                     // Full-screen apps without the mouse (less, man) get
                     // arrow keys, as terminals do.
                     let _ = window.pty.write(&mouse::wheel_keys(up, lines, mode));
@@ -1417,7 +1620,74 @@ impl App {
                 changed
             }
             Drag::Swap { .. } => false,
+            Drag::Select { id } => {
+                let Some(inner) = self.inner_rect(id) else {
+                    return false;
+                };
+                let Some(window) = self.windows.get_mut(&id) else {
+                    return false;
+                };
+                // Past the top or bottom, the history scrolls along.
+                if ev.row < inner.y {
+                    window.pane.scroll(1);
+                } else if ev.row >= inner.bottom() {
+                    window.pane.scroll(-1);
+                }
+                let col = ev.column.clamp(inner.x, inner.right() - 1) - inner.x;
+                let row = ev.row.clamp(inner.y, inner.bottom() - 1) - inner.y;
+                window.pane.select_to(col, row);
+                true
+            }
         }
+    }
+
+    /// Where window `id`'s app is drawn on this workspace.
+    fn inner_rect(&self, id: WindowId) -> Option<Rect> {
+        let (_, rect) = self
+            .ws()
+            .rects(self.area)
+            .into_iter()
+            .find(|(w, _)| *w == id)?;
+        let inner = layout::inner(rect);
+        (inner.width > 0 && inner.height > 0).then_some(inner)
+    }
+
+    /// The cell of window `id`'s app under the pointer.
+    fn inside(&self, id: WindowId, ev: &MouseEvent) -> Option<(u16, u16)> {
+        let inner = self.inner_rect(id)?;
+        let at = Position::new(ev.column, ev.row);
+        inner
+            .contains(at)
+            .then(|| (ev.column - inner.x, ev.row - inner.y))
+    }
+
+    /// A left click inside window `id`, for termos: start selecting, by
+    /// cells, words (a double click) or lines (a triple click).
+    fn select_start(&mut self, id: WindowId, ev: &MouseEvent) -> Option<Drag> {
+        let (col, row) = self.inside(id, ev)?;
+        let ty = match self.click_count((ev.column, ev.row)) {
+            1 => SelectionType::Simple,
+            2 => SelectionType::Semantic,
+            _ => SelectionType::Lines,
+        };
+        let window = self.windows.get_mut(&id)?;
+        window.pane.select_start(col, row, ty);
+        Some(Drag::Select { id })
+    }
+
+    /// Count clicks on the same cell in quick succession: 1, 2, 3, 1 ...
+    fn click_count(&mut self, at: (u16, u16)) -> u8 {
+        let now = std::time::Instant::now();
+        let n = match self.last_click {
+            Some((when, place, n))
+                if place == at && now.duration_since(when) < Duration::from_millis(400) =>
+            {
+                n % 3 + 1
+            }
+            _ => 1,
+        };
+        self.last_click = Some((now, at, n));
+        n
     }
 
     /// The held button came up.
@@ -1426,6 +1696,14 @@ impl App {
             Drag::App { id, .. } => {
                 if let Some(bytes) = self.encode_for(id, ev, None) {
                     self.write_to(id, &bytes);
+                }
+            }
+            Drag::Select { id } => {
+                let text = self.windows.get(&id).and_then(|w| w.pane.selection_text());
+                if self.clipboard.copy_on_select
+                    && let Some(text) = text
+                {
+                    self.set_clipboard(text, true);
                 }
             }
             Drag::Swap { id } => {
@@ -1456,11 +1734,17 @@ impl App {
         BarState {
             mode: Some(self.router.mode()),
             menu: self.menu.is_some(),
+            copy: self.focused_in_copy(),
             workspaces,
             zoomed: self.ws().is_zoomed(),
             notice: self.notice.clone(),
             flash: self.flash.as_ref().map(|(text, _)| text.clone()),
         }
+    }
+
+    /// The focused window is in copy mode, and keys go there.
+    fn focused_in_copy(&self) -> bool {
+        self.router.mode() == Mode::Normal && self.focused().is_some_and(|w| w.pane.in_copy())
     }
 
     fn draw(&mut self, host: &mut HostTerminal) -> Result<()> {
@@ -1479,6 +1763,7 @@ impl App {
         let bare = !ws.has_tiled() && !ws.is_zoomed();
         let bar_state = self.bar_state();
         let mode_text = render::mode_label(self.router.mode(), &self.hints.prefix)
+            .or_else(|| self.focused_in_copy().then(|| "COPY".to_string()))
             .filter(|_| self.menu.is_none());
         let mut cursor = None;
         let mut bar_hits = Vec::new();
@@ -1511,16 +1796,20 @@ impl App {
                 if scrolled > 0 {
                     title.push_str(&format!(" [+{scrolled}]"));
                 }
+                // The prefix's badge on the focused window, else copy
+                // mode's (or the search being typed).
+                let copy_badge = copy::badge(&window.pane);
                 let chrome = render::Frame {
                     title: &title,
                     focused,
-                    badge: badge.filter(|_| focused),
+                    badge: badge.filter(|_| focused).or(copy_badge.as_deref()),
                     borders: self.borders,
                     theme: &self.theme,
                 };
                 render::draw_frame(&chrome, rect, buf);
                 let inner = layout::inner(rect);
                 render::draw_pane(&window.pane, inner, buf, self.depth);
+                render::draw_marks(&window.pane, inner, buf, &self.theme);
                 if focused
                     && let Some((x, y, shape)) = window.pane.cursor()
                     && x < inner.width
@@ -1626,6 +1915,12 @@ impl App {
             modules,
             popups: popup_rects,
         };
+        if !self.to_host.is_empty() {
+            // OSC 52 for the host terminal's clipboard.
+            let out = host.backend_mut();
+            out.write_all(&std::mem::take(&mut self.to_host))?;
+            out.flush()?;
+        }
         // The Linux console has no cursor shapes, so leave it alone there.
         if let Some((_, _, shape)) = cursor
             && !self.info.console

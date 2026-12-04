@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.2.0-beta.10: scrollback, copy and paste
+
+- Copy mode: `Ctrl-a [` (or `Ctrl-a PageUp`) moves a cursor through the
+  focused window's history with vi keys and the arrows (`hjkl`, `w b e`,
+  `0 ^ $`, `g G`, `Ctrl-u/d`, PageUp/PageDown ...). `v` selects, `V`
+  selects lines, `Ctrl-v` a block, `y` or `Enter` copies and leaves,
+  `/` and `?` search the history (regex), `n`/`N` find the next match,
+  `q` or `Esc` leave. The title shows `copy`, the bars `COPY`.
+- Select with the mouse: drag in a window (double click: a word, triple
+  click: a line; dragging past the edge scrolls). The selection is copied
+  when you let go. Hold `Shift` or `Alt` to select in an app that has
+  the mouse.
+- Paste with `Ctrl-a ]` or a middle click, as a bracketed paste for apps
+  that ask for it.
+- Copied text goes to termos's own clipboard (so it works on a bare
+  TTY), to the desktop's clipboard on Wayland or X (wl-copy, xclip,
+  xsel), and to the terminal emulator with OSC 52. Apps in windows can
+  copy with OSC 52 too; they can never read the clipboard.
+- `Shift-PageUp` / `Shift-PageDown` scroll a window's history without
+  the prefix (outside full-screen apps).
+- New `[scrollback]` table (`lines`, `page_keys`), new `[clipboard]`
+  table (`copy_on_select`, `middle_click_paste`, `system`,
+  `copy_command`, `paste_command`, `osc52`, `app_copy`,
+  `bracketed_paste`), new keys `copy_mode` and `paste`, new colours
+  `selection` and `search_match` in every scheme.
+
 ## 0.2.0-beta.9: display off and suspend when idle
 
 - New `[idle]` table. After `display_off` minutes (5) without a key or

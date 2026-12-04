@@ -53,6 +53,8 @@ fn describe(name: &str) -> &'static str {
         "power" => "power menu",
         "windows" => "windows menu",
         "help" => "this list of keys",
+        "copy_mode" => "copy mode: scroll back, select, copy",
+        "paste" => "paste the clipboard",
         "redraw" => "draw the whole screen again",
         "reload_config" => "read the config file again",
         "volume_up" => "sound volume up a step",

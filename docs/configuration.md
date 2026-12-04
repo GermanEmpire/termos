@@ -44,7 +44,8 @@ front. The commands are `new_window`, `close`, `focus_left`,
 `focus_down`, `focus_up`, `focus_right`, `focus_next`, `focus_prev`,
 `toggle_split`, `move_left`, `move_down`, `move_up`, `move_right`,
 `resize`, `zoom`, `toggle_floating`, `send_to_workspace`,
-`command_mode`, `launcher`, `power`, `windows`, `help`, `redraw`,
+`command_mode`, `launcher`, `power`, `windows`, `help`, `copy_mode`,
+`paste`, `redraw`,
 `reload_config`, `volume_up`, `volume_down`, `volume_mute`, `quit` and
 `send_prefix`; each takes a key or a list. `workspaces` is a list of up
 to nine keys, the first for workspace 1. Resize mode uses the focus keys
@@ -102,7 +103,7 @@ Colour entries are `border`, `border_focused`, `title`, `title_focused`,
 `menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail`,
 `menu_error` and `menu_icon`, and for notification popups `notification`,
 `notification_border`, `notification_title`, `notification_warning` and
-`notification_bar`. Each is a colour for the text,
+`notification_bar`, and for copy mode `selection` and `search_match`. Each is a colour for the text,
 or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
 (`black` ... `white`, `light-red`, `dark-gray`, `default`), palette
 numbers 0-255, or `#rrggbb`; termos fits them to the terminal, so a bare
@@ -370,6 +371,13 @@ The mouse works out of the box. What it does:
   it again to confirm), the wheel moves the pick, a click outside
   closes the menu.
 - **Popups**: click one to take it down.
+- **Select text** by dragging in a window: double click selects a word,
+  triple click a line, and dragging past the top or bottom scrolls the
+  history. The selection is copied when you let go (see
+  [Scrollback and copy/paste](#scrollback-and-copypaste)), and a
+  **middle click** pastes. In an app that has the mouse, hold `Shift`
+  or `Alt` to select or paste anyway (in a terminal emulator, `Shift`
+  usually goes to the emulator's own selection instead).
 
 ```toml
 [mouse]
@@ -403,6 +411,51 @@ desktop's mouse settings (GNOME Settings > Mouse & Touchpad, for
 example). If gpm starts after termos (early at boot) or restarts, termos connects
 again within a few seconds. Without gpm the TTY has no mouse: the kernel
 doesn't give one to programs on its own.
+
+## Scrollback and copy/paste
+
+Every window keeps its history (10 000 lines by default). Scroll it with
+the wheel, with `Shift-PageUp` / `Shift-PageDown`, or in copy mode.
+
+**Copy mode** (`Ctrl-a [` or `Ctrl-a PageUp`) gives the focused window's
+history a cursor you move with vi keys or the arrows; the title shows
+`copy`, the bars `COPY`. The keys are in [Keys](keys.md#copy-mode):
+`v` starts selecting, `y` or `Enter` copies and leaves, `/` and `?`
+search, `q` or `Esc` leave. Other windows keep running, and the prefix
+still works: you can switch windows and come back.
+
+**Paste** with `Ctrl-a ]` or a middle click. Pasted text is marked as
+pasted for apps that ask (bracketed paste), so a shell does not run
+pasted lines by itself. The terminal emulator's own paste
+(`Ctrl-Shift-V`) works as before.
+
+Where does copied text go? Always to termos's own clipboard, which is
+what pastes on a bare TTY. On a desktop (Wayland or X) termos also hands
+it to `wl-copy`, `xclip` or `xsel`, and pastes from `wl-paste`, `xclip`
+or `xsel`, so it shares the clipboard with your other apps (`sudo apt
+install wl-clipboard` or `xclip`). In a terminal emulator it also sends
+it to the emulator with OSC 52, which reaches your clipboard even over
+SSH (most emulators allow it; some, like GNOME Terminal, ignore it).
+
+```toml
+[scrollback]
+lines = 10000               # history per window, 0 to 1000000
+page_keys = true            # Shift-PageUp/PageDown scroll without the prefix
+
+[clipboard]
+copy_on_select = true       # copy a mouse selection when the button comes up
+middle_click_paste = true
+system = true               # use the desktop's clipboard where there is one
+copy_command = []           # e.g. ["wl-copy"]; empty: wl-copy, xclip or xsel
+paste_command = []          # e.g. ["wl-paste", "--no-newline"]
+osc52 = true                # also copy to the terminal emulator (OSC 52)
+app_copy = true             # apps (vim, tmux) may copy with OSC 52, never read
+bracketed_paste = true
+```
+
+`Ctrl-a R` applies changes at once; a new `lines` applies to the history
+from then on. The selection's colours are the `selection` and
+`search_match` colour entries.
 
 ## Idle: display off and suspend
 

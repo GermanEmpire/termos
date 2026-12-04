@@ -48,3 +48,7 @@ notification_border = { fg = "#50f050", bold = true }  # its frame
 notification_title = { fg = "black", bg = "#50f050", bold = true }  # the title on its frame
 notification_warning = { fg = "white", bg = "#d7263d", bold = true }  # the title of a warning (battery low, offline, config error)
 notification_bar = "#50f050"                          # the filled part of the volume bar
+
+# Copy mode and text selected with the mouse.
+selection = { reverse = true }                        # selected text
+search_match = { fg = "black", bg = "#e6f05a" }       # the search match copy mode's cursor is on
