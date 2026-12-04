@@ -275,7 +275,8 @@ fn blocks(answer: &str, what: What) -> bool {
     let Some(records) = words.get(2..) else {
         return false;
     };
-    records.chunks_exact(6).any(|r| {
+    let (records, _) = records.as_chunks::<6>();
+    records.iter().any(|r| {
         let kinds: Vec<&str> = r[0].split(':').collect();
         let hit = kinds.contains(&"idle") || (what == What::Sleep && kinds.contains(&"sleep"));
         hit && r[3] == "block"
