@@ -5,7 +5,7 @@
 use std::sync::mpsc;
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
-use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape, Processor};
 
@@ -151,6 +151,26 @@ impl Pane {
         &self.term
     }
 
+    /// Scroll the view into the history (`lines` > 0) or back towards
+    /// the bottom. Returns whether the view moved.
+    pub fn scroll(&mut self, lines: i32) -> bool {
+        let before = self.display_offset();
+        self.term.scroll_display(Scroll::Delta(lines));
+        self.display_offset() != before
+    }
+
+    /// Back to the bottom, where the app writes. Returns whether it moved.
+    pub fn scroll_to_bottom(&mut self) -> bool {
+        let before = self.display_offset();
+        self.term.scroll_display(Scroll::Bottom);
+        before != 0
+    }
+
+    /// How many lines up into the history the view is.
+    pub fn display_offset(&self) -> usize {
+        self.term.grid().display_offset()
+    }
+
     /// The window title the app set with OSC 0/2, if any.
     pub fn title(&self) -> Option<&str> {
         self.title.as_deref()
@@ -223,6 +243,21 @@ mod tests {
         pane.feed(b"\x1b[?1h\x1b[?2004h");
         assert!(pane.mode().contains(TermMode::APP_CURSOR));
         assert!(pane.mode().contains(TermMode::BRACKETED_PASTE));
+    }
+
+    #[test]
+    fn scrolls_through_history() {
+        let mut pane = Pane::new(Size::new(20, 5));
+        for i in 0..30 {
+            pane.feed(format!("line {i}\r\n").as_bytes());
+        }
+        assert!(pane.scroll(3));
+        assert_eq!(pane.display_offset(), 3);
+        // The cursor is below the view now.
+        assert_eq!(pane.cursor(), None);
+        assert!(pane.scroll_to_bottom());
+        assert_eq!(pane.display_offset(), 0);
+        assert!(!pane.scroll(-1));
     }
 
     #[test]

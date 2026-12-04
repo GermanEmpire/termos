@@ -453,53 +453,104 @@ pub fn mode_label(mode: Mode, prefix: &str) -> Option<String> {
 /// whether they are on screen (so it reads on a bare console too). When
 /// the bar is too narrow, the right side stays whole, the left is cut at
 /// its end, and the middle goes first.
-pub fn draw_top_bar(bar: &TopBar, theme: &Theme, area: Rect, buf: &mut Buffer) {
+pub fn draw_top_bar(
+    bar: &TopBar,
+    theme: &Theme,
+    area: Rect,
+    buf: &mut Buffer,
+) -> Vec<(Rect, BarHit)> {
     Clear.render(area, buf);
     buf.set_style(area, theme.top_bar);
-    let side = |segments: &[Segment]| {
+    // Each side's spans, and where each module (and workspace) is on it:
+    // a start and end column from the side's start.
+    let side = |n: usize, segments: &[Segment]| {
         let mut spans: Vec<Span> = Vec::new();
+        let mut hits: Vec<(u16, u16, BarHit)> = Vec::new();
+        let mut at = 0u16;
+        let mut push = |spans: &mut Vec<Span<'static>>, span: Span<'static>| {
+            let w = span.width().min(u16::MAX as usize) as u16;
+            let start = at;
+            at = at.saturating_add(w);
+            spans.push(span);
+            (start, at)
+        };
         for (i, segment) in segments.iter().enumerate() {
             if i > 0 && !bar.separator.is_empty() {
-                spans.push(Span::styled(bar.separator.to_string(), theme.top_bar));
+                push(
+                    &mut spans,
+                    Span::styled(bar.separator.to_string(), theme.top_bar),
+                );
             }
             match *segment {
-                Segment::Workspaces(tags) => spans.extend(tags.iter().map(|tag| {
-                    let style = if tag.active {
-                        theme.workspace_active
-                    } else if tag.occupied {
-                        theme.workspace_occupied
-                    } else {
-                        theme.workspace_empty
-                    };
-                    Span::styled(format!(" {} ", tag.number), theme.top_bar.patch(style))
-                })),
-                Segment::Text(text, style) => spans.push(Span::styled(
-                    format!(" {text} "),
-                    theme.top_bar.patch(style),
-                )),
+                Segment::Workspaces(tags) => {
+                    for tag in tags {
+                        let style = if tag.active {
+                            theme.workspace_active
+                        } else if tag.occupied {
+                            theme.workspace_occupied
+                        } else {
+                            theme.workspace_empty
+                        };
+                        let span =
+                            Span::styled(format!(" {} ", tag.number), theme.top_bar.patch(style));
+                        let (a, b) = push(&mut spans, span);
+                        hits.push((a, b, BarHit::Workspace(tag.number)));
+                    }
+                }
+                Segment::Text(text, style) => {
+                    let span = Span::styled(format!(" {text} "), theme.top_bar.patch(style));
+                    let (a, b) = push(&mut spans, span);
+                    hits.push((a, b, BarHit::Module { side: n, index: i }));
+                }
             }
         }
-        spans
+        (spans, hits)
     };
-    let groups = [side(&bar.left), side(&bar.center), side(&bar.right)];
-    let [left, middle, right] = groups.map(Line::from);
+    let (left, left_hits) = side(0, &bar.left);
+    let (middle, middle_hits) = side(1, &bar.center);
+    let (right, right_hits) = side(2, &bar.right);
+    let [left, middle, right] = [left, middle, right].map(Line::from);
     let total = area.width;
     let width = |line: &Line| line.width().min(u16::MAX as usize) as u16;
     let (lw, mw, mut rw) = (width(&left), width(&middle), width(&right));
 
+    let mut hits = Vec::new();
+    // Where each side went, and how much of it shows.
+    let mut place = |side: Vec<(u16, u16, BarHit)>, x: u16, shown: u16| {
+        for (a, b, hit) in side {
+            let b = b.min(shown);
+            if a < b {
+                hits.push((Rect::new(area.x + x + a, area.y, b - a, 1), hit));
+            }
+        }
+    };
     if rw > total {
         rw = 0;
     } else {
         right.render(Rect::new(area.x + total - rw, area.y, rw, 1), buf);
+        place(right_hits, total - rw, rw);
     }
     let lw = lw.min(total - rw);
     left.render(Rect::new(area.x, area.y, lw, 1), buf);
+    place(left_hits, 0, lw);
     let room = total - rw - lw;
     if mw > 0 && mw <= room {
         // Centred on the whole bar, nudged aside if it would cover a side.
         let x = ((total - mw) / 2).clamp(lw, total - rw - mw);
         middle.render(Rect::new(area.x + x, area.y, mw, 1), buf);
+        place(middle_hits, x, mw);
     }
+    hits
+}
+
+/// What a click on the top bar lands on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarHit {
+    /// A workspace number.
+    Workspace(u8),
+    /// A module's text: the side (0 left, 1 center, 2 right) and its place
+    /// among that side's segments.
+    Module { side: usize, index: usize },
 }
 
 /// Draw the desktop's wallpaper on `area`: the user's picture as it is,
@@ -969,6 +1020,31 @@ mod tests {
         let mut buf = Buffer::empty(area);
         draw_top_bar(bar, &Theme::default(), area, &mut buf);
         row(&buf, 0)
+    }
+
+    #[test]
+    fn top_bar_says_where_each_thing_is() {
+        let tags = three();
+        let bar = TopBar {
+            left: vec![Segment::Workspaces(&tags)],
+            center: vec![],
+            right: vec![
+                Segment::Text("VOL 50%", Theme::default().volume),
+                Segment::Text("12:34", Theme::default().clock),
+            ],
+            separator: "|",
+        };
+        let area = Rect::new(0, 0, 40, 1);
+        let mut buf = Buffer::empty(area);
+        let hits = draw_top_bar(&bar, &Theme::default(), area, &mut buf);
+        let at = |hit| hits.iter().find(|(_, h)| *h == hit).map(|(r, _)| *r);
+        assert_eq!(at(BarHit::Workspace(1)), Some(Rect::new(0, 0, 3, 1)));
+        assert_eq!(at(BarHit::Workspace(2)), Some(Rect::new(3, 0, 3, 1)));
+        let vol = BarHit::Module { side: 2, index: 0 };
+        assert_eq!(at(vol), Some(Rect::new(23, 0, 9, 1)));
+        let clock = BarHit::Module { side: 2, index: 1 };
+        assert_eq!(at(clock), Some(Rect::new(33, 0, 7, 1)));
+        assert_eq!(hits.len(), 5);
     }
 
     #[test]

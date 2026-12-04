@@ -85,9 +85,7 @@ impl Layout {
         self.focus
     }
 
-    /// Focus a window, if it is in the layout. Mouse focus and the window
-    /// list menu will use this; for now only the tests do.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Focus a window, if it is in the layout.
     pub fn set_focus(&mut self, id: WindowId) {
         if self.windows().contains(&id) {
             self.focus = Some(id);
@@ -184,6 +182,48 @@ impl Layout {
         }
         let old = self.root.replace(root);
         if self.fits(area) {
+            true
+        } else {
+            self.root = old;
+            false
+        }
+    }
+
+    /// Swap two windows' places. Returns whether both are here.
+    pub fn swap(&mut self, a: WindowId, b: WindowId) -> bool {
+        let windows = self.windows();
+        if a == b || !windows.contains(&a) || !windows.contains(&b) {
+            return false;
+        }
+        if let Some(root) = &mut self.root {
+            swap_ids(root, a, b);
+        }
+        true
+    }
+
+    /// Whether window `id` shares its `side` edge with another window, so
+    /// dragging that edge resizes them.
+    pub fn has_edge(&self, id: WindowId, side: Dir) -> bool {
+        self.root
+            .as_ref()
+            .is_some_and(|root| edge_in(root, id, side))
+    }
+
+    /// Move the `side` edge of window `id` to the cell `target` (the first
+    /// cell past the edge, such as the next window's first column), as
+    /// when it is dragged with the mouse. The window that shares the edge
+    /// gives or takes the room. Refused (`false`, nothing changes) when it
+    /// would leave a window below the minimum size or nothing moved.
+    pub fn drag_edge(&mut self, id: WindowId, side: Dir, target: u16, area: Rect) -> bool {
+        let Some(root) = &self.root else {
+            return false;
+        };
+        let mut root = root.clone();
+        if !set_edge(&mut root, area, id, side, target) {
+            return false;
+        }
+        let old = self.root.replace(root);
+        if self.fits(area) && old != self.root {
             true
         } else {
             self.root = old;
@@ -426,6 +466,73 @@ fn resize_in(
     Some(true)
 }
 
+/// The child next to child `i` on `side`, in a split along that side's
+/// axis with `n` children.
+fn beside(i: usize, n: usize, side: Dir) -> Option<usize> {
+    match side {
+        Dir::Right | Dir::Down => (i + 1 < n).then_some(i + 1),
+        Dir::Left | Dir::Up => i.checked_sub(1),
+    }
+}
+
+fn edge_in(node: &Node, id: WindowId, side: Dir) -> bool {
+    let Node::Split {
+        split, children, ..
+    } = node
+    else {
+        return false;
+    };
+    let Some(i) = children.iter().position(|c| contains(c, id)) else {
+        return false;
+    };
+    (*split == side.axis() && beside(i, children.len(), side).is_some())
+        || edge_in(&children[i], id, side)
+}
+
+/// Move the boundary on window `id`'s `side` in the deepest split along
+/// that axis where it has a neighbour on that side.
+fn set_edge(node: &mut Node, area: Rect, id: WindowId, side: Dir, target: u16) -> bool {
+    let Node::Split {
+        split,
+        children,
+        weights,
+    } = node
+    else {
+        return false;
+    };
+    let Some(i) = children.iter().position(|c| contains(c, id)) else {
+        return false;
+    };
+    let rect = divide(area, *split, weights)[i];
+    if set_edge(&mut children[i], rect, id, side, target) {
+        return true;
+    }
+    if *split != side.axis() {
+        return false;
+    }
+    let Some(j) = beside(i, children.len(), side) else {
+        return false;
+    };
+    // The boundary is where child `b` starts.
+    let b = i.max(j);
+    let (start, total) = match split {
+        Split::Horizontal => (area.x, area.width),
+        Split::Vertical => (area.y, area.height),
+    };
+    let total = u64::from(total.max(1));
+    let offset = u64::from(target.saturating_sub(start)).min(total);
+    let sum: u64 = weights.iter().map(|&w| u64::from(w)).sum();
+    let before: u64 = weights[..b - 1].iter().map(|&w| u64::from(w)).sum();
+    let pair = u64::from(weights[b - 1]) + u64::from(weights[b]);
+    // `divide` rounds each edge down, so round the weight up to land on
+    // the target cell.
+    let want = (offset * sum).div_ceil(total);
+    let first = want.saturating_sub(before).clamp(1, pair - 1);
+    weights[b - 1] = first as u32;
+    weights[b] = (pair - first) as u32;
+    true
+}
+
 fn place(node: &Node, area: Rect, out: &mut Vec<(WindowId, Rect)>) {
     match node {
         Node::Window(id) => out.push((*id, area)),
@@ -517,6 +624,41 @@ mod tests {
             .find(|(w, _)| *w == id)
             .unwrap()
             .1
+    }
+
+    #[test]
+    fn dragging_an_edge_moves_the_boundary() {
+        let mut l = grid(3); // 1 | (2 over 3)
+        assert!(l.has_edge(1, Dir::Right));
+        assert!(!l.has_edge(1, Dir::Left));
+        assert!(l.has_edge(2, Dir::Down));
+        assert!(l.has_edge(3, Dir::Left));
+        assert!(!l.has_edge(3, Dir::Down));
+        // Window 2 starts at column 50; drag the boundary to 60.
+        assert!(l.drag_edge(1, Dir::Right, 60, AREA));
+        assert_eq!(rect_of(&l, 1), Rect::new(0, 0, 60, 40));
+        assert_eq!(rect_of(&l, 3).x, 60);
+        // From the other side, too.
+        assert!(l.drag_edge(3, Dir::Left, 30, AREA));
+        assert_eq!(rect_of(&l, 1).width, 30);
+        // The stacked pair.
+        assert!(l.drag_edge(2, Dir::Down, 10, AREA));
+        assert_eq!(rect_of(&l, 2).height, 10);
+        assert_eq!(rect_of(&l, 3), Rect::new(30, 10, 70, 30));
+        // Never below the minimum size.
+        assert!(!l.drag_edge(1, Dir::Right, 2, AREA));
+        assert_eq!(rect_of(&l, 1).width, 30);
+        // No neighbour that way.
+        assert!(!l.drag_edge(1, Dir::Left, 5, AREA));
+    }
+
+    #[test]
+    fn swap_two_windows() {
+        let mut l = grid(2);
+        assert!(l.swap(1, 2));
+        assert_eq!(rect_of(&l, 2).x, 0);
+        assert!(!l.swap(1, 1));
+        assert!(!l.swap(1, 9));
     }
 
     /// Open windows 1 to n with automatic split directions.

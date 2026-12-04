@@ -10,6 +10,8 @@
 | `config` | Reads `config.toml`: key bindings and the colour theme, with clear errors. |
 | `input` | Prefix key routing and xterm key encoding for the PTY. |
 | `menu` | The menu framework (filter, pick, confirm, draw, size, icons, colours) and the menus built on it: `launcher.rs`, `power.rs`, `windows.rs`. |
+| `mouse` | `[mouse]`, where a click lands on a frame, drag geometry, and xterm mouse encoding for apps. No I/O. |
+| `gpm` | The mouse on a bare TTY: a gpm client on `/dev/gpmctl`. |
 | `pty` | Spawns the app in a PTY (portable-pty), with reader and wait threads. |
 | `host` | Raw mode, alternate screen, restoring the terminal on exit, signal or panic. |
 | `session` | termos as the login shell or a TTY service: picks a real shell for windows, starts at home. |

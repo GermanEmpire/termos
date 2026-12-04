@@ -282,6 +282,16 @@ impl Notifications {
         self.toasts.len() != before
     }
 
+    /// Take down the popup `k`th from the newest, as `draw` lists them
+    /// (a click on it). True when there was one.
+    pub fn dismiss(&mut self, k: usize) -> bool {
+        let Some(i) = self.toasts.len().checked_sub(k + 1) else {
+            return false;
+        };
+        self.toasts.remove(i);
+        true
+    }
+
     /// A key was pressed: warnings have been seen. True when any went.
     pub fn dismiss_warnings(&mut self) -> bool {
         let before = self.toasts.len();

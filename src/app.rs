@@ -6,6 +6,8 @@
 use std::collections::HashMap;
 use std::io::{self, BufWriter, Stdout, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -14,9 +16,12 @@ use anyhow::{Context, Result};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::cursor::SetCursorStyle;
-use ratatui::crossterm::event::{self, Event as HostEvent};
+use ratatui::crossterm::event::{
+    self, Event as HostEvent, MouseButton, MouseEvent, MouseEventKind,
+};
 use ratatui::crossterm::{queue, terminal};
 use ratatui::layout::{Position, Rect};
+use ratatui::style::Modifier;
 use ratatui::widgets::{Clear, Widget};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc::{self, UnboundedSender};
@@ -29,12 +34,13 @@ use crate::config::{Config, Theme, Wallpaper};
 use crate::console::ConsoleFont;
 use crate::host::{HostGuard, HostInfo};
 use crate::input::{self, Action, Command, Mode, Router};
-use crate::layout::{self, WindowId};
+use crate::layout::{self, Dir, WindowId};
 use crate::menu::{self, Menu, MenuAction, MenuConfig, Outcome, launcher};
+use crate::mouse::{self, MouseConfig, Part};
 use crate::notify::{self, Kind, Notifications, Toast};
 use crate::pane::{Pane, Size};
 use crate::pty::{self, Pty, PtyEvent};
-use crate::render::{self, BarState, Borders, HintBar};
+use crate::render::{self, BarHit, BarState, Borders, HintBar};
 use crate::workspace::Workspace;
 
 /// At most one redraw per this long (about 60 frames a second).
@@ -46,6 +52,8 @@ const FLASH: Duration = Duration::from_secs(3);
 enum AppEvent {
     Pty(WindowId, PtyEvent),
     Host(HostEvent),
+    /// The mouse on a bare TTY, from gpm.
+    Gpm(MouseEvent),
     HostClosed(String),
     Signal,
     /// A new second on the clock (and a time to read the system).
@@ -143,8 +151,16 @@ pub async fn run(
         console_font,
         console_config,
         font_retries: 0,
+        mouse: config.mouse.clone(),
+        on_vt: crate::console::is_virtual_console(),
+        gpm: None,
+        sensitivity: Arc::new(AtomicU32::new(1.0f32.to_bits())),
+        pointer: None,
+        drag: None,
+        hits: Hits::default(),
         tx,
     };
+    app.apply_mouse();
     if retry_font {
         app.retry_font_later();
     }
@@ -224,6 +240,26 @@ pub async fn run(
                 }
                 // The prefix badge comes and goes with key presses.
                 dirty = true;
+            }
+            AppEvent::Host(HostEvent::Mouse(ev)) => {
+                let (redraw, quit) = app.mouse(ev, &mut host);
+                if quit {
+                    break Exit::Quit;
+                }
+                dirty |= redraw;
+            }
+            AppEvent::Gpm(ev) => {
+                // termos draws gpm's pointer itself.
+                let at = Some((ev.column, ev.row));
+                if app.pointer != at && app.gpm_on() {
+                    app.pointer = at;
+                    dirty = true;
+                }
+                let (redraw, quit) = app.mouse(ev, &mut host);
+                if quit {
+                    break Exit::Quit;
+                }
+                dirty |= redraw;
             }
             AppEvent::Host(HostEvent::Paste(text)) => {
                 if let Some(window) = app.focused() {
@@ -365,7 +401,64 @@ struct App {
     console_config: crate::console::ConsoleConfig,
     /// How often the console font was tried again since it last failed.
     font_retries: u32,
+    /// `[mouse]` in force.
+    mouse: MouseConfig,
+    /// termos runs on a Linux virtual console, where the mouse comes from
+    /// gpm rather than the host terminal.
+    on_vt: bool,
+    /// Whether the gpm reader should be connected, once it was started.
+    gpm: Option<Arc<AtomicBool>>,
+    /// `[mouse] sensitivity` for the gpm reader, as f32 bits.
+    sensitivity: Arc<AtomicU32>,
+    /// Where gpm's pointer is, drawn by termos on a bare TTY.
+    pointer: Option<(u16, u16)>,
+    /// What a held mouse button is doing.
+    drag: Option<Drag>,
+    /// Where the last frame put the things a click can land on.
+    hits: Hits,
     tx: UnboundedSender<AppEvent>,
+}
+
+/// Where the last frame drew what can be clicked, besides the windows.
+#[derive(Debug, Default)]
+struct Hits {
+    /// The top bar's workspaces and modules.
+    bar: Vec<(Rect, BarHit)>,
+    /// Each side's modules, for a [`BarHit::Module`].
+    modules: [Vec<Module>; 3],
+    /// The popups, newest first.
+    popups: Vec<Rect>,
+}
+
+/// What a held mouse button is doing.
+#[derive(Debug, Clone, Copy)]
+enum Drag {
+    /// Pressed inside an app that asked for the mouse: its drags and the
+    /// release go to it too, wherever the pointer goes.
+    App { id: WindowId, button: MouseButton },
+    /// Moving a floating window by its title.
+    Move {
+        id: WindowId,
+        from: (u16, u16),
+        start: Rect,
+    },
+    /// Resizing a floating window by its frame.
+    Resize {
+        id: WindowId,
+        from: (u16, u16),
+        start: Rect,
+        edges: mouse::Edges,
+    },
+    /// Moving the edges a tiled window shares with its neighbours: the
+    /// side and where its boundary was, across and down.
+    Split {
+        id: WindowId,
+        from: (u16, u16),
+        across: Option<(Dir, u16)>,
+        down: Option<(Dir, u16)>,
+    },
+    /// A tiled window's title, to drop on another tiled window.
+    Swap { id: WindowId },
 }
 
 impl App {
@@ -441,6 +534,8 @@ impl App {
         self.borders = Borders::pick(self.info.unicode, self.info.rounded, config.desktop.corners);
         self.top_config = config.bar;
         self.notes.set_config(config.notifications.clone());
+        self.mouse = config.mouse.clone();
+        self.apply_mouse();
         self.wallpaper = wallpaper;
         self.start_clock();
         self.console_config = config.console.clone();
@@ -573,6 +668,8 @@ impl App {
 
     fn write_focused(&mut self, bytes: &[u8]) {
         if let Some(window) = self.ws().focused().and_then(|id| self.windows.get_mut(&id)) {
+            // Typing goes back to where the app writes.
+            window.pane.scroll_to_bottom();
             let _ = window.pty.write(bytes);
         }
     }
@@ -777,6 +874,12 @@ impl App {
         } else {
             menu.key(&key)
         };
+        self.menu_outcome(outcome, host)
+    }
+
+    /// Do what a key or click in the menu came to. Returns true when
+    /// termos should quit.
+    fn menu_outcome(&mut self, outcome: Outcome, host: &mut HostTerminal) -> bool {
         match outcome {
             Outcome::Stay => {}
             Outcome::Close => self.menu = None,
@@ -866,6 +969,365 @@ impl App {
         true
     }
 
+    /// Whether termos reads the mouse from gpm now.
+    fn gpm_on(&self) -> bool {
+        self.gpm
+            .as_ref()
+            .is_some_and(|on| on.load(Ordering::SeqCst))
+    }
+
+    /// Put `[mouse]` in force: the host terminal's mouse reporting in a
+    /// terminal emulator, gpm on a bare TTY.
+    fn apply_mouse(&mut self) {
+        let on = self.mouse.enable;
+        self.sensitivity
+            .store(self.mouse.sensitivity.to_bits(), Ordering::SeqCst);
+        if self.on_vt {
+            let want = on && self.mouse.gpm;
+            if want
+                && self.gpm.is_none()
+                && let Some(vc) = crate::gpm::console_number()
+            {
+                let flag = Arc::new(AtomicBool::new(true));
+                let tx = self.tx.clone();
+                crate::gpm::spawn(vc, flag.clone(), self.sensitivity.clone(), move |ev| {
+                    tx.send(AppEvent::Gpm(ev)).is_ok()
+                });
+                self.gpm = Some(flag);
+            }
+            if let Some(flag) = &self.gpm {
+                flag.store(want, Ordering::SeqCst);
+            }
+            if !want {
+                self.pointer = None;
+            }
+        } else {
+            crate::host::set_mouse_capture(on);
+        }
+        if !on {
+            self.drag = None;
+        }
+    }
+
+    /// Handle a mouse event. Returns whether to redraw, and whether termos
+    /// should quit (a menu item clicked).
+    fn mouse(&mut self, ev: MouseEvent, host: &mut HostTerminal) -> (bool, bool) {
+        if !self.mouse.enable {
+            return (false, false);
+        }
+        let (x, y) = (ev.column, ev.row);
+        let at = Position::new(x, y);
+
+        if let Some(menu) = self.menu.as_mut() {
+            let outcome = match ev.kind {
+                MouseEventKind::Down(MouseButton::Left) => menu.click(x, y),
+                MouseEventKind::Down(_) => Outcome::Close,
+                MouseEventKind::ScrollUp => {
+                    menu.wheel(false);
+                    Outcome::Stay
+                }
+                MouseEventKind::ScrollDown => {
+                    menu.wheel(true);
+                    Outcome::Stay
+                }
+                _ => return (false, false),
+            };
+            let quit = self.menu_outcome(outcome, host);
+            return (true, quit);
+        }
+
+        if let Some(drag) = self.drag {
+            match ev.kind {
+                MouseEventKind::Drag(_) | MouseEventKind::Moved => {
+                    return (self.drag_to(drag, &ev), false);
+                }
+                MouseEventKind::Up(_) => {
+                    self.drag = None;
+                    self.drag_end(drag, &ev);
+                    return (true, false);
+                }
+                // Another button or the wheel while dragging: as usual.
+                _ => {}
+            }
+        }
+
+        if ev.kind == MouseEventKind::Down(MouseButton::Left)
+            && let Some(k) = self.hits.popups.iter().position(|r| r.contains(at))
+        {
+            self.notes.dismiss(k);
+            return (true, false);
+        }
+
+        if self.top.is_some_and(|top| top.contains(at)) {
+            return (self.bar_mouse(&ev, host), false);
+        }
+        if self.area.contains(at) {
+            return (self.window_mouse(&ev), false);
+        }
+        (false, false)
+    }
+
+    /// A click or the wheel on the top bar: workspaces switch, the volume
+    /// mutes and turns up and down.
+    fn bar_mouse(&mut self, ev: &MouseEvent, host: &mut HostTerminal) -> bool {
+        let at = Position::new(ev.column, ev.row);
+        let Some(&(_, hit)) = self.hits.bar.iter().find(|(r, _)| r.contains(at)) else {
+            return false;
+        };
+        let wheel = match ev.kind {
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollLeft => Some(false),
+            MouseEventKind::ScrollDown | MouseEventKind::ScrollRight => Some(true),
+            _ => None,
+        };
+        let click = ev.kind == MouseEventKind::Down(MouseButton::Left);
+        let module = match hit {
+            BarHit::Workspace(n) => {
+                if click {
+                    self.command(Command::Workspace(n), host);
+                    return true;
+                }
+                if let Some(next) = wheel {
+                    // The wheel goes through the workspaces, without
+                    // wrapping around.
+                    let n = if next {
+                        (self.current + 1).min(MAX_WORKSPACES - 1)
+                    } else {
+                        self.current.saturating_sub(1)
+                    };
+                    self.current = n;
+                    return true;
+                }
+                return false;
+            }
+            BarHit::Module { side, index } => self.hits.modules[side].get(index).copied(),
+        };
+        if module == Some(Module::Volume) {
+            let change = match (click, wheel) {
+                (true, _) => crate::bar::VolumeChange::Mute,
+                (_, Some(false)) => crate::bar::VolumeChange::Up,
+                (_, Some(true)) => crate::bar::VolumeChange::Down,
+                _ => return false,
+            };
+            self.command(Command::Volume(change), host);
+            return true;
+        }
+        false
+    }
+
+    /// The bytes for `ev` that window `id`'s app asked for, at the place
+    /// in its window nearest the pointer.
+    fn encode_for(
+        &self,
+        id: WindowId,
+        ev: &MouseEvent,
+        held: Option<MouseButton>,
+    ) -> Option<Vec<u8>> {
+        let window = self.windows.get(&id)?;
+        let (_, rect) = self
+            .ws()
+            .rects(self.area)
+            .into_iter()
+            .find(|(w, _)| *w == id)?;
+        let inner = layout::inner(rect);
+        if inner.width == 0 || inner.height == 0 {
+            return None;
+        }
+        let col = ev.column.clamp(inner.x, inner.right() - 1) - inner.x;
+        let row = ev.row.clamp(inner.y, inner.bottom() - 1) - inner.y;
+        mouse::encode(ev, col, row, window.pane.mode(), held)
+    }
+
+    fn write_to(&mut self, id: WindowId, bytes: &[u8]) {
+        if let Some(window) = self.windows.get_mut(&id) {
+            let _ = window.pty.write(bytes);
+        }
+    }
+
+    /// A mouse event over the windows.
+    fn window_mouse(&mut self, ev: &MouseEvent) -> bool {
+        let (x, y) = (ev.column, ev.row);
+        let area = self.area;
+        let Some((id, rect)) = self.ws().window_at(x, y, area) else {
+            return false;
+        };
+        let Some(part) = mouse::part(rect, x, y) else {
+            return false;
+        };
+        let Some(mode) = self.windows.get(&id).map(|w| w.pane.mode()) else {
+            return false;
+        };
+        let wants_mouse = mode.intersects(alacritty_terminal::term::TermMode::MOUSE_MODE);
+        match ev.kind {
+            MouseEventKind::Down(button) => {
+                // Any click focuses (and raises) the window.
+                if self.ws().focused() != Some(id) {
+                    self.ws_mut().set_focus(id);
+                    self.relayout();
+                }
+                let floating = self.ws().is_floating(id);
+                let zoomed = self.ws().is_zoomed();
+                let from = (x, y);
+                self.drag = match (part, button) {
+                    (Part::Inside, _) => self.encode_for(id, ev, None).map(|bytes| {
+                        self.write_to(id, &bytes);
+                        Drag::App { id, button }
+                    }),
+                    (Part::Title, MouseButton::Left) if floating => Some(Drag::Move {
+                        id,
+                        from,
+                        start: rect,
+                    }),
+                    (Part::Title, MouseButton::Left) if !zoomed => Some(Drag::Swap { id }),
+                    (Part::Edge(edges), MouseButton::Left) if floating => Some(Drag::Resize {
+                        id,
+                        from,
+                        start: rect,
+                        edges,
+                    }),
+                    (Part::Edge(edges), MouseButton::Left) if !zoomed => {
+                        let ws = self.ws();
+                        let across = if edges.left && ws.has_edge(id, Dir::Left) {
+                            Some((Dir::Left, rect.x))
+                        } else if edges.right && ws.has_edge(id, Dir::Right) {
+                            Some((Dir::Right, rect.right()))
+                        } else {
+                            None
+                        };
+                        let down = (edges.bottom && ws.has_edge(id, Dir::Down))
+                            .then_some((Dir::Down, rect.bottom()));
+                        (across.is_some() || down.is_some()).then_some(Drag::Split {
+                            id,
+                            from,
+                            across,
+                            down,
+                        })
+                    }
+                    _ => None,
+                };
+                true
+            }
+            MouseEventKind::ScrollUp
+            | MouseEventKind::ScrollDown
+            | MouseEventKind::ScrollLeft
+            | MouseEventKind::ScrollRight => {
+                if part == Part::Inside && wants_mouse {
+                    if let Some(bytes) = self.encode_for(id, ev, None) {
+                        self.write_to(id, &bytes);
+                    }
+                    return false;
+                }
+                let up = match ev.kind {
+                    MouseEventKind::ScrollUp => true,
+                    MouseEventKind::ScrollDown => false,
+                    _ => return false,
+                };
+                let lines = self.mouse.scroll_lines;
+                let Some(window) = self.windows.get_mut(&id) else {
+                    return false;
+                };
+                use alacritty_terminal::term::TermMode;
+                if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+                    // Full-screen apps without the mouse (less, man) get
+                    // arrow keys, as terminals do.
+                    let _ = window.pty.write(&mouse::wheel_keys(up, lines, mode));
+                    false
+                } else {
+                    let lines = i32::from(lines);
+                    window.pane.scroll(if up { lines } else { -lines })
+                }
+            }
+            MouseEventKind::Moved if part == Part::Inside && wants_mouse => {
+                if let Some(bytes) = self.encode_for(id, ev, None) {
+                    self.write_to(id, &bytes);
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// The pointer moved with a button held. Returns whether to redraw.
+    fn drag_to(&mut self, drag: Drag, ev: &MouseEvent) -> bool {
+        let area = self.area;
+        let delta = |from: (u16, u16)| {
+            (
+                i32::from(ev.column) - i32::from(from.0),
+                i32::from(ev.row) - i32::from(from.1),
+            )
+        };
+        let shift = |at: u16, by: i32| (i32::from(at) + by).max(0) as u16;
+        match drag {
+            Drag::App { id, button } => {
+                if let Some(bytes) = self.encode_for(id, ev, Some(button)) {
+                    self.write_to(id, &bytes);
+                }
+                false
+            }
+            Drag::Move { id, from, start } => {
+                let (dx, dy) = delta(from);
+                let rect = mouse::moved(start, dx, dy, area);
+                self.ws_mut().set_float_rect(id, rect, area)
+            }
+            Drag::Resize {
+                id,
+                from,
+                start,
+                edges,
+            } => {
+                let (dx, dy) = delta(from);
+                let min = (layout::MIN_WIDTH, layout::MIN_HEIGHT);
+                let rect = mouse::resized(start, edges, dx, dy, area, min);
+                let changed = self.ws_mut().set_float_rect(id, rect, area);
+                if changed {
+                    self.relayout();
+                }
+                changed
+            }
+            Drag::Split {
+                id,
+                from,
+                across,
+                down,
+            } => {
+                let (dx, dy) = delta(from);
+                let mut changed = false;
+                if let Some((side, at)) = across {
+                    changed |= self.ws_mut().drag_edge(id, side, shift(at, dx), area);
+                }
+                if let Some((side, at)) = down {
+                    changed |= self.ws_mut().drag_edge(id, side, shift(at, dy), area);
+                }
+                if changed {
+                    self.relayout();
+                }
+                changed
+            }
+            Drag::Swap { .. } => false,
+        }
+    }
+
+    /// The held button came up.
+    fn drag_end(&mut self, drag: Drag, ev: &MouseEvent) {
+        match drag {
+            Drag::App { id, .. } => {
+                if let Some(bytes) = self.encode_for(id, ev, None) {
+                    self.write_to(id, &bytes);
+                }
+            }
+            Drag::Swap { id } => {
+                let area = self.area;
+                if let Some((other, _)) = self.ws().window_at(ev.column, ev.row, area)
+                    && other != id
+                    && !self.ws().is_floating(other)
+                    && self.ws_mut().swap_tiled(id, other)
+                {
+                    self.relayout();
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn bar_state(&self) -> BarState {
         // With the workspaces on the top bar, they are listed there instead.
         let on_top = self.top.is_some() && self.top_config.has(Module::Workspaces);
@@ -905,6 +1367,10 @@ impl App {
         let mode_text = render::mode_label(self.router.mode(), &self.hints.prefix)
             .filter(|_| self.menu.is_none());
         let mut cursor = None;
+        let mut bar_hits = Vec::new();
+        let mut modules: [Vec<Module>; 3] = Default::default();
+        let mut popup_rects = Vec::new();
+        let pointer = self.pointer.filter(|_| self.gpm_on());
         host.draw(|frame| {
             let whole = frame.area();
             let buf = frame.buffer_mut();
@@ -925,9 +1391,14 @@ impl App {
                     }
                 }
                 let focused = focus == Some(id);
-                let title = window.pane.title().unwrap_or(&window.name);
+                let mut title = window.pane.title().unwrap_or(&window.name).to_string();
+                // Scrolled up into the history: say how far.
+                let scrolled = window.pane.display_offset();
+                if scrolled > 0 {
+                    title.push_str(&format!(" [+{scrolled}]"));
+                }
                 let chrome = render::Frame {
-                    title,
+                    title: &title,
                     focused,
                     badge: badge.filter(|_| focused),
                     borders: self.borders,
@@ -992,17 +1463,23 @@ impl App {
                         }
                     }
                 };
-                let [left, center, right] = self
-                    .top_config
-                    .sides()
-                    .map(|side| side.iter().filter_map(|m| segment(*m)).collect());
+                let sides = self.top_config.sides().map(|side| {
+                    side.iter()
+                        .filter_map(|m| segment(*m).map(|s| (*m, s)))
+                        .collect::<Vec<_>>()
+                });
+                modules = sides
+                    .each_ref()
+                    .map(|side| side.iter().map(|(m, _)| *m).collect());
+                let [left, center, right] =
+                    sides.map(|side| side.into_iter().map(|(_, s)| s).collect());
                 let bar = render::TopBar {
                     left,
                     center,
                     right,
                     separator: &self.top_config.separator,
                 };
-                render::draw_top_bar(&bar, &self.theme, top, buf);
+                bar_hits = render::draw_top_bar(&bar, &self.theme, top, buf);
             }
             if let Some(bar) = self.bar {
                 render::draw_hints(&self.hints, &bar_state, &self.theme, bar, buf);
@@ -1019,10 +1496,22 @@ impl App {
             {
                 cursor = None;
             }
+            popup_rects = popups;
+            // gpm's pointer on a bare TTY: the cell under it reversed.
+            if let Some((x, y)) = pointer
+                && let Some(cell) = buf.cell_mut((x, y))
+            {
+                cell.modifier.toggle(Modifier::REVERSED);
+            }
             if let Some((x, y, _)) = cursor {
                 frame.set_cursor_position(Position::new(x, y));
             }
         })?;
+        self.hits = Hits {
+            bar: bar_hits,
+            modules,
+            popups: popup_rects,
+        };
         // The Linux console has no cursor shapes, so leave it alone there.
         if let Some((_, _, shape)) = cursor
             && !self.info.console

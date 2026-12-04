@@ -40,4 +40,8 @@ within the layer that has it, and `o`/`Tab` goes through every window on
 the workspace. While a window is zoomed, `o`/`Tab` flips through the
 windows one at a time.
 
+The mouse can do most of this too: click to focus, drag frames to move
+and resize, drag a title onto another window to swap. See
+[Mouse](configuration.md#mouse).
+
 `Ctrl-a ?` shows every key from your own config. Key names and the command names to rebind them are in [Configuration](configuration.md#the-config-file).
