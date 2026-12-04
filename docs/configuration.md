@@ -280,9 +280,15 @@ termos logo with the version under it; on a screen too small for the whole
 logo (about 115 columns by 15 rows) it shows a plain `termos` and the
 version instead. Its colour is `wallpaper` under `[colors]`.
 
-Window frames use Unicode lines in a UTF-8 locale and `+-|` otherwise (for
-example on a Linux console without a UTF-8 locale). Set `TERMOS_BORDERS` to
-`unicode` or `ascii` to choose. Apps see `TERM=xterm-256color`
+Window frames, menus (the launcher too) and popups use Unicode lines in a
+UTF-8 locale and `+-|` otherwise (for example on a Linux console without a
+UTF-8 locale). `corners` under `[desktop]` picks their corners: `"rounded"`
+(`╭╮╰╯`, the default) or `"square"`. On a bare Linux TTY rounded corners
+are always drawn square, because console fonts don't have them; it
+switches back by itself in a terminal emulator. Set `TERMOS_BORDERS` to
+`unicode` or `ascii` to choose the lines, or to `rounded` to allow rounded
+corners on a console font that has them. A changed `corners` takes effect
+with `Ctrl-a R` (reload config). Apps see `TERM=xterm-256color`
 and `COLORTERM=truecolor`; termos fits colours to the host itself (16 on the
 Linux console, 256 or true colour in emulators). Set `TERMOS_COLORS` to
 `16`, `256` or `truecolor` to override the detection.

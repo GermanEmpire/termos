@@ -76,6 +76,18 @@ pub struct Desktop {
     pub wallpaper: String,
     /// Show the shortcut bar along the bottom of the screen.
     pub bottom_bar: bool,
+    /// The corners of window frames, menus and popups.
+    pub corners: Corners,
+}
+
+/// Rounded or square frame corners. Rounded falls back to square where
+/// the host can't show them (the Linux console's fonts lack `╭╮╰╯`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Corners {
+    #[default]
+    Rounded,
+    Square,
 }
 
 impl Default for Desktop {
@@ -83,6 +95,7 @@ impl Default for Desktop {
         Self {
             wallpaper: "wallpaper.txt".into(),
             bottom_bar: true,
+            corners: Corners::Rounded,
         }
     }
 }
@@ -254,7 +267,8 @@ impl Config {
             ];
             if moved
                 .iter()
-                .any(|key| msg.contains(&format!("unknown field `{key}`, expected `wallpaper`")))
+                .any(|key| msg.contains(&format!("unknown field `{key}`, expected")))
+                && msg.contains("`wallpaper`")
             {
                 msg.push_str(
                     " (the top bar has its own [bar] table since termos 0.1.0: \
