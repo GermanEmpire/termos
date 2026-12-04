@@ -1,6 +1,6 @@
 //! termos: a keyboard-first window manager for terminal apps.
 //!
-//! Version 0.2.0-beta.4, a public beta. termos takes over the terminal it runs
+//! Version 0.2.0-beta.6, a public beta. termos takes over the terminal it runs
 //! in and shows each program in its own tiled or floating window, each with
 //! its own PTY and terminal emulator (alacritty_terminal), on nine
 //! workspaces over an ASCII wallpaper, until it is told to quit. Menus
