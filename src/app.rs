@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::io::{self, BufWriter, Stdout, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -154,6 +154,7 @@ pub async fn run(
         mouse: config.mouse.clone(),
         on_vt: crate::console::is_virtual_console(),
         gpm: None,
+        sensitivity: Arc::new(AtomicU32::new(1.0f32.to_bits())),
         pointer: None,
         drag: None,
         hits: Hits::default(),
@@ -407,6 +408,8 @@ struct App {
     on_vt: bool,
     /// Whether the gpm reader should be connected, once it was started.
     gpm: Option<Arc<AtomicBool>>,
+    /// `[mouse] sensitivity` for the gpm reader, as f32 bits.
+    sensitivity: Arc<AtomicU32>,
     /// Where gpm's pointer is, drawn by termos on a bare TTY.
     pointer: Option<(u16, u16)>,
     /// What a held mouse button is doing.
@@ -977,6 +980,8 @@ impl App {
     /// terminal emulator, gpm on a bare TTY.
     fn apply_mouse(&mut self) {
         let on = self.mouse.enable;
+        self.sensitivity
+            .store(self.mouse.sensitivity.to_bits(), Ordering::SeqCst);
         if self.on_vt {
             let want = on && self.mouse.gpm;
             if want
@@ -985,7 +990,7 @@ impl App {
             {
                 let flag = Arc::new(AtomicBool::new(true));
                 let tx = self.tx.clone();
-                crate::gpm::spawn(vc, flag.clone(), move |ev| {
+                crate::gpm::spawn(vc, flag.clone(), self.sensitivity.clone(), move |ev| {
                     tx.send(AppEvent::Gpm(ev)).is_ok()
                 });
                 self.gpm = Some(flag);

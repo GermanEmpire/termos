@@ -18,7 +18,8 @@
   click outside a menu to close it, click a popup to take it down.
 - On a bare Linux TTY the mouse comes from gpm (`sudo apt install
   gpm`): termos is a gpm client and draws the pointer itself.
-- New `[mouse]` table: `enable`, `scroll_lines`, `gpm`. In a terminal
+- New `[mouse]` table: `enable`, `scroll_lines`, `gpm`, and `sensitivity`
+  (pointer speed on a bare TTY, 0.1 to 10, no root needed). In a terminal
   emulator, hold Shift to select text with the emulator.
 
 ## 0.2.0-beta.7: CPU temperature on the bar

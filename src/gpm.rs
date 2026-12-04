@@ -14,7 +14,7 @@
 use std::io::Read;
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -146,6 +146,48 @@ pub fn decode(raw: &[u8; EVENT_SIZE]) -> Vec<MouseEvent> {
     out
 }
 
+/// gpm's movement since its last event, in cells (before gpm keeps
+/// its own pointer on the screen).
+fn deltas(raw: &[u8; EVENT_SIZE]) -> (i16, i16) {
+    (
+        i16::from_ne_bytes([raw[4], raw[5]]),
+        i16::from_ne_bytes([raw[6], raw[7]]),
+    )
+}
+
+/// termos's own pointer on the TTY, for `[mouse] sensitivity`: gpm's
+/// movement times the sensitivity, kept on the screen. At 1 it is just
+/// gpm's pointer.
+#[derive(Debug, Default)]
+pub struct Pointer {
+    at: Option<(f32, f32)>,
+}
+
+impl Pointer {
+    /// Where the pointer is after gpm reports it at `gpm` having moved
+    /// by `delta`, on a screen of `size` cells.
+    pub fn step(
+        &mut self,
+        gpm: (u16, u16),
+        delta: (i16, i16),
+        speed: f32,
+        size: (u16, u16),
+    ) -> (u16, u16) {
+        let max = (f32::from(size.0.max(1) - 1), f32::from(size.1.max(1) - 1));
+        let (x, y) = match self.at {
+            Some((x, y)) if (speed - 1.0).abs() > f32::EPSILON => (
+                x + f32::from(delta.0) * speed,
+                y + f32::from(delta.1) * speed,
+            ),
+            // At normal speed, or before the first move: where gpm says.
+            _ => (f32::from(gpm.0), f32::from(gpm.1)),
+        };
+        let (x, y) = (x.clamp(0.0, max.0), y.clamp(0.0, max.1));
+        self.at = Some((x, y));
+        (x as u16, y as u16)
+    }
+}
+
 /// How long to wait before connecting to gpm again: it may start after
 /// termos at boot, or be restarted.
 const RETRY: Duration = Duration::from_secs(3);
@@ -154,8 +196,14 @@ const RETRY: Duration = Duration::from_secs(3);
 /// `wanted` is set; while it is not, stay disconnected so gpm's own
 /// selection works. Calls `send` for each event, and stops when `send`
 /// returns false (termos is quitting).
-pub fn spawn(vc: i32, wanted: Arc<AtomicBool>, send: impl Fn(MouseEvent) -> bool + Send + 'static) {
+pub fn spawn(
+    vc: i32,
+    wanted: Arc<AtomicBool>,
+    sensitivity: Arc<AtomicU32>,
+    send: impl Fn(MouseEvent) -> bool + Send + 'static,
+) {
     let _ = thread::Builder::new().name("gpm".into()).spawn(move || {
+        let mut pointer = Pointer::default();
         loop {
             if !wanted.load(Ordering::SeqCst) {
                 thread::sleep(Duration::from_millis(500));
@@ -180,7 +228,19 @@ pub fn spawn(vc: i32, wanted: Arc<AtomicBool>, send: impl Fn(MouseEvent) -> bool
                             let mut raw = [0u8; EVENT_SIZE];
                             raw.copy_from_slice(&pending[..EVENT_SIZE]);
                             pending.drain(..EVENT_SIZE);
-                            for event in decode(&raw) {
+                            let (dx, dy) = deltas(&raw);
+                            let mut events = decode(&raw);
+                            let speed = f32::from_bits(sensitivity.load(Ordering::SeqCst));
+                            if let Some(first) = events.first() {
+                                let size = ratatui::crossterm::terminal::size()
+                                    .unwrap_or((u16::MAX, u16::MAX));
+                                let at =
+                                    pointer.step((first.column, first.row), (dx, dy), speed, size);
+                                for event in &mut events {
+                                    (event.column, event.row) = at;
+                                }
+                            }
+                            for event in events {
                                 if !send(event) {
                                     return;
                                 }
@@ -253,6 +313,24 @@ mod tests {
         assert_eq!(wheel[1].kind, MouseEventKind::ScrollDown);
         let buttons = decode(&raw(GPM_B_UP, 0, 6, 3, GPM_DOWN, 0));
         assert_eq!(buttons[0].kind, MouseEventKind::ScrollUp);
+    }
+
+    #[test]
+    fn sensitivity_scales_the_pointer() {
+        let mut p = Pointer::default();
+        let size = (80, 25);
+        // The first event places it where gpm has it.
+        assert_eq!(p.step((10, 10), (0, 0), 0.5, size), (10, 10));
+        // Half speed: two one-cell moves make one cell.
+        assert_eq!(p.step((11, 10), (1, 0), 0.5, size), (10, 10));
+        assert_eq!(p.step((12, 10), (1, 0), 0.5, size), (11, 10));
+        // Double speed.
+        assert_eq!(p.step((13, 11), (1, 1), 2.0, size), (13, 12));
+        // It stays on the screen, and comes back from the edge at once.
+        assert_eq!(p.step((79, 12), (100, 0), 2.0, size), (79, 12));
+        assert_eq!(p.step((78, 12), (-1, 0), 2.0, size), (77, 12));
+        // Back at 1, gpm's own place.
+        assert_eq!(p.step((5, 5), (0, 0), 1.0, size), (5, 5));
     }
 
     #[test]

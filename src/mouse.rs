@@ -13,7 +13,7 @@ use ratatui::layout::Rect;
 use serde::Deserialize;
 
 /// `[mouse]`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MouseConfig {
     /// Use the mouse at all. Off, termos leaves the mouse to the terminal
@@ -23,6 +23,9 @@ pub struct MouseConfig {
     pub scroll_lines: u16,
     /// On a bare Linux TTY, read the mouse from gpm.
     pub gpm: bool,
+    /// How fast the pointer moves on a bare TTY: gpm's speed times this.
+    /// In a terminal emulator the desktop's mouse settings decide.
+    pub sensitivity: f32,
 }
 
 impl Default for MouseConfig {
@@ -31,6 +34,7 @@ impl Default for MouseConfig {
             enable: true,
             scroll_lines: 3,
             gpm: true,
+            sensitivity: 1.0,
         }
     }
 }
@@ -39,6 +43,9 @@ impl MouseConfig {
     pub fn check(&self) -> anyhow::Result<()> {
         if !(1..=100).contains(&self.scroll_lines) {
             anyhow::bail!("[mouse] scroll_lines must be 1 to 100");
+        }
+        if !(0.1..=10.0).contains(&self.sensitivity) {
+            anyhow::bail!("[mouse] sensitivity must be 0.1 to 10");
         }
         Ok(())
     }
@@ -359,5 +366,10 @@ mod tests {
             ..MouseConfig::default()
         };
         assert!(bad.check().is_err());
+        let slow = MouseConfig {
+            sensitivity: 0.05,
+            ..MouseConfig::default()
+        };
+        assert!(slow.check().is_err());
     }
 }

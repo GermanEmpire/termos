@@ -376,6 +376,7 @@ The mouse works out of the box. What it does:
 enable = true               # false: the mouse is the terminal's again
 scroll_lines = 3            # lines per wheel step, 1 to 100
 gpm = true                  # bare TTY: read the mouse from gpm
+sensitivity = 1.0           # bare TTY: pointer speed, 0.1 to 10 (0.5 = half, 2 = double)
 ```
 
 In a terminal emulator termos turns on the emulator's mouse reporting,
@@ -394,7 +395,12 @@ sudo apt install gpm        # Debian, Ubuntu; it starts at boot from then on
 termos then connects to gpm on its own console and draws the pointer as
 a reversed cell. While termos runs, gpm's own copy and paste is off on
 that TTY; `gpm = false` (or `enable = false`) leaves the mouse to gpm.
-If gpm starts after termos (early at boot) or restarts, termos connects
+`sensitivity` sets the pointer's speed on the TTY without root or
+touching gpm's own settings: termos moves its pointer by gpm's movement
+times this number. `Ctrl-a R` applies a change at once. In a terminal
+emulator the pointer belongs to your desktop, so its speed is set in the
+desktop's mouse settings (GNOME Settings > Mouse & Touchpad, for
+example). If gpm starts after termos (early at boot) or restarts, termos connects
 again within a few seconds. Without gpm the TTY has no mouse: the kernel
 doesn't give one to programs on its own.
 
