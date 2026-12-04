@@ -31,6 +31,7 @@ use crate::host::{HostGuard, HostInfo};
 use crate::input::{self, Action, Command, Mode, Router};
 use crate::layout::{self, WindowId};
 use crate::menu::{self, Menu, MenuAction, MenuConfig, Outcome, launcher};
+use crate::notify::{self, Kind, Notifications, Toast};
 use crate::pane::{Pane, Size};
 use crate::pty::{self, Pty, PtyEvent};
 use crate::render::{self, BarState, HintBar};
@@ -52,6 +53,8 @@ enum AppEvent {
     /// Paint the whole screen again: the machine woke from suspend, and
     /// the kernel or systemd may have written over termos on the console.
     Repaint,
+    /// A notification popup's time may be up.
+    Expire,
 }
 
 /// Why the loop ended.
@@ -111,6 +114,7 @@ pub async fn run(
         screen: (0, 0),
         status: Status::default(),
         top_config: config.bar.clone(),
+        notes: Notifications::new(config.notifications.clone()),
         router: Router::new(config.keys),
         hints,
         wallpaper,
@@ -150,6 +154,10 @@ pub async fn run(
         if matches!(event, AppEvent::Host(HostEvent::Key(_))) && app.flash.take().is_some() {
             // A passing message goes with the next key, which still does
             // what it does.
+            dirty = true;
+        }
+        if matches!(event, AppEvent::Host(HostEvent::Key(_))) && app.notes.dismiss_warnings() {
+            // So do warning popups, once you are back at the keys.
             dirty = true;
         }
         match event {
@@ -221,10 +229,23 @@ pub async fn run(
                 let _ = host.clear();
                 dirty = true;
             }
+            AppEvent::Expire => {
+                if app.notes.expire(std::time::Instant::now()) {
+                    dirty = true;
+                }
+            }
             AppEvent::Tick => {
                 // Draw only when a text changed, e.g. once a minute.
                 if app.status.tick(&app.top_config) {
                     dirty = true;
+                }
+                let bar = &app.top_config;
+                let ends = app.notes.poll(&bar.battery.name, &bar.network.interface);
+                if !ends.is_empty() {
+                    dirty = true;
+                }
+                for until in ends {
+                    app.expire_at(until);
                 }
                 if app
                     .flash
@@ -289,6 +310,8 @@ struct App {
     status: Status,
     /// `[bar]`: the top bar's modules, where they go, their options.
     top_config: BarConfig,
+    /// Notification popups, and the battery and network they watch.
+    notes: Notifications,
     router: Router,
     /// What the shortcut bar lists, from the key bindings.
     hints: HintBar,
@@ -325,15 +348,33 @@ impl App {
     /// yet.
     fn start_clock(&mut self) {
         self.status.reset(&self.top_config);
-        if self.top_config.ticks() && !self.clock_running {
+        let ticks = self.top_config.ticks() || self.notes.config.watches();
+        if ticks && !self.clock_running {
             spawn_clock(self.tx.clone());
             self.clock_running = true;
         }
     }
 
+    /// Show a notification popup, and take it down when its time is up.
+    fn notify(&mut self, toast: Toast) {
+        if let Some(until) = self.notes.push(toast) {
+            self.expire_at(until);
+        }
+    }
+
+    /// Check the popups just after `until`.
+    fn expire_at(&self, until: std::time::Instant) {
+        let tx = self.tx.clone();
+        let at = Instant::from_std(until) + Duration::from_millis(20);
+        tokio::spawn(async move {
+            tokio::time::sleep_until(at).await;
+            let _ = tx.send(AppEvent::Expire);
+        });
+    }
+
     /// Read the config file again and put it in force, keeping every
-    /// window. A mistake keeps the settings as they are and says so on
-    /// the shortcut bar.
+    /// window. A mistake keeps the settings as they are and says so in a
+    /// popup, or on the shortcut bar when config popups are off.
     fn reload_config(&mut self) {
         let dir = self.menus.dir.clone();
         let loaded = Config::load(self.config_path.as_deref()).and_then(|config| {
@@ -342,6 +383,17 @@ impl App {
         });
         let (config, wallpaper) = match loaded {
             Ok(it) => it,
+            Err(err) if self.notes.config.config_on() => {
+                self.notify(
+                    Toast::new(
+                        Kind::Config,
+                        "Config not reloaded",
+                        crate::config::one_line(&err),
+                    )
+                    .warning(),
+                );
+                return;
+            }
             Err(err) => {
                 self.flash = None;
                 self.notice = Some(format!(
@@ -361,6 +413,7 @@ impl App {
         self.show_top = config.bar.show;
         self.show_bottom = config.desktop.bottom_bar;
         self.top_config = config.bar;
+        self.notes.set_config(config.notifications.clone());
         self.wallpaper = wallpaper;
         self.start_clock();
         let font = self
@@ -373,7 +426,20 @@ impl App {
             }
             let _ = self.tx.send(AppEvent::Repaint);
         }
+        let popups = self.notes.config.config_on();
         if let Err(err) = font {
+            if popups {
+                self.notify(
+                    Toast::new(
+                        Kind::Config,
+                        "Config reloaded",
+                        format!("but the console font: {err}"),
+                    )
+                    .warning(),
+                );
+                self.relayout();
+                return;
+            }
             self.flash = None;
             self.notice = Some(format!("config reloaded, but the console font: {err}"));
             let (cols, rows) = self.screen;
@@ -386,6 +452,15 @@ impl App {
             text.push_str(" ([session] shell takes a restart)");
         }
         self.notice = None;
+        if popups {
+            self.flash = None;
+            let body = text.replacen("config reloaded", "reloaded", 1);
+            self.notify(Toast::new(Kind::Config, "Config", body));
+            let (cols, rows) = self.screen;
+            self.set_screen(cols, rows);
+            self.relayout();
+            return;
+        }
         self.flash = Some((text, Instant::now() + FLASH));
         let tx = self.tx.clone();
         tokio::spawn(async move {
@@ -571,6 +646,16 @@ impl App {
                 let ok = self.status.change_volume(change, &self.top_config.volume);
                 // Show the new level at once, not at the next reading.
                 self.status.read_volume(&self.top_config);
+                if self.notes.config.volume_on() {
+                    match self.status.volume_level().filter(|_| ok) {
+                        Some((percent, muted)) => self.notify(Toast::volume(percent, muted)),
+                        None => self.notify(Toast::new(
+                            Kind::Volume,
+                            "Volume",
+                            "no sound control found (wpctl, pactl, amixer)",
+                        )),
+                    }
+                }
                 ok
             }
             Command::Redraw => {
@@ -851,6 +936,13 @@ impl App {
                 // The menu covers the windows and bars, cursor included.
                 cursor = menu::draw(open, &self.theme, self.info.unicode, whole, buf)
                     .map(|p| (p.x, p.y, CursorShape::Block));
+            }
+            // Popups go over everything; a cursor under one is hidden.
+            let popups = notify::draw(&self.notes, &self.theme, self.info.unicode, self.area, buf);
+            if let Some((x, y, _)) = cursor
+                && popups.iter().any(|r| r.contains(Position::new(x, y)))
+            {
+                cursor = None;
             }
             if let Some((x, y, _)) = cursor {
                 frame.set_cursor_position(Position::new(x, y));

@@ -636,6 +636,12 @@ impl Status {
         set(&mut self.volume, volume)
     }
 
+    /// The default output's volume in percent and whether it is muted, for
+    /// a popup. `None` when no sound tool answers.
+    pub fn volume_level(&mut self) -> Option<(u8, bool)> {
+        self.volume_now().map(|v| (v.percent, v.muted))
+    }
+
     /// The default output's volume, from the tool that answered last, or
     /// else the first of wpctl, pactl and amixer that answers. `None`
     /// when none does: no sound tool, or no sound server running yet.
@@ -936,15 +942,15 @@ fn read_storage(path: &str) -> Option<(u64, u64)> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Net {
-    interface: String,
-    ip: String,
-    kind: &'static str,
+pub struct Net {
+    pub interface: String,
+    pub ip: String,
+    pub kind: &'static str,
 }
 
 /// The connection: the interface named, or the one the default route
 /// goes through, when it is up. `None` when offline.
-fn read_network(interface: &str) -> Option<Net> {
+pub fn read_network(interface: &str) -> Option<Net> {
     let interface = if interface.is_empty() {
         default_route(&std::fs::read_to_string("/proc/net/route").ok()?)?
     } else {
@@ -1008,7 +1014,7 @@ fn ipv4_of(interface: &str) -> Option<String> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Charge {
+pub enum Charge {
     Charging,
     Discharging,
     /// Full, or plugged in and not charging.
@@ -1028,7 +1034,7 @@ impl Charge {
 /// The battery's charge in percent and whether it charges: the one named,
 /// else all the system's batteries together (a ThinkPad may have two).
 /// `None` without a battery.
-fn read_battery(name: &str) -> Option<(u8, Charge)> {
+pub fn read_battery(name: &str) -> Option<(u8, Charge)> {
     let base = std::path::Path::new("/sys/class/power_supply");
     let read = |dir: &std::path::Path, file: &str| {
         std::fs::read_to_string(dir.join(file))
@@ -1085,6 +1091,30 @@ fn read_battery(name: &str) -> Option<(u8, Charge)> {
         (capacities.iter().sum::<u64>() / capacities.len() as u64).min(100) as u8
     };
     Some((p, charge))
+}
+
+/// Whether a charger is plugged in: the `Mains` supplies in
+/// `/sys/class/power_supply` (`AC`, `ADP1` ...), online when any one is.
+/// `None` on a machine that lists none, such as a desktop or a VM.
+pub fn read_ac() -> Option<bool> {
+    let base = std::path::Path::new("/sys/class/power_supply");
+    let mut found = None;
+    for dir in std::fs::read_dir(base)
+        .ok()?
+        .filter_map(|e| Some(e.ok()?.path()))
+    {
+        let read = |file: &str| {
+            std::fs::read_to_string(dir.join(file))
+                .ok()
+                .map(|s| s.trim().to_string())
+        };
+        if read("type").as_deref() != Some("Mains") {
+            continue;
+        }
+        let online = read("online").as_deref() == Some("1");
+        found = Some(found.unwrap_or(false) || online);
+    }
+    found
 }
 
 #[cfg(test)]

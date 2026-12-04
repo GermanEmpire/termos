@@ -40,3 +40,10 @@ menu_selected = { fg = "black", bg = "#50f050", bold = true }  # the picked line
 menu_detail = "#7a8a7e"                               # the grey text on the right
 menu_error = { fg = "red", bold = true }              # e.g. "cannot run foo"
 menu_icon = "#50f050"                                 # the picked app's icon
+
+# Notification popups (battery, charger, network, config, volume).
+notification = {}                                     # a popup's text and background
+notification_border = { fg = "#50f050", bold = true }  # its frame
+notification_title = { fg = "black", bg = "#50f050", bold = true }  # the title on its frame
+notification_warning = { fg = "white", bg = "#d7263d", bold = true }  # the title of a warning (battery low, offline, config error)
+notification_bar = "#50f050"                          # the filled part of the volume bar

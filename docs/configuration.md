@@ -99,7 +99,9 @@ Colour entries are `border`, `border_focused`, `title`, `title_focused`,
 `workspace_occupied`, `workspace_active`, `mode`, `clock`, `cpu`, `ram`,
 `storage`, `network`, `battery`, `volume`, `volume_muted`, `bar_warning`, `wallpaper`, and for menus
 `menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail`,
-`menu_error` and `menu_icon`. Each is a colour for the text,
+`menu_error` and `menu_icon`, and for notification popups `notification`,
+`notification_border`, `notification_title`, `notification_warning` and
+`notification_bar`. Each is a colour for the text,
 or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
 (`black` ... `white`, `light-red`, `dark-gray`, `default`), palette
 numbers 0-255, or `#rrggbb`; termos fits them to the terminal, so a bare
@@ -284,6 +286,47 @@ example on a Linux console without a UTF-8 locale). Set `TERMOS_BORDERS` to
 and `COLORTERM=truecolor`; termos fits colours to the host itself (16 on the
 Linux console, 256 or true colour in emulators). Set `TERMOS_COLORS` to
 `16`, `256` or `truecolor` to override the detection.
+
+## Notifications
+
+termos shows a small popup in a corner of the screen when something
+happens, and takes it down after a few seconds:
+
+- **Battery low**: at `battery_low` percent (15) while not charging, and
+  again at `battery_critical` (5). Plug in the charger and it is ready
+  for next time.
+- **Charger** plugged in or out, with the battery's level, and a battery
+  taken out or put in. Without a charger in `/sys/class/power_supply`
+  (some laptops, VMs) termos goes by whether the battery charges.
+- **Network** connected (interface, wifi or wired, address) or
+  disconnected.
+- **Config** reloaded with `Ctrl-a R`, or why it was not, with the line.
+- **Volume** up, down or muted, as a level bar. Pressing the key again
+  updates the same popup rather than stacking new ones.
+
+Warnings (battery low, disconnected, a config error, a battery taken
+out) have a red title and stay until you press a key. Up to four popups
+stack from the corner, newest nearest it; each kind shows once.
+
+```toml
+[notifications]
+enable = true
+position = "top-right"      # top-left, bottom-right, bottom-left, top, bottom, center
+timeout = 3                 # seconds, 1 to 60
+battery_low = 15            # percent, 0 = off
+battery_critical = 5
+charger = true
+network = true
+config = true               # false: "config reloaded" on the bottom bar instead
+volume = true
+```
+
+termos reads the battery and network once a second for this, from the
+same files as the top bar's modules, whether or not those modules are
+on the bar; `[bar.battery] name` and `[bar.network] interface` pick which
+battery and interface. Popups work the same in a terminal emulator and
+on a bare TTY (with ASCII frames and a `#---` bar where the console has
+no Unicode).
 
 ## Console font (bare TTY)
 

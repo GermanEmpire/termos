@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.0-beta.3: notification popups
+
+- termos now shows small popups in a corner of the screen, which go
+  away after a few seconds: battery low (at 15%, and again at 5%),
+  charger plugged in or out (with the battery's level), battery taken
+  out or put in, network connected or disconnected, config reloaded or
+  not reloaded (with the error's line), and the volume as a level bar
+  when you press `Ctrl-a +`, `-` or `M` (one popup that updates, not a
+  new one per press).
+- Warnings (battery low, disconnected, config error) have a red title
+  and stay until the next key.
+- A new `[notifications]` table: `enable`, `position` (`top-right`,
+  `top-left`, `bottom-right`, `bottom-left`, `top`, `bottom`,
+  `center`), `timeout` (seconds), `battery_low`, `battery_critical`,
+  and `charger`, `network`, `config`, `volume` to turn each kind off.
+  With `config = false` the reload message goes back to the bottom bar.
+- New colour entries `notification`, `notification_border`,
+  `notification_title`, `notification_warning` and `notification_bar`,
+  set in every built-in scheme. Scheme files termos already wrote to
+  `colors/` don't have them and keep the default scheme's colours for
+  popups; copy the new files from the source to get matching ones.
+- The battery and network are read once a second for this, whether or
+  not their modules are on the top bar.
+
 ## 0.2.0-beta.2: console font on the TTY
 
 - A new `[console]` table sets the font of a bare Linux TTY: `size = 32`

@@ -131,6 +131,28 @@ step = 5
 # volume_up stops here, in percent. Up to 150; over 100 amplifies.
 max = 100
 
+[notifications]
+# Popups in a corner of the screen that say what just happened, and go
+# away on their own: battery low, charger plugged in or out, network
+# connected or lost, config reloaded (or why not), volume changed.
+# They read the battery and network once a second, whether or not those
+# modules are on the bar ([bar.battery] name and [bar.network] interface
+# pick which). Warnings (battery low, a config error) stay until a key.
+enable = true
+# top-right, top-left, bottom-right, bottom-left, top, bottom or center.
+position = "top-right"
+# Seconds a popup stays, 1 to 60.
+timeout = 3
+# A popup when the battery runs down to this percent while not charging,
+# and another at battery_critical; 0 turns either off.
+battery_low = 15
+battery_critical = 5
+# Each kind of popup on or off.
+charger = true               # charger plugged in or out, battery removed
+network = true               # connected or disconnected
+config = true                # config reloaded (off: a line on the bottom bar)
+volume = true                # volume up, down, mute, with a level bar
+
 [keys]
 # The key that starts every termos command. Press it, then a key below.
 # Keys look like: "x", "Q", "Enter", "Tab", "Shift-Tab", "Esc", "Space",
