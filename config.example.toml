@@ -22,6 +22,11 @@ wallpaper = "wallpaper.txt"
 # until you press a key. With it off, keep the `mode` module on the top
 # bar to see when termos takes your keys.
 bottom_bar = true
+# The corners of window frames, menus, the launcher and popups: "rounded"
+# (╭╮╰╯) or "square". On a bare Linux TTY rounded corners are drawn
+# square, as console fonts don't have them. Without a UTF-8 locale all
+# frames are +-| anyway.
+corners = "rounded"
 
 [console]
 # The font on a bare Linux TTY (the console you get with Ctrl-Alt-F3).

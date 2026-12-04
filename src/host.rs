@@ -23,6 +23,9 @@ pub struct HostInfo {
     /// Whether to draw window frames with Unicode box-drawing characters
     /// rather than ASCII `+-|`.
     pub unicode: bool,
+    /// Whether rounded corners (`╭╮╰╯`) can be shown: not on the Linux
+    /// console, whose fonts don't have them.
+    pub rounded: bool,
 }
 
 impl HostInfo {
@@ -31,9 +34,15 @@ impl HostInfo {
         let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
             .into_iter()
             .find_map(|name| var(name).filter(|v| !v.is_empty()));
+        let forced = var("TERMOS_BORDERS");
+        let console = var("TERM").is_some_and(|t| t == "linux");
         Self {
-            console: var("TERM").is_some_and(|t| t == "linux"),
-            unicode: unicode_borders(var("TERMOS_BORDERS").as_deref(), locale.as_deref()),
+            console,
+            unicode: unicode_borders(forced.as_deref(), locale.as_deref()),
+            rounded: rounded_corners(
+                forced.as_deref(),
+                console || crate::console::is_virtual_console(),
+            ),
         }
     }
 }
@@ -43,12 +52,19 @@ impl HostInfo {
 fn unicode_borders(forced: Option<&str>, locale: Option<&str>) -> bool {
     match forced {
         Some("ascii") => false,
-        Some("unicode") => true,
+        Some("unicode" | "rounded") => true,
         _ => locale.is_some_and(|l| {
             let l = l.to_ascii_lowercase();
             l.contains("utf-8") || l.contains("utf8")
         }),
     }
+}
+
+/// Rounded corners need a terminal emulator: console fonts have only the
+/// square box characters. `TERMOS_BORDERS=rounded` allows them anyway
+/// (for a console font that has them).
+fn rounded_corners(forced: Option<&str>, console: bool) -> bool {
+    forced == Some("rounded") || !console
 }
 
 /// Takes over the host terminal. Dropping it, or calling [`restore`], puts
@@ -118,5 +134,14 @@ mod tests {
         assert!(!unicode_borders(None, None));
         assert!(!unicode_borders(Some("ascii"), Some("en_US.UTF-8")));
         assert!(unicode_borders(Some("unicode"), Some("C")));
+        assert!(unicode_borders(Some("rounded"), Some("C")));
+    }
+
+    #[test]
+    fn rounded_corners_need_an_emulator() {
+        assert!(rounded_corners(None, false));
+        assert!(!rounded_corners(None, true));
+        assert!(!rounded_corners(Some("unicode"), true));
+        assert!(rounded_corners(Some("rounded"), true));
     }
 }

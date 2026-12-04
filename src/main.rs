@@ -82,7 +82,7 @@ Starting at login:
 
 Environment:
   TERMOS_COLORS   force the host colour depth: 16, 256 or truecolor
-  TERMOS_BORDERS  force window frames: unicode or ascii
+  TERMOS_BORDERS  force window frames: unicode, ascii or rounded
 ";
 
 fn main() {

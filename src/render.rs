@@ -82,13 +82,57 @@ pub const ASCII_BORDER: border::Set<'static> = border::Set {
     horizontal_bottom: "-",
 };
 
+/// Which characters frames are drawn with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Borders {
+    /// `+-|`, for consoles and locales without Unicode.
+    Ascii,
+    /// Unicode lines with square corners.
+    Square,
+    /// Unicode lines with rounded corners (`╭╮╰╯`).
+    Rounded,
+}
+
+impl Borders {
+    /// The frame style for this host and the `corners` setting: rounded
+    /// corners only where the host can show them, square Unicode lines
+    /// otherwise, and ASCII without Unicode.
+    pub fn pick(unicode: bool, rounded_ok: bool, corners: cfg::Corners) -> Self {
+        match (unicode, corners) {
+            (false, _) => Self::Ascii,
+            (true, cfg::Corners::Rounded) if rounded_ok => Self::Rounded,
+            (true, _) => Self::Square,
+        }
+    }
+
+    /// Whether Unicode lines and blocks can be drawn.
+    pub fn unicode(self) -> bool {
+        self != Self::Ascii
+    }
+
+    pub fn set(self) -> border::Set<'static> {
+        match self {
+            Self::Ascii => ASCII_BORDER,
+            Self::Square => border::PLAIN,
+            Self::Rounded => border::ROUNDED,
+        }
+    }
+}
+
+impl From<bool> for Borders {
+    /// Square Unicode lines, or ASCII.
+    fn from(unicode: bool) -> Self {
+        if unicode { Self::Square } else { Self::Ascii }
+    }
+}
+
 /// How to draw one window's frame.
 pub struct Frame<'a> {
     pub title: &'a str,
     pub focused: bool,
     /// Shown on the right of the title bar, e.g. that the prefix is armed.
     pub badge: Option<&'a str>,
-    pub unicode: bool,
+    pub borders: Borders,
     pub theme: &'a Theme,
 }
 
@@ -103,11 +147,7 @@ pub fn draw_frame(frame: &Frame, area: Rect, buf: &mut Buffer) {
         (theme.border, theme.title)
     };
     let mut block = Block::bordered()
-        .border_set(if frame.unicode {
-            border::PLAIN
-        } else {
-            ASCII_BORDER
-        })
+        .border_set(frame.borders.set())
         .border_style(border)
         .title(Line::from(Span::styled(
             format!(" {} ", frame.title),
@@ -623,7 +663,7 @@ mod tests {
             title,
             focused,
             badge: None,
-            unicode,
+            borders: unicode.into(),
             theme: &Theme::default(),
         };
         draw_frame(&f, area, &mut buf);
@@ -640,6 +680,31 @@ mod tests {
         assert_eq!(row(&buf, 0), "+ sh ------+");
         assert_eq!(row(&buf, 1), "|          |");
         assert_eq!(row(&buf, 2), "+----------+");
+    }
+
+    #[test]
+    fn rounded_frames() {
+        let area = Rect::new(0, 0, 12, 3);
+        let mut buf = Buffer::empty(area);
+        let f = Frame {
+            title: "sh",
+            focused: false,
+            badge: None,
+            borders: Borders::Rounded,
+            theme: &Theme::default(),
+        };
+        draw_frame(&f, area, &mut buf);
+        assert_eq!(row(&buf, 0), "╭ sh ──────╮");
+        assert_eq!(row(&buf, 2), "╰──────────╯");
+    }
+
+    #[test]
+    fn rounded_corners_fall_back() {
+        use cfg::Corners::{Rounded, Square};
+        assert_eq!(Borders::pick(true, true, Rounded), Borders::Rounded);
+        assert_eq!(Borders::pick(true, false, Rounded), Borders::Square);
+        assert_eq!(Borders::pick(true, true, Square), Borders::Square);
+        assert_eq!(Borders::pick(false, true, Rounded), Borders::Ascii);
     }
 
     #[test]
@@ -660,7 +725,7 @@ mod tests {
             title: "sh",
             focused: true,
             badge: Some("^A"),
-            unicode: false,
+            borders: Borders::Ascii,
             theme: &Theme::default(),
         };
         draw_frame(&f, area, &mut buf);
