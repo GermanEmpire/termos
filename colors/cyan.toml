@@ -22,6 +22,7 @@ workspace_active = { fg = "black", bg = "#5cffff", bold = true }  # the workspac
 mode = { fg = "black", bg = "#ff66cc", bold = true }  # the mode indicator on the top bar
 clock = { fg = "#ff66cc", bold = true }               # the clock on the top bar
 cpu = "#e0fffe"                                       # the cpu module on the top bar
+temp = "#e0fffe"                                      # the CPU temperature module
 ram = "#e0fffe"                                       # the ram module
 storage = "#e0fffe"                                   # the storage module
 network = "#e0fffe"                                   # the network module

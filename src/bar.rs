@@ -1,6 +1,6 @@
 //! The top bar's modules: what `[bar]` in the config says goes where, and
-//! the readings behind the system modules (CPU, RAM, storage, network,
-//! battery), taken from `/proc`, `/sys` and `statvfs` on Linux, and the
+//! the readings behind the system modules (CPU, CPU temperature, RAM,
+//! storage, network, battery), taken from `/proc`, `/sys` and `statvfs` on Linux, and the
 //! sound volume, from whichever of `wpctl` (PipeWire), `pactl`
 //! (PulseAudio) and `amixer` (ALSA) works.
 //!
@@ -25,6 +25,9 @@ pub enum Module {
     Mode,
     Clock,
     Cpu,
+    /// The CPU's temperature.
+    #[serde(alias = "cputemp", alias = "cpu_temp", alias = "temperature")]
+    Temp,
     #[serde(alias = "memory", alias = "mem")]
     Ram,
     #[serde(alias = "disk")]
@@ -38,11 +41,12 @@ pub enum Module {
 }
 
 impl Module {
-    pub const ALL: [Module; 9] = [
+    pub const ALL: [Module; 10] = [
         Module::Workspaces,
         Module::Mode,
         Module::Clock,
         Module::Cpu,
+        Module::Temp,
         Module::Ram,
         Module::Storage,
         Module::Network,
@@ -56,6 +60,7 @@ impl Module {
             Module::Mode => "mode",
             Module::Clock => "clock",
             Module::Cpu => "cpu",
+            Module::Temp => "temp",
             Module::Ram => "ram",
             Module::Storage => "storage",
             Module::Network => "network",
@@ -69,6 +74,7 @@ impl Module {
         matches!(
             self,
             Module::Cpu
+                | Module::Temp
                 | Module::Ram
                 | Module::Storage
                 | Module::Network
@@ -99,6 +105,7 @@ pub struct BarConfig {
     pub interval: u64,
     pub clock: ClockOptions,
     pub cpu: CpuOptions,
+    pub temp: TempOptions,
     pub ram: RamOptions,
     pub storage: StorageOptions,
     pub network: NetworkOptions,
@@ -114,6 +121,7 @@ impl Default for BarConfig {
             center: vec![Module::Mode],
             right: vec![
                 Module::Cpu,
+                Module::Temp,
                 Module::Ram,
                 Module::Storage,
                 Module::Network,
@@ -125,6 +133,7 @@ impl Default for BarConfig {
             interval: 2,
             clock: ClockOptions::default(),
             cpu: CpuOptions::default(),
+            temp: TempOptions::default(),
             ram: RamOptions::default(),
             storage: StorageOptions::default(),
             network: NetworkOptions::default(),
@@ -196,6 +205,7 @@ macro_rules! format_field {
 }
 
 format_field!(cpu_format, "percent");
+format_field!(temp_format, "temp", "sensor");
 format_field!(size_format, "used", "free", "total", "percent");
 format_field!(storage_format, "used", "free", "total", "percent", "path");
 format_field!(network_format, "interface", "ip", "kind");
@@ -219,6 +229,37 @@ impl Default for CpuOptions {
         Self {
             format: "CPU {percent}%".into(),
             warn: 90,
+        }
+    }
+}
+
+/// `[bar.temp]`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TempOptions {
+    /// Which sensor: a hwmon chip's name (`coretemp`, `k10temp`,
+    /// `thinkpad` ...), a thermal zone's type (`x86_pkg_temp`, `acpitz`
+    /// ...), or the path of a `temp*_input` / `temp` file. Empty: the
+    /// CPU's own sensor, found by itself.
+    pub sensor: String,
+    /// `{temp}`: degrees, Celsius unless `fahrenheit`; `{sensor}`: the
+    /// sensor's name.
+    #[serde(deserialize_with = "temp_format")]
+    pub format: String,
+    /// Show degrees Fahrenheit. `warn` stays in Celsius.
+    pub fahrenheit: bool,
+    /// From this many degrees Celsius up the module takes the
+    /// `bar_warning` colour; 0 never.
+    pub warn: u8,
+}
+
+impl Default for TempOptions {
+    fn default() -> Self {
+        Self {
+            sensor: String::new(),
+            format: "TEMP {temp}°C".into(),
+            fahrenheit: false,
+            warn: 85,
         }
     }
 }
@@ -390,6 +431,12 @@ impl BarConfig {
                 anyhow::bail!("[bar.{name}] warn: {warn} is over 100 (percent)");
             }
         }
+        if self.temp.warn > 150 {
+            anyhow::bail!(
+                "[bar.temp] warn: {} is over 150 (degrees Celsius)",
+                self.temp.warn
+            );
+        }
         if !(1..=100).contains(&self.volume.step) {
             anyhow::bail!(
                 "[bar.volume] step: {} must be 1 to 100 (percent)",
@@ -502,6 +549,7 @@ pub struct Reading {
 pub struct Status {
     pub clock: Option<Reading>,
     pub cpu: Option<Reading>,
+    pub temp: Option<Reading>,
     pub ram: Option<Reading>,
     pub storage: Option<Reading>,
     pub network: Option<Reading>,
@@ -511,6 +559,9 @@ pub struct Status {
     mixer: Option<Mixer>,
     /// The CPU counters at the last reading: (busy, total).
     cpu_last: Option<(u64, u64)>,
+    /// The temperature sensor found last, so it is not looked for again
+    /// on every reading.
+    temp_sensor: Option<Sensor>,
     /// Seconds since the system modules were last read.
     since: u64,
 }
@@ -521,6 +572,7 @@ impl Status {
         match module {
             Module::Clock => self.clock.as_ref(),
             Module::Cpu => self.cpu.as_ref(),
+            Module::Temp => self.temp.as_ref(),
             Module::Ram => self.ram.as_ref(),
             Module::Storage => self.storage.as_ref(),
             Module::Network => self.network.as_ref(),
@@ -584,6 +636,12 @@ impl Status {
             None
         };
         changed |= set(&mut self.cpu, cpu);
+        let temp = if on(Module::Temp) {
+            self.read_temp(&config.temp)
+        } else {
+            None
+        };
+        changed |= set(&mut self.temp, temp);
         let ram = on(Module::Ram)
             .then(read_memory)
             .flatten()
@@ -623,6 +681,38 @@ impl Status {
         changed |= set(&mut self.battery, battery);
         changed |= self.read_volume(config);
         changed
+    }
+
+    /// The CPU temperature, from the sensor found last when it still
+    /// answers, else from a fresh search. `None` when there is none, such
+    /// as in a VM.
+    fn read_temp(&mut self, options: &TempOptions) -> Option<Reading> {
+        let cached = self
+            .temp_sensor
+            .take()
+            .filter(|s| s.wanted == options.sensor);
+        let (sensor, millis) = match cached.and_then(|s| Some((s.read()?, s))) {
+            Some((m, s)) => (s, m),
+            None => {
+                let s = find_sensor(&options.sensor, SYS_HWMON, SYS_THERMAL)?;
+                (s.clone(), s.read()?)
+            }
+        };
+        let celsius = (millis as f64 / 1000.0).round() as i64;
+        let shown = if options.fahrenheit {
+            (millis as f64 / 1000.0 * 9.0 / 5.0 + 32.0).round() as i64
+        } else {
+            celsius
+        };
+        let reading = Reading {
+            text: fill(&options.format, |name| match name {
+                "temp" => shown.to_string(),
+                _ => sensor.name.clone(),
+            }),
+            warn: options.warn > 0 && celsius >= i64::from(options.warn),
+        };
+        self.temp_sensor = Some(sensor);
+        Some(reading)
     }
 
     /// Read the volume now, such as right after a volume key. True when
@@ -905,6 +995,136 @@ fn parse_cpu(stat: &str) -> Option<(u64, u64)> {
     Some((total - idle, total))
 }
 
+const SYS_HWMON: &str = "/sys/class/hwmon";
+const SYS_THERMAL: &str = "/sys/class/thermal";
+
+/// A temperature file and what the bar calls it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Sensor {
+    /// The `[bar.temp] sensor` it was found for.
+    wanted: String,
+    /// Its chip or zone name, for `{sensor}`.
+    name: String,
+    /// The file holding millidegrees Celsius.
+    path: std::path::PathBuf,
+}
+
+impl Sensor {
+    /// Millidegrees Celsius, or `None` when the file no longer answers.
+    fn read(&self) -> Option<i64> {
+        read_millis(&self.path)
+    }
+}
+
+fn read_millis(path: &std::path::Path) -> Option<i64> {
+    let v: i64 = std::fs::read_to_string(path).ok()?.trim().parse().ok()?;
+    // Below -50 or over 200 degrees is a broken sensor, not a reading.
+    (-50_000..=200_000).contains(&v).then_some(v)
+}
+
+/// hwmon chips that are the CPU itself, best first: Intel, AMD (two
+/// drivers), ARM boards, then the ThinkPad's own (its first input is the
+/// CPU), then the ACPI zone most laptops have.
+const CPU_CHIPS: [&str; 6] = [
+    "coretemp",
+    "k10temp",
+    "zenpower",
+    "cpu_thermal",
+    "thinkpad",
+    "acpitz",
+];
+
+/// Thermal zone types for the CPU, best first.
+const CPU_ZONES: [&str; 4] = ["x86_pkg_temp", "cpu-thermal", "cpu_thermal", "acpitz"];
+
+/// The CPU's temperature sensor: `wanted` as `[bar.temp] sensor` names
+/// it, or with it empty the best of `CPU_CHIPS` under `hwmon`, else of
+/// `CPU_ZONES` under `thermal`. Only a sensor that reads is taken.
+fn find_sensor(wanted: &str, hwmon: &str, thermal: &str) -> Option<Sensor> {
+    use std::path::{Path, PathBuf};
+    let text = |p: &Path| {
+        std::fs::read_to_string(p)
+            .ok()
+            .map(|s| s.trim().to_string())
+    };
+    let dirs = |base: &str| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(base)
+            .map(|r| r.filter_map(|e| Some(e.ok()?.path())).collect())
+            .unwrap_or_default();
+        v.sort();
+        v
+    };
+    let sensor = |name: &str, path: PathBuf| {
+        read_millis(&path).map(|_| Sensor {
+            wanted: wanted.to_string(),
+            name: name.to_string(),
+            path,
+        })
+    };
+    if wanted.starts_with('/') {
+        let path = PathBuf::from(wanted);
+        let name = path
+            .parent()
+            .and_then(|d| text(&d.join("name")).or_else(|| text(&d.join("type"))))
+            .unwrap_or_else(|| "temp".into());
+        return sensor(&name, path);
+    }
+    // A chip's inputs, the whole package first: Intel's "Package id 0",
+    // AMD's "Tctl" / "Tdie", else the lowest-numbered input.
+    let chip_input = |dir: &Path| -> Option<PathBuf> {
+        let mut inputs: Vec<(u32, PathBuf)> = std::fs::read_dir(dir)
+            .ok()?
+            .filter_map(|e| {
+                let name = e.ok()?.file_name().into_string().ok()?;
+                let n = name.strip_prefix("temp")?.strip_suffix("_input")?;
+                Some((n.parse().ok()?, dir.join(&name)))
+            })
+            .collect();
+        inputs.sort();
+        let label = |n: u32| text(&dir.join(format!("temp{n}_label"))).unwrap_or_default();
+        inputs
+            .iter()
+            .find(|(n, _)| {
+                let l = label(*n);
+                l.starts_with("Package id") || l == "Tdie" || l == "Tctl"
+            })
+            .or_else(|| inputs.iter().find(|(_, p)| read_millis(p).is_some()))
+            .map(|(_, p)| p.clone())
+    };
+    let chips: Vec<(String, PathBuf)> = dirs(hwmon)
+        .into_iter()
+        .filter_map(|d| Some((text(&d.join("name"))?, d)))
+        .collect();
+    let zones: Vec<(String, PathBuf)> = dirs(thermal)
+        .into_iter()
+        .filter(|d| {
+            d.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("thermal_zone"))
+        })
+        .filter_map(|d| Some((text(&d.join("type"))?, d)))
+        .collect();
+    let from_chip = |name: &str| {
+        chips
+            .iter()
+            .filter(|(n, _)| n == name)
+            .find_map(|(n, d)| sensor(n, chip_input(d)?))
+    };
+    let from_zone = |name: &str| {
+        zones
+            .iter()
+            .filter(|(n, _)| n == name)
+            .find_map(|(n, d)| sensor(n, d.join("temp")))
+    };
+    if !wanted.is_empty() {
+        return from_chip(wanted).or_else(|| from_zone(wanted));
+    }
+    CPU_CHIPS
+        .iter()
+        .find_map(|c| from_chip(c))
+        .or_else(|| CPU_ZONES.iter().find_map(|z| from_zone(z)))
+}
+
 /// Memory in use and in total, in bytes, from `/proc/meminfo`.
 fn read_memory() -> Option<(u64, u64)> {
     parse_meminfo(&std::fs::read_to_string("/proc/meminfo").ok()?)
@@ -1155,6 +1375,67 @@ mod tests {
     }
 
     #[test]
+    fn temperature_sensors() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("termos-temp-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let hwmon = root.join("hwmon");
+        let thermal = root.join("thermal");
+        let write = |p: std::path::PathBuf, s: &str| {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, s).unwrap();
+        };
+        let (h, t) = (hwmon.to_str().unwrap(), thermal.to_str().unwrap());
+        // Nothing there: no sensor.
+        assert_eq!(find_sensor("", h, t), None);
+        // Only an ACPI zone.
+        write(thermal.join("thermal_zone0/type"), "acpitz\n");
+        write(thermal.join("thermal_zone0/temp"), "48000\n");
+        write(thermal.join("cooling_device0/type"), "Processor\n");
+        let s = find_sensor("", h, t).unwrap();
+        assert_eq!((s.name.as_str(), s.read()), ("acpitz", Some(48000)));
+        // The ThinkPad chip beats the zone, coretemp beats both, and its
+        // package input beats the first core.
+        write(hwmon.join("hwmon0/name"), "thinkpad\n");
+        write(hwmon.join("hwmon0/temp1_input"), "50000\n");
+        write(hwmon.join("hwmon3/name"), "coretemp\n");
+        write(hwmon.join("hwmon3/temp2_input"), "51000\n");
+        write(hwmon.join("hwmon3/temp2_label"), "Core 0\n");
+        write(hwmon.join("hwmon3/temp1_input"), "-");
+        write(hwmon.join("hwmon3/temp10_input"), "55000\n");
+        write(hwmon.join("hwmon3/temp10_label"), "Package id 0\n");
+        let s = find_sensor("", h, t).unwrap();
+        assert_eq!((s.name.as_str(), s.read()), ("coretemp", Some(55000)));
+        // Named ones, a chip, a zone and a path.
+        assert_eq!(find_sensor("thinkpad", h, t).unwrap().read(), Some(50000));
+        assert_eq!(find_sensor("acpitz", h, t).unwrap().read(), Some(48000));
+        let path = hwmon.join("hwmon3/temp2_input");
+        let s = find_sensor(path.to_str().unwrap(), h, t).unwrap();
+        assert_eq!((s.name.as_str(), s.read()), ("coretemp", Some(51000)));
+        assert_eq!(find_sensor("nvme", h, t), None);
+        // The reading and its warning.
+        let mut status = Status {
+            temp_sensor: Some(s),
+            ..Status::default()
+        };
+        let mut options = TempOptions {
+            sensor: path.to_str().unwrap().into(),
+            ..TempOptions::default()
+        };
+        let r = status.read_temp(&options).unwrap();
+        assert_eq!((r.text.as_str(), r.warn), ("TEMP 51°C", false));
+        options.warn = 51;
+        options.fahrenheit = true;
+        options.format = "{sensor} {temp}F".into();
+        let r = status.read_temp(&options).unwrap();
+        assert_eq!((r.text.as_str(), r.warn), ("coretemp 124F", true));
+        // A sensor that goes away takes the module off the bar.
+        fs::remove_file(&path).unwrap();
+        assert_eq!(status.read_temp(&options), None);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn volume_outputs() {
         let v = |percent, muted| Some(Volume { percent, muted });
         assert_eq!(parse_wpctl("Volume: 0.40\n"), v(40, false));
@@ -1222,6 +1503,9 @@ mod tests {
         bar.battery.warn = 101;
         assert!(bar.check().is_err());
         bar.battery.warn = 15;
+        bar.temp.warn = 151;
+        assert!(bar.check().is_err());
+        bar.temp.warn = 85;
         bar.volume.step = 0;
         assert!(bar.check().is_err());
     }

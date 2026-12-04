@@ -974,6 +974,7 @@ impl App {
                             .map(|t| render::Segment::Text(t, theme.mode)),
                         Module::Clock => text(module, theme.clock),
                         Module::Cpu => text(module, theme.cpu),
+                        Module::Temp => text(module, theme.temp),
                         Module::Ram => text(module, theme.ram),
                         Module::Storage => text(module, theme.storage),
                         Module::Network => text(module, theme.network),

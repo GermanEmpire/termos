@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0-beta.7: CPU temperature on the bar
+
+- New top bar module `temp` (also `cputemp`), on by default after
+  `cpu`: the processor's temperature, such as `TEMP 52°C`. It reads
+  `coretemp` (Intel), `k10temp` / `zenpower` (AMD) or else the
+  ThinkPad or ACPI sensor from `/sys`, and is left off the bar where
+  there is none (most VMs).
+- `[bar.temp]`: `sensor` (a chip name, thermal zone type or file path;
+  empty finds it), `format` with `{temp}` and `{sensor}`, `fahrenheit`,
+  and `warn` (85 degrees Celsius) for the `bar_warning` colour.
+- New colour `temp` in every built-in scheme.
+- A config that sets `[bar] right` itself doesn't get the module: add
+  `"temp"` to the list.
+
 ## 0.2.0-beta.6: console font at boot
 
 - With `--autologin`, termos starts so early at boot that the console

@@ -28,7 +28,7 @@ bare Linux TTY, with no X11 or Wayland.
 - **Tiling and floating windows** you move, resize, zoom and float from the keyboard
 - **Nine workspaces**, with a key to send a window to any of them
 - **Menus**: app launcher, window switcher, power menu and a help menu with every key
-- **A modular top bar**: workspaces, mode, clock, CPU, RAM, storage, network, battery and volume
+- **A modular top bar**: workspaces, mode, clock, CPU, CPU temperature, RAM, storage, network, battery and volume
 - **Notification popups** for battery low, charger, network, volume and config reloads
 - **One config file** with live reload, and nine built-in colour schemes
 - **Starts at login** on a TTY, after the normal login prompt or logged in already

@@ -29,6 +29,7 @@ workspace_active = { fg = "black", bg = "cyan", bold = true }  # the workspace o
 mode = { fg = "black", bg = "yellow", bold = true }   # the mode indicator on the top bar
 clock = { bold = true }                               # the clock on the top bar
 cpu = {}                                              # the cpu module on the top bar
+temp = {}                                             # the CPU temperature module
 ram = {}                                              # the ram module
 storage = {}                                          # the storage module
 network = {}                                          # the network module
