@@ -754,6 +754,30 @@ pub enum Binding {
     CommandMode,
 }
 
+/// The termos commands a top bar click can run, by their `[keys]` name,
+/// plus `next_workspace` and `prev_workspace`.
+pub fn click_commands() -> Vec<(&'static str, Command)> {
+    let mut out: Vec<(&'static str, Command)> = Keymap::default()
+        .bindings()
+        .into_iter()
+        .filter_map(|(name, binding, _)| match binding {
+            Binding::Command(cmd) if name != "workspaces" && name != "custom" => Some((name, cmd)),
+            _ => None,
+        })
+        .collect();
+    out.push(("next_workspace", Command::WorkspaceStep { next: true }));
+    out.push(("prev_workspace", Command::WorkspaceStep { next: false }));
+    out
+}
+
+/// The termos command a click names.
+pub fn click_command(name: &str) -> Option<Command> {
+    click_commands()
+        .into_iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, cmd)| cmd)
+}
+
 impl Keymap {
     /// Every binding after the prefix, with its name in the config file.
     pub fn bindings(&self) -> Vec<(&'static str, Binding, &[Key])> {
@@ -1853,6 +1877,57 @@ mod tests {
             "Thu 03 Dec  09:05"
         );
 
+        use crate::bar::{Button, ClickAction};
+        let config = Config::parse(
+            "[bar.workspaces.click]\nleft = \"none\"\n[bar.clock.click]\nright = \"launcher\"\n\
+             wheel_up = { command = [\"sh\", \"-c\", \"echo hi\"], action = \"run\" }\n",
+        )
+        .unwrap();
+        assert_eq!(
+            config.bar.click(Workspaces, Button::Left),
+            Some(ClickAction::Nothing)
+        );
+        assert_eq!(
+            config.bar.click(Workspaces, Button::WheelDown),
+            Some(ClickAction::Command("next_workspace".into()))
+        );
+        assert_eq!(
+            config.bar.click(Clock, Button::Right),
+            Some(ClickAction::Command("launcher".into()))
+        );
+        assert_eq!(
+            config.bar.click(Clock, Button::WheelUp),
+            Some(ClickAction::Exec {
+                command: vec!["sh".into(), "-c".into(), "echo hi".into()],
+                action: CustomAction::Run,
+            })
+        );
+        assert_eq!(config.bar.click(Clock, Button::Left), None);
+        assert_eq!(
+            Config::default().bar.click(Volume, Button::Left),
+            Some(ClickAction::Command("volume_mute".into()))
+        );
+        let err = Config::parse("[bar.cpu.click]\nleft = \"htop\"\n").unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("`htop` is not a termos command"), "{msg}");
+        assert!(Config::parse("[bar.cpu.click]\nleft = { action = \"run\" }\n").is_err());
+        assert!(Config::parse("[bar.cpu.click]\ndouble = \"help\"\n").is_err());
+        // Every default names a real command.
+        for m in crate::bar::Module::ALL {
+            for b in Button::ALL {
+                if let Some((ClickAction::Command(name), about)) = crate::bar::default_click(m, b) {
+                    assert!(click_command(&name).is_some(), "{m} {b:?}: {name}");
+                    assert!(!about.is_empty());
+                }
+            }
+        }
+        assert_eq!(
+            Config::default().bar.click(Workspaces, Button::Right),
+            Some(ClickAction::Command("windows".into()))
+        );
+        for (name, _) in click_commands() {
+            assert!(!crate::menu::help::describe(name).is_empty(), "{name}");
+        }
         let err = Config::parse("[bar.clock]\nformat = \"%H:%Q\"\n").unwrap_err();
         let msg = format!("{err:#}");
         assert!(

@@ -69,6 +69,8 @@ pub fn describe(name: &str) -> &'static str {
         "brightness_down" => "screen darker a step",
         "quit" => "quit termos",
         "send_prefix" => "send the prefix key to the app",
+        "next_workspace" => "show the next workspace",
+        "prev_workspace" => "show the previous workspace",
         _ => "",
     }
 }
