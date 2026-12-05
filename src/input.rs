@@ -62,6 +62,8 @@ pub enum Command {
     ReloadConfig,
     /// Turn the sound up or down a step, or mute / unmute it.
     Volume(crate::bar::VolumeChange),
+    /// Turn the screen brighter (`up`) or darker a step.
+    Brightness { up: bool },
     /// Copy mode in the focused window: scroll its history, select and
     /// copy with the keyboard.
     CopyMode,

@@ -31,9 +31,9 @@ bare Linux TTY, with no X11 or Wayland.
 - **Scrollback, copy and paste**: a vi-style copy mode with search, mouse selection (double click: word, triple: line), middle-click paste, bracketed paste; copies to the desktop clipboard or over OSC 52, and works on a bare TTY too
 - **Nine workspaces**, with a key to send a window to any of them
 - **Menus**: app launcher, window switcher, power menu and a help menu with every key
-- **A modular top bar**: workspaces, mode, clock, CPU, CPU temperature, RAM, storage, network, battery and volume
+- **A modular top bar**: workspaces, mode, clock, CPU, CPU temperature, RAM, storage, network, battery, volume and screen brightness
 - **Display off and suspend when idle**, with a countdown popup, on battery sooner
-- **Notification popups** for battery low, charger, network, volume and config reloads
+- **Notification popups** for battery low, charger, network, volume, brightness and config reloads
 - **One config file** with live reload, and nine built-in colour schemes
 - **Console friendly**: 16-colour fallback, ASCII borders, a configurable TTY font and size.
 
@@ -98,6 +98,7 @@ off and keys go to your apps again. The bar at the bottom lists the keys.
 | `1`-`9` | Show a workspace |
 | `m`, then `1`-`9` | Send the window to a workspace |
 | `+` `-` `M` | Volume up, down, mute |
+| `>` `<` | Screen brighter, darker |
 | `R` | Reload the config |
 | `Ctrl-l` | Redraw the screen |
 | `Q` | Quit termos |

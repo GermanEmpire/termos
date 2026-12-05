@@ -87,6 +87,8 @@ pub struct NotifyConfig {
     pub config: bool,
     /// Volume up, down, muted.
     pub volume: bool,
+    /// Screen brighter or darker.
+    pub brightness: bool,
 }
 
 impl Default for NotifyConfig {
@@ -101,6 +103,7 @@ impl Default for NotifyConfig {
             network: true,
             config: true,
             volume: true,
+            brightness: true,
         }
     }
 }
@@ -134,6 +137,11 @@ impl NotifyConfig {
         self.enable && self.volume
     }
 
+    /// Whether popups for the brightness keys are on.
+    pub fn brightness_on(&self) -> bool {
+        self.enable && self.brightness
+    }
+
     /// Whether the battery or the network needs reading every second.
     pub fn watches(&self) -> bool {
         self.enable
@@ -153,6 +161,7 @@ pub enum Kind {
     Network,
     Config,
     Volume,
+    Brightness,
     /// Suspending soon, when idle.
     Idle,
 }
@@ -166,7 +175,7 @@ pub struct Toast {
     /// Drawn in the `notification_warning` colour, and kept until the
     /// next key.
     pub warn: bool,
-    /// For the volume: the level in percent and whether it is muted, drawn
+    /// For the volume and brightness: the level in percent and whether it is muted, drawn
     /// as a bar instead of the body.
     pub level: Option<(u8, bool)>,
     /// When it goes away; `None` for a warning, which waits for a key.
@@ -200,6 +209,16 @@ impl Toast {
         Self {
             level: Some((percent, muted)),
             ..Self::new(Kind::Volume, "Volume", body)
+        }
+    }
+}
+
+impl Toast {
+    /// A brightness popup with its bar.
+    pub fn brightness(percent: u8) -> Self {
+        Self {
+            level: Some((percent, false)),
+            ..Self::new(Kind::Brightness, "Brightness", format!("{percent}%"))
         }
     }
 }
