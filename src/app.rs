@@ -68,6 +68,8 @@ enum AppEvent {
     Expire,
     /// Try the console font again: the console was not ready for it.
     RetryFont,
+    /// A laptop brightness key, read from `/dev/input` on a bare TTY.
+    BrightnessKey(crate::brightness::KeyEvent),
     /// The desktop's clipboard was read, to paste into a window (`None`:
     /// that did not work, so termos's own clipboard goes in).
     Pasted(WindowId, Option<String>),
@@ -171,6 +173,7 @@ pub async fn run(
         can_blank: false,
         on_vt: crate::console::is_virtual_console(),
         gpm: None,
+        brightness_keys: None,
         sensitivity: Arc::new(AtomicU32::new(1.0f32.to_bits())),
         pointer: None,
         drag: None,
@@ -183,6 +186,7 @@ pub async fn run(
         tx,
     };
     app.apply_mouse();
+    app.apply_brightness_keys();
     app.apply_idle();
     if retry_font {
         app.retry_font_later();
@@ -294,6 +298,9 @@ pub async fn run(
                     break Exit::Quit;
                 }
                 dirty |= redraw;
+            }
+            AppEvent::BrightnessKey(ev) => {
+                dirty |= app.brightness_key(ev, &mut host);
             }
             AppEvent::Gpm(ev) => {
                 // termos draws gpm's pointer itself.
@@ -483,6 +490,9 @@ struct App {
     on_vt: bool,
     /// Whether the gpm reader should be connected, once it was started.
     gpm: Option<Arc<AtomicBool>>,
+    /// The brightness key watcher: whether it acts, and the backlight it
+    /// compares; `None` when it is not running.
+    brightness_keys: Option<(Arc<AtomicBool>, Arc<std::sync::Mutex<String>>)>,
     /// `[mouse] sensitivity` for the gpm reader, as f32 bits.
     sensitivity: Arc<AtomicU32>,
     /// Where gpm's pointer is, drawn by termos on a bare TTY.
@@ -640,6 +650,7 @@ impl App {
         }
         self.mouse = config.mouse.clone();
         self.apply_mouse();
+        self.apply_brightness_keys();
         self.scrollback = config.scrollback.clone();
         self.clipboard = config.clipboard.clone();
         for window in self.windows.values_mut() {
@@ -1154,6 +1165,14 @@ impl App {
                 }
                 ok
             }
+            Command::Brightness { up } => {
+                let options = self.top_config.brightness.clone();
+                let result = self.status.change_brightness(up, &options);
+                // Show the new level at once, not at the next reading.
+                self.status.read_brightness(&self.top_config);
+                self.brightness_popup(result.err());
+                true
+            }
             Command::Redraw => {
                 // Forget what is on screen, so the next frame paints every
                 // cell.
@@ -1344,6 +1363,64 @@ impl App {
         true
     }
 
+    /// The popup after a brightness change: the new level, or why it did
+    /// not change.
+    fn brightness_popup(&mut self, error: Option<crate::brightness::SetError>) {
+        if !self.notes.config.brightness_on() {
+            return;
+        }
+        let options = self.top_config.brightness.clone();
+        match (error, self.status.brightness_level(&options)) {
+            (None, Some((percent, _))) => self.notify(Toast::brightness(percent)),
+            (error, _) => {
+                let error = error.unwrap_or(crate::brightness::SetError::NoBacklight);
+                self.notify(Toast::new(Kind::Brightness, "Brightness", error.message()));
+            }
+        }
+    }
+
+    /// A laptop brightness key: change the brightness, or when the
+    /// firmware already did, show the new level.
+    fn brightness_key(&mut self, ev: crate::brightness::KeyEvent, host: &mut HostTerminal) -> bool {
+        match ev {
+            crate::brightness::KeyEvent::Press { up } => {
+                self.command(Command::Brightness { up }, host);
+                true
+            }
+            crate::brightness::KeyEvent::Changed => {
+                self.status.read_brightness(&self.top_config);
+                self.brightness_popup(None);
+                true
+            }
+        }
+    }
+
+    /// Put `[bar.brightness] hardware_keys` in force: on a bare TTY, watch
+    /// the laptop's brightness keys (a desktop handles them itself).
+    fn apply_brightness_keys(&mut self) {
+        let options = &self.top_config.brightness;
+        if let Some((flag, device)) = &self.brightness_keys {
+            flag.store(options.hardware_keys, Ordering::SeqCst);
+            if let Ok(mut d) = device.lock() {
+                d.clone_from(&options.device);
+            }
+            return;
+        }
+        if !self.on_vt || !options.hardware_keys {
+            return;
+        }
+        let flag = Arc::new(AtomicBool::new(true));
+        let device = Arc::new(std::sync::Mutex::new(options.device.clone()));
+        let tx = self.tx.clone();
+        // Without read access to /dev/input (the `input` group) nothing
+        // starts, and the keys stay with whatever else handles them.
+        if crate::brightness::spawn_keys(flag.clone(), device.clone(), move |ev| {
+            tx.send(AppEvent::BrightnessKey(ev)).is_ok()
+        }) {
+            self.brightness_keys = Some((flag, device));
+        }
+    }
+
     /// Whether termos reads the mouse from gpm now.
     fn gpm_on(&self) -> bool {
         self.gpm
@@ -1483,6 +1560,11 @@ impl App {
                 _ => return false,
             };
             self.command(Command::Layout { forward }, host);
+            return true;
+        }
+        if module == Some(Module::Brightness) {
+            let Some(down) = wheel else { return false };
+            self.command(Command::Brightness { up: !down }, host);
             return true;
         }
         if module == Some(Module::Volume) {
@@ -1938,6 +2020,7 @@ impl App {
                         Module::Storage => text(module, theme.storage),
                         Module::Network => text(module, theme.network),
                         Module::Battery => text(module, theme.battery),
+                        Module::Brightness => text(module, theme.brightness),
                         // Muted is no warning: it has its own colour.
                         Module::Volume => {
                             status.get(module).filter(|r| !r.text.is_empty()).map(|r| {

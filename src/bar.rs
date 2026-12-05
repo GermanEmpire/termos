@@ -2,7 +2,8 @@
 //! the readings behind the system modules (CPU, CPU temperature, RAM,
 //! storage, network, battery), taken from `/proc`, `/sys` and `statvfs` on Linux, and the
 //! sound volume, from whichever of `wpctl` (PipeWire), `pactl`
-//! (PulseAudio) and `amixer` (ALSA) works.
+//! (PulseAudio) and `amixer` (ALSA) works, and the screen brightness,
+//! from `/sys/class/backlight` (see `brightness`).
 //!
 //! `[bar]` lists modules under `left`, `center` and `right`; each list is
 //! drawn left to right in the order written, and a module in no list is
@@ -41,10 +42,13 @@ pub enum Module {
     Battery,
     #[serde(alias = "audio", alias = "sound", alias = "vol")]
     Volume,
+    /// The screen's backlight.
+    #[serde(alias = "backlight", alias = "light", alias = "bri")]
+    Brightness,
 }
 
 impl Module {
-    pub const ALL: [Module; 11] = [
+    pub const ALL: [Module; 12] = [
         Module::Workspaces,
         Module::Mode,
         Module::Layout,
@@ -56,6 +60,7 @@ impl Module {
         Module::Network,
         Module::Battery,
         Module::Volume,
+        Module::Brightness,
     ];
 
     pub fn name(self) -> &'static str {
@@ -71,6 +76,7 @@ impl Module {
             Module::Network => "network",
             Module::Battery => "battery",
             Module::Volume => "volume",
+            Module::Brightness => "brightness",
         }
     }
 
@@ -85,6 +91,7 @@ impl Module {
                 | Module::Network
                 | Module::Battery
                 | Module::Volume
+                | Module::Brightness
         )
     }
 }
@@ -116,6 +123,7 @@ pub struct BarConfig {
     pub network: NetworkOptions,
     pub battery: BatteryOptions,
     pub volume: VolumeOptions,
+    pub brightness: BrightnessOptions,
 }
 
 impl Default for BarConfig {
@@ -132,6 +140,7 @@ impl Default for BarConfig {
                 Module::Network,
                 Module::Battery,
                 Module::Volume,
+                Module::Brightness,
                 Module::Clock,
             ],
             separator: String::new(),
@@ -144,6 +153,7 @@ impl Default for BarConfig {
             network: NetworkOptions::default(),
             battery: BatteryOptions::default(),
             volume: VolumeOptions::default(),
+            brightness: BrightnessOptions::default(),
         }
     }
 }
@@ -216,6 +226,7 @@ format_field!(storage_format, "used", "free", "total", "percent", "path");
 format_field!(network_format, "interface", "ip", "kind");
 format_field!(battery_format, "percent", "status");
 format_field!(volume_format, "percent");
+format_field!(brightness_format, "percent", "device");
 
 /// `[bar.cpu]`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -388,6 +399,39 @@ impl Default for VolumeOptions {
     }
 }
 
+/// `[bar.brightness]`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BrightnessOptions {
+    /// `{percent}`: the screen's brightness; `{device}`: the backlight's
+    /// name, such as `intel_backlight`.
+    #[serde(deserialize_with = "brightness_format")]
+    pub format: String,
+    /// One backlight in `/sys/class/backlight`. Empty: the first of the
+    /// firmware, platform and raw ones.
+    pub device: String,
+    /// Percent per press of `brightness_up` / `brightness_down`.
+    pub step: u8,
+    /// `brightness_down` stops here, in percent, so the screen never goes
+    /// black by accident. 0 lets it go all the way.
+    pub min: u8,
+    /// On a bare TTY, act on the laptop's own brightness keys too (needs
+    /// read access to `/dev/input`, the `input` group).
+    pub hardware_keys: bool,
+}
+
+impl Default for BrightnessOptions {
+    fn default() -> Self {
+        Self {
+            format: "BRI {percent}%".into(),
+            device: String::new(),
+            step: 5,
+            min: 1,
+            hardware_keys: true,
+        }
+    }
+}
+
 impl BarConfig {
     /// The three sides, left to right.
     pub fn sides(&self) -> [&[Module]; 3] {
@@ -452,6 +496,24 @@ impl BarConfig {
             anyhow::bail!(
                 "[bar.volume] max: {} must be 1 to 150 (percent)",
                 self.volume.max
+            );
+        }
+        if !(1..=100).contains(&self.brightness.step) {
+            anyhow::bail!(
+                "[bar.brightness] step: {} must be 1 to 100 (percent)",
+                self.brightness.step
+            );
+        }
+        if self.brightness.min > 100 {
+            anyhow::bail!(
+                "[bar.brightness] min: {} is over 100 (percent)",
+                self.brightness.min
+            );
+        }
+        if self.brightness.device.contains('/') || self.brightness.device.starts_with('.') {
+            anyhow::bail!(
+                "[bar.brightness] device: `{}` is not a name in /sys/class/backlight",
+                self.brightness.device
             );
         }
         Ok(())
@@ -560,6 +622,10 @@ pub struct Status {
     pub network: Option<Reading>,
     pub battery: Option<Reading>,
     pub volume: Option<Reading>,
+    pub brightness: Option<Reading>,
+    /// The backlight found last, so it is not looked for again on every
+    /// reading.
+    backlight: Option<crate::brightness::Backlight>,
     /// The sound tool that answered last; tried first next time.
     mixer: Option<Mixer>,
     /// The CPU counters at the last reading: (busy, total).
@@ -583,6 +649,7 @@ impl Status {
             Module::Network => self.network.as_ref(),
             Module::Battery => self.battery.as_ref(),
             Module::Volume => self.volume.as_ref(),
+            Module::Brightness => self.brightness.as_ref(),
             Module::Workspaces | Module::Mode | Module::Layout => None,
         }
     }
@@ -685,6 +752,7 @@ impl Status {
             });
         changed |= set(&mut self.battery, battery);
         changed |= self.read_volume(config);
+        changed |= self.read_brightness(config);
         changed
     }
 
@@ -780,6 +848,67 @@ impl Status {
     }
 }
 
+impl Status {
+    /// The backlight `options` names, from the last search when it is
+    /// still there. `None` without one, such as on a desktop PC.
+    fn backlight(&mut self, options: &BrightnessOptions) -> Option<crate::brightness::Backlight> {
+        let cached = self
+            .backlight
+            .take()
+            .filter(|b| b.wanted == options.device && b.exists());
+        let found = cached.or_else(|| {
+            crate::brightness::find(
+                std::path::Path::new(crate::brightness::SYS_BACKLIGHT),
+                &options.device,
+            )
+        });
+        self.backlight = found.clone();
+        found
+    }
+
+    /// Read the brightness now, such as right after a brightness key.
+    /// True when its text changed.
+    pub fn read_brightness(&mut self, config: &BarConfig) -> bool {
+        let reading = if config.show && config.has(Module::Brightness) {
+            self.brightness_level(&config.brightness)
+                .map(|(percent, device)| Reading {
+                    text: fill(&config.brightness.format, |name| match name {
+                        "percent" => percent.to_string(),
+                        _ => device.clone(),
+                    }),
+                    warn: false,
+                })
+        } else {
+            None
+        };
+        set(&mut self.brightness, reading)
+    }
+
+    /// The screen's brightness in percent and the backlight's name, for
+    /// a popup. `None` without a backlight.
+    pub fn brightness_level(&mut self, options: &BrightnessOptions) -> Option<(u8, String)> {
+        let light = self.backlight(options)?;
+        let raw = light.raw()?;
+        Some((light.percent(raw), light.name.clone()))
+    }
+
+    /// Turn the brightness up or down a step.
+    pub fn change_brightness(
+        &mut self,
+        up: bool,
+        options: &BrightnessOptions,
+    ) -> Result<(), crate::brightness::SetError> {
+        use crate::brightness::SetError;
+        let light = self.backlight(options).ok_or(SetError::NoBacklight)?;
+        let raw = light.raw().ok_or(SetError::NoBacklight)?;
+        let target = crate::brightness::target(raw, light.max, up, options.step, options.min);
+        if target == raw {
+            return Ok(());
+        }
+        light.set(target)
+    }
+}
+
 /// What a volume key does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VolumeChange {
@@ -868,7 +997,7 @@ impl Mixer {
 /// Run a short command and return what it printed, or `None` when it is
 /// not installed, fails, or takes over half a second (a sound server that
 /// hangs must not freeze the screen).
-fn run(program: &str, args: &[&str]) -> Option<String> {
+pub(crate) fn run(program: &str, args: &[&str]) -> Option<String> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
@@ -1513,6 +1642,28 @@ mod tests {
         bar.temp.warn = 85;
         bar.volume.step = 0;
         assert!(bar.check().is_err());
+        bar.volume.step = 5;
+        bar.brightness.step = 0;
+        assert!(bar.check().is_err());
+        bar.brightness.step = 5;
+        bar.brightness.min = 101;
+        assert!(bar.check().is_err());
+        bar.brightness.min = 1;
+        bar.brightness.device = "../etc".into();
+        assert!(bar.check().is_err());
+        bar.brightness.device = "intel_backlight".into();
+        assert!(bar.check().is_ok());
+    }
+
+    #[test]
+    fn brightness_config() {
+        let bar: BarConfig = toml::from_str("right = [\"backlight\"]\n").unwrap();
+        assert_eq!(bar.right, vec![Module::Brightness]);
+        let bad: Result<BarConfig, _> = toml::from_str("[brightness]\nformat = \"{level}\"\n");
+        assert!(bad.is_err());
+        let ok: BarConfig =
+            toml::from_str("[brightness]\nformat = \"{device} {percent}%\"\n").unwrap();
+        assert_eq!(ok.brightness.format, "{device} {percent}%");
     }
 
     #[test]

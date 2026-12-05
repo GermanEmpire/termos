@@ -23,6 +23,32 @@
   table for the menu's `width`, `height` and `colors`. If your config
   already binds `s` to something else, set `settings` to another key.
 
+## 0.3.1: screen brightness
+
+- `Ctrl-a >` and `Ctrl-a <` make the screen brighter and darker by
+  `[bar.brightness] step` (5%), never below `min` (1%, so it does not go
+  black by mistake). New keys `brightness_up` and `brightness_down`, in
+  the help menu too.
+- A popup shows the new level as a bar, like the volume; turn it off
+  with `[notifications] brightness = false`.
+- New top bar module `brightness` (or `backlight`), on the right before
+  the clock by default: `BRI 60%`. The wheel on it changes the
+  brightness. `[bar.brightness]` has `format` (`{percent}`, `{device}`),
+  `device` (one backlight by name; empty picks the firmware, platform or
+  raw one), `step`, `min` and `hardware_keys`. New colour `brightness`
+  in every scheme. Left off the bar on a machine without a backlight.
+- The brightness is read from `/sys/class/backlight` and set with
+  `brightnessctl` when it is installed, else by writing the sysfs file
+  (the `video` group), else through systemd-logind, which needs no group
+  for the user on screen. When none is allowed, the popup says so.
+- On a bare TTY the laptop's own brightness keys work too: termos reads
+  them from `/dev/input` (needs the `input` group). Where the firmware
+  already changes the brightness on those keys, termos only shows it.
+  `hardware_keys = false` leaves the keys alone. Inside a terminal
+  emulator the desktop handles them as before.
+- A `colors/` directory from an older termos has no `brightness` entry;
+  the module then uses the bar's own colour.
+
 ## 0.3.0: layouts
 
 - Every workspace has a layout of its own: **split** (the i3-style split

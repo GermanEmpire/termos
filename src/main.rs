@@ -9,6 +9,7 @@
 
 mod app;
 mod bar;
+mod brightness;
 mod color;
 mod config;
 mod console;

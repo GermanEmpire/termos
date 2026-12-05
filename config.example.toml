@@ -104,18 +104,20 @@ show = true
 #   volume      the sound volume, and when it is muted ("audio" works too);
 #               read with wpctl (PipeWire), pactl or amixer, whichever
 #               works; not shown when none does
+#   brightness  the screen's backlight ("backlight" works too); not shown
+#               on a machine without one, such as a desktop PC
 # Each has its own table below for its options, and a colour of the same
 # name in the colour scheme (`mode`, `layout` and `clock` too). CPU, temp, RAM,
 # storage and battery take the `bar_warning` colour past their `warn`
 # level.
 left = ["workspaces", "layout"]
 center = ["mode"]
-right = ["cpu", "temp", "ram", "storage", "network", "battery", "volume", "clock"]
+right = ["cpu", "temp", "ram", "storage", "network", "battery", "volume", "brightness", "clock"]
 # Text drawn between two modules on the same side, such as " " or "|".
 # Each module already has a space on both sides.
 separator = ""
 # Seconds between two readings of cpu, temp, ram, storage, network,
-# battery and volume (the volume keys show the new level at once).
+# battery, volume and brightness (their keys show the new level at once).
 interval = 2
 
 # In each `format`, {name} is filled in; {{ and }} are a literal brace.
@@ -188,10 +190,30 @@ step = 5
 # volume_up stops here, in percent. Up to 150; over 100 amplifies.
 max = 100
 
+[bar.brightness]
+# {percent}: the screen's brightness. {device}: the backlight's name.
+format = "BRI {percent}%"
+# One backlight from /sys/class/backlight, such as "intel_backlight" or
+# "amdgpu_bl0". Empty: the first firmware, platform or raw one there.
+device = ""
+# Percent per press of brightness_up / brightness_down (see [keys]).
+step = 5
+# brightness_down stops here, in percent, so the screen never goes black
+# by mistake. 0 lets it go all the way down.
+min = 1
+# On a bare TTY, the laptop's own brightness keys work too. termos reads
+# them from /dev/input, which needs the input group:
+#   sudo usermod -aG input $USER   (then log in again)
+# When the firmware already changes the brightness, termos only shows it.
+# A desktop handles these keys itself, so inside a terminal emulator this
+# does nothing.
+hardware_keys = true
+
 [notifications]
 # Popups in a corner of the screen that say what just happened, and go
 # away on their own: battery low, charger plugged in or out, network
-# connected or lost, config reloaded (or why not), volume changed.
+# connected or lost, config reloaded (or why not), volume or brightness
+# changed.
 # They read the battery and network once a second, whether or not those
 # modules are on the bar ([bar.battery] name and [bar.network] interface
 # pick which). Warnings (battery low, a config error) stay until a key.
@@ -209,12 +231,14 @@ charger = true               # charger plugged in or out, battery removed
 network = true               # connected or disconnected
 config = true                # config reloaded (off: a line on the bottom bar)
 volume = true                # volume up, down, mute, with a level bar
+brightness = true            # screen brighter or darker, with a level bar
 
 [mouse]
 # Click a window to focus it, drag a floating window by its title to move
 # it, drag any frame edge to resize (tiled windows too), drag a tiled
 # window's title onto another to swap them, scroll a window's history with
-# the wheel, click the workspaces and volume on the top bar, menu items and
+# the wheel, click the workspaces and volume on the top bar (the wheel on
+# the volume or brightness turns it up and down), menu items and
 # popups. Apps that ask for the mouse (vim, htop, mc ...) get clicks and
 # the wheel inside their window. In a terminal emulator, hold Shift to
 # select text with the emulator as usual. Dragging in a window selects
@@ -381,6 +405,11 @@ reload_config = "R"
 volume_up = ["+", "="]
 volume_down = "-"
 volume_mute = "M"            # mute or unmute
+
+# The screen's brightness: brightnessctl when installed, else
+# /sys/class/backlight directly (the video group), else systemd-logind.
+brightness_up = ">"
+brightness_down = "<"
 
 quit = "Q"                   # quit termos, closing every window
 

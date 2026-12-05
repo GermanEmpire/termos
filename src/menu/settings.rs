@@ -184,7 +184,7 @@ const POSITIONS: [(Position, &str); 7] = [
 
 /// The modules in the order the default bar has them, which is where a
 /// module goes back in when it is put on a side.
-const MODULE_ORDER: [Module; 11] = [
+const MODULE_ORDER: [Module; 12] = [
     Module::Workspaces,
     Module::Layout,
     Module::Mode,
@@ -195,6 +195,7 @@ const MODULE_ORDER: [Module; 11] = [
     Module::Network,
     Module::Battery,
     Module::Volume,
+    Module::Brightness,
     Module::Clock,
 ];
 

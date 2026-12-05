@@ -30,6 +30,8 @@ any key.)
 | `m`, then `1` to `9` | Send the focused window to that workspace |
 | `[` or `PageUp` | Copy mode: scroll back and copy with the keyboard (below) |
 | `]` | Paste the clipboard into the focused window |
+| `+` (or `=`) / `-` / `M` | Sound volume up / down / mute |
+| `>` / `<` | Screen brighter / darker (laptop brightness keys work too on a bare TTY, see [Configuration](configuration.md#the-top-bar)) |
 | `Ctrl-l` | Draw the whole screen again (when kernel messages wrote over it on the console) |
 | `Q` (`Shift-q`) | Quit termos, closing every window |
 | `a` | Send `Ctrl-a` to the app |
