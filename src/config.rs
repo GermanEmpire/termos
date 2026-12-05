@@ -27,6 +27,7 @@ use crate::menu::MenuKind;
 use crate::menu::help::Help;
 use crate::menu::launcher::Launcher;
 use crate::menu::power::Power;
+use crate::menu::settings::SettingsMenu;
 use crate::menu::windows::Windows;
 
 /// The example config, which is also exactly the defaults.
@@ -65,6 +66,8 @@ pub struct Config {
     pub power: Power,
     pub windows: Windows,
     pub help: Help,
+    /// `[settings]`: the settings menu's size and colours.
+    pub settings: SettingsMenu,
 }
 
 /// How termos runs as your session (the login shell or the TTY service).
@@ -261,6 +264,14 @@ impl Config {
         let mut config = Self::parse_settings(text)?;
         config.colors = resolve_theme(&config.color_settings, None)?;
         Ok(config)
+    }
+
+    /// Check that a config's text loads, colour scheme included, as it
+    /// would from a file in `dir`.
+    pub fn check_text(text: &str, dir: Option<&Path>) -> Result<()> {
+        let config = Self::parse_settings(text)?;
+        resolve_theme(&config.color_settings, dir)?;
+        Ok(())
     }
 
     /// Read a config's text, leaving `colors` at the defaults.
@@ -577,6 +588,10 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub help: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub settings: Vec<Key>,
+    /// Your own shortcuts: a key that opens an app or runs a command.
+    pub custom: Vec<CustomKey>,
+    #[serde(deserialize_with = "one_or_many")]
     pub copy_mode: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
     pub paste: Vec<Key>,
@@ -596,6 +611,69 @@ pub struct Keymap {
     pub brightness_down: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
+}
+
+/// How a custom shortcut runs its command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CustomAction {
+    /// In a new tiled window.
+    #[default]
+    Window,
+    /// In a new floating window.
+    Float,
+    /// In the background, with no window.
+    Run,
+}
+
+impl CustomAction {
+    pub const ALL: [CustomAction; 3] =
+        [CustomAction::Window, CustomAction::Float, CustomAction::Run];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            CustomAction::Window => "window",
+            CustomAction::Float => "float",
+            CustomAction::Run => "run",
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            CustomAction::Window => "in a new window",
+            CustomAction::Float => "in a new floating window",
+            CustomAction::Run => "in the background, no window",
+        }
+    }
+}
+
+/// One custom shortcut under `[keys] custom`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CustomKey {
+    pub key: Key,
+    /// The program and its arguments; empty opens the shell (not with
+    /// `run`).
+    #[serde(default, deserialize_with = "crate::menu::common::argv")]
+    pub command: Vec<String>,
+    #[serde(default)]
+    pub action: CustomAction,
+    /// What the help menu calls it; the command when empty.
+    #[serde(default)]
+    pub name: String,
+}
+
+impl CustomKey {
+    /// What it is called in menus.
+    pub fn label(&self) -> String {
+        if !self.name.trim().is_empty() {
+            self.name.clone()
+        } else if self.command.is_empty() {
+            "a new shell".into()
+        } else {
+            self.command.join(" ")
+        }
+    }
 }
 
 /// The most workspaces there are.
@@ -637,6 +715,8 @@ impl Default for Keymap {
             power: vec![c('p')],
             windows: vec![c('w')],
             help: vec![c('?')],
+            settings: vec![c('s')],
+            custom: Vec::new(),
             copy_mode: vec![c('['), k(PageUp)],
             paste: vec![c(']')],
             redraw: vec![Key::new(Char('l'), KeyModifiers::CONTROL)],
@@ -736,6 +816,11 @@ impl Keymap {
                 &self.windows,
             ),
             ("help", cmd(C::OpenMenu(MenuKind::Help)), &self.help),
+            (
+                "settings",
+                cmd(C::OpenMenu(MenuKind::Settings)),
+                &self.settings,
+            ),
             ("copy_mode", cmd(C::CopyMode), &self.copy_mode),
             ("paste", cmd(C::Paste), &self.paste),
             ("redraw", cmd(C::Redraw), &self.redraw),
@@ -775,6 +860,13 @@ impl Keymap {
                 std::slice::from_ref(key),
             ));
         }
+        for (i, custom) in self.custom.iter().enumerate() {
+            out.push((
+                "custom",
+                cmd(C::Custom(i as u16)),
+                std::slice::from_ref(&custom.key),
+            ));
+        }
         out
     }
 
@@ -810,6 +902,15 @@ impl Keymap {
     /// No key may do two things. The prefix pressed twice always sends the
     /// prefix, so it cannot be a command key.
     fn check(&self) -> Result<()> {
+        for (i, custom) in self.custom.iter().enumerate() {
+            if custom.action == CustomAction::Run && custom.command.is_empty() {
+                bail!(
+                    "[keys] custom: shortcut {} (`{}`) runs nothing: give it a command",
+                    i + 1,
+                    custom.key
+                );
+            }
+        }
         if self.workspaces.len() > MAX_WORKSPACES {
             bail!(
                 "[keys] workspaces: {} keys, but there are only {MAX_WORKSPACES} workspaces",

@@ -38,7 +38,7 @@ use crate::host::{HostGuard, HostInfo};
 use crate::idle::{self, Idle, Step, What};
 use crate::input::{self, Action, Command, Mode, Router};
 use crate::layout::{self, Dir, WindowId};
-use crate::menu::{self, Menu, MenuAction, MenuConfig, Outcome, launcher};
+use crate::menu::{self, Menu, MenuAction, MenuConfig, Outcome, launcher, settings};
 use crate::mouse::{self, MouseConfig, Part};
 use crate::notify::{self, Kind, Notifications, Toast};
 use crate::pane::{Pane, Size};
@@ -113,7 +113,8 @@ pub async fn run(
         Ok(_) => {}
     }
     let console_config = config.console.clone();
-    let menus = MenuConfig::from_config(&config, config_dir, depth);
+    let config_file = config_path.clone().or_else(Config::default_path);
+    let menus = MenuConfig::from_config(&config, config_file, config_dir, depth);
     let theme = config.colors.fit(depth);
     let (cols, rows) = terminal::size().context("reading the terminal size")?;
 
@@ -593,6 +594,12 @@ impl App {
     /// window. A mistake keeps the settings as they are and says so in a
     /// popup, or on the shortcut bar when config popups are off.
     fn reload_config(&mut self) {
+        self.reload(false);
+    }
+
+    /// Reload the config; `quiet` leaves out the "config reloaded" popup
+    /// (the settings menu shows the change itself). Errors always show.
+    fn reload(&mut self, quiet: bool) {
         let dir = self.menus.dir.clone();
         let loaded = Config::load(self.config_path.as_deref()).and_then(|config| {
             let wallpaper = config.desktop.load_wallpaper(dir.as_deref())?;
@@ -624,7 +631,8 @@ impl App {
             }
         };
         self.hints = HintBar::new(&config.keys);
-        self.menus = MenuConfig::from_config(&config, dir, self.depth);
+        let file = self.config_path.clone().or_else(Config::default_path);
+        self.menus = MenuConfig::from_config(&config, file, dir, self.depth);
         self.router = Router::new(config.keys);
         self.theme = config.colors.fit(self.depth);
         self.show_top = config.bar.show;
@@ -693,6 +701,12 @@ impl App {
             text.push_str(" ([session] shell takes a restart)");
         }
         self.notice = None;
+        if quiet {
+            let (cols, rows) = self.screen;
+            self.set_screen(cols, rows);
+            self.relayout();
+            return;
+        }
         if popups {
             self.flash = None;
             let body = text.replacen("config reloaded", "reloaded", 1);
@@ -1124,6 +1138,28 @@ impl App {
                 true
             }
             Command::SendToWorkspace(n) => self.send_to_workspace(n),
+            Command::Custom(i) => {
+                let Some(custom) = self.menus.keys.custom.get(usize::from(i)).cloned() else {
+                    return;
+                };
+                let action = match custom.action {
+                    crate::config::CustomAction::Run => MenuAction::Run {
+                        argv: custom.command.clone(),
+                    },
+                    how => MenuAction::Open {
+                        argv: custom.command.clone(),
+                        float: how == crate::config::CustomAction::Float,
+                    },
+                };
+                match self.menu_action(&action) {
+                    Ok(()) => true,
+                    Err(err) => {
+                        self.flash =
+                            Some((format!("{}: {err}", custom.key), Instant::now() + FLASH));
+                        false
+                    }
+                }
+            }
             Command::OpenMenu(kind) => {
                 let open = self.open_windows();
                 self.menu = Some(kind.build(&self.menus, &open));
@@ -1235,6 +1271,7 @@ impl App {
             Outcome::Close => self.menu = None,
             Outcome::Run(MenuAction::Quit) => return true,
             Outcome::Run(MenuAction::Close) => self.menu = None,
+            Outcome::Run(MenuAction::Settings(action)) => self.settings_action(action, host),
             Outcome::Run(action) => match self.menu_action(&action) {
                 Ok(()) => {
                     self.menu = None;
@@ -1250,6 +1287,107 @@ impl App {
             },
         }
         false
+    }
+
+    /// Something picked in the settings menu: show another page, or write
+    /// a change into the config file and put it in force at once.
+    fn settings_action(&mut self, action: settings::Action, host: &mut HostTerminal) {
+        match action {
+            settings::Action::Open(page, pick) => {
+                self.menu = Some(settings::menu(&self.menus.settings, page, pick.as_deref()));
+            }
+            settings::Action::SetScheme {
+                scheme,
+                edits,
+                then,
+                pick,
+            } => {
+                if let Err(err) = settings::write_scheme(&self.menus.settings, &scheme, &edits) {
+                    if let Some(menu) = self.menu.as_mut() {
+                        menu.set_error(err);
+                    }
+                    let _ = host.backend_mut().write_all(b"\x07");
+                    return;
+                }
+                self.reload(true);
+                self.menu = Some(settings::menu(&self.menus.settings, then, Some(&pick)));
+            }
+            settings::Action::CopyScheme { from, to } => {
+                let made = settings::copy_scheme(&self.menus.settings, &from, &to).and_then(|()| {
+                    let edit =
+                        settings::Edit::set("colors", "scheme", settings::Value::Str(to.clone()));
+                    match &self.menus.settings.file {
+                        Some(file) => settings::write(file, &[edit]),
+                        None => Err("no config file".into()),
+                    }
+                });
+                if let Err(err) = made {
+                    if let Some(menu) = self.menu.as_mut() {
+                        menu.set_error(err);
+                    }
+                    let _ = host.backend_mut().write_all(b"\x07");
+                    return;
+                }
+                self.reload(true);
+                self.menu = Some(settings::menu(
+                    &self.menus.settings,
+                    settings::Page::Scheme(to),
+                    None,
+                ));
+            }
+            ref action @ (settings::Action::RemoveScheme(_)
+            | settings::Action::RenameScheme { .. }) => {
+                let done = settings::scheme_file_action(&self.menus.settings, action).and_then(
+                    |(edit, page, pick)| {
+                        if let Some(edit) = edit {
+                            match &self.menus.settings.file {
+                                Some(file) => settings::write(file, &[edit])?,
+                                None => return Err("no config file".to_string()),
+                            }
+                        }
+                        Ok((page, pick))
+                    },
+                );
+                match done {
+                    Ok((page, pick)) => {
+                        self.reload(true);
+                        self.menu =
+                            Some(settings::menu(&self.menus.settings, page, pick.as_deref()));
+                    }
+                    Err(err) => {
+                        if let Some(menu) = self.menu.as_mut() {
+                            menu.set_error(err);
+                        }
+                        let _ = host.backend_mut().write_all(b"\x07");
+                    }
+                }
+            }
+            settings::Action::Fail(err) => {
+                if let Some(menu) = self.menu.as_mut() {
+                    menu.set_error(err);
+                }
+                let _ = host.backend_mut().write_all(b"\x07");
+            }
+            settings::Action::Reload => {
+                self.menu = None;
+                self.reload_config();
+            }
+            settings::Action::Set { edits, then, pick } => {
+                let written = match &self.menus.settings.file {
+                    Some(file) => settings::write(file, &edits),
+                    None => Err("no config file: neither $XDG_CONFIG_HOME nor $HOME is set".into()),
+                };
+                if let Err(err) = written {
+                    if let Some(menu) = self.menu.as_mut() {
+                        menu.set_error(err);
+                    }
+                    let _ = host.backend_mut().write_all(b"\x07");
+                    return;
+                }
+                self.reload(true);
+                self.menu = Some(settings::menu(&self.menus.settings, then, Some(&pick)));
+            }
+        }
     }
 
     /// Carry out what was picked in a menu. The error says what went wrong,
@@ -1278,7 +1416,7 @@ impl App {
             }
             MenuAction::Run { argv } => spawn_detached(argv),
             // Handled by the caller.
-            MenuAction::Quit | MenuAction::Close => Ok(()),
+            MenuAction::Quit | MenuAction::Close | MenuAction::Settings(_) => Ok(()),
             MenuAction::Focus(id) => {
                 let Some(n) = self.workspaces.iter().position(|ws| ws.contains(*id)) else {
                     return Err("that window has closed".into());

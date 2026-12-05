@@ -44,13 +44,29 @@ front. The commands are `new_window`, `close`, `focus_left`,
 `focus_down`, `focus_up`, `focus_right`, `focus_next`, `focus_prev`,
 `toggle_split`, `move_left`, `move_down`, `move_up`, `move_right`,
 `resize`, `zoom`, `toggle_floating`, `send_to_workspace`,
-`command_mode`, `launcher`, `power`, `windows`, `help`, `copy_mode`,
+`command_mode`, `launcher`, `power`, `windows`, `help`, `settings`, `copy_mode`,
 `paste`, `redraw`,
 `reload_config`, `volume_up`, `volume_down`, `volume_mute`,
 `brightness_up`, `brightness_down`, `quit` and
 `send_prefix`; each takes a key or a list. `workspaces` is a list of up
 to nine keys, the first for workspace 1. Resize mode uses the focus keys
 for its directions.
+
+**Custom shortcuts** open an app or run a command on a key of your own
+(after the prefix), under `[keys]`:
+
+```toml
+[keys]
+custom = [
+  { key = "b", command = "btop" },                          # a new window
+  { key = "n", command = "nmtui", action = "float" },       # a floating window
+  { key = "Alt-l", command = "loginctl lock-session", action = "run", name = "lock" },  # no window
+]
+```
+
+`action` is `window` (the default), `float` or `run`; `name` is what the
+help menu calls it. The settings menu's Shortcuts page adds and changes
+them too.
 
 ## Colour schemes
 
@@ -258,11 +274,40 @@ with `Ctrl-a Q`.
 
 ## Menus
 
-termos has four menus, all with the same keys and look: the app
+termos has five menus, all with the same keys and look: the app
 launcher (`Ctrl-a Space`), the windows menu (`Ctrl-a w`), the power
-menu (`Ctrl-a p`) and the help menu (`Ctrl-a ?`). Each has its own key,
-and its own table in the config with `width`, `height`, `icons` and
-`colors` (see below; `[help]` takes no `icons`).
+menu (`Ctrl-a p`), the help menu (`Ctrl-a ?`) and the settings menu
+(`Ctrl-a s`). Each has its own key, and its own table in the config with
+`width`, `height`, `icons` and `colors` (see below; `[help]` and
+`[settings]` take no `icons`).
+
+**Settings menu:** the settings people change most, in categories:
+Appearance (colour scheme, window corners, and a colour scheme editor:
+make a new scheme as a copy of the one in use, or change any scheme's
+colours entry by entry, from the base colours or a typed `#rrggbb` or
+0-255, with bold and reversed; built-in schemes are saved to `colors/`
+when first changed and can be reset; your own schemes can be renamed or
+removed), Bars (the top bar, where
+each of its modules sits, the shortcut bar), Layout (layout of new
+workspaces, the master area's share, windows and side), Mouse (on/off,
+wheel lines, TTY pointer speed), Idle and suspend (display off, suspend,
+suspend on battery), Notifications (popups on/off, position) and Console
+(font size), Shortcuts (the prefix, toggle mode, and every command's
+keys: press a new key, add one, remove one, or back to the default; a
+key another command has is refused; and custom shortcuts, see below), Menus (width and height of all menus at once or of each menu: auto, a share of
+the screen or a number of cells; type your own such as `72` or `45%`),
+and Launcher apps: *Add a program* asks for a name and then
+a command and adds it to `[launcher] apps`; pick an app to change its
+name, command or description, open it floating, move it up or down, or
+remove it. Each setting shows the value in force on the right. Typing
+on the first page finds a setting in any category. Enter flips an on/off setting, or lists the choices of another
+(the one in use is marked); Esc or Backspace goes back a page. A change
+is written into the config file at once, keeping your comments and
+layout, and takes effect without a restart, like `reload_config`.
+termos checks the changed file first and writes nothing if it would not
+load. Everything else stays in the file: *Edit the config file* opens it
+in `$VISUAL`, `$EDITOR` or nano in a new window, and *Read the config
+file again* puts your edits in force.
 
 **Help menu:** every key binding from your config, one command per line
 with its keys on the right, starting with the prefix. Type part of what a

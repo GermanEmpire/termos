@@ -69,6 +69,9 @@ pub enum Command {
     CopyMode,
     /// Paste the clipboard into the focused window.
     Paste,
+    /// The `n`th custom shortcut under `[keys] custom`: open an app or
+    /// run a command.
+    Custom(u16),
 }
 
 /// What the router is waiting for.
