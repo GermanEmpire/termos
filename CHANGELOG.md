@@ -11,6 +11,14 @@
   **Notifications** (popups on/off, position) and **Console** (font
   size). Each setting shows the value in force. Typing on the first page
   finds a setting in any category.
+- **Custom shortcuts**: `[keys] custom` binds your own keys (after the
+  prefix) to open an app in a new window, in a floating window, or to
+  run a command in the background:
+  `custom = [{ key = "b", command = "btop" }, { key = "Alt-l", command = "loginctl lock-session", action = "run" }]`.
+  They show in the help menu, and a key another command has is an error
+  as usual. In the settings menu, Shortcuts has *Add a custom shortcut*
+  (type the command, pick how it opens, press the key), and each one
+  can get a new key, command or way to open, or be removed.
 - **Colour scheme editor** in the settings menu (Appearance, *Edit
   colour schemes*): make a new scheme as a copy of the one in use (it is
   saved to `colors/<name>.toml` and put in use), or pick any scheme to

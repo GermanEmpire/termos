@@ -17,7 +17,9 @@ use super::launcher::App;
 use super::size::Dim;
 use super::{Menu, MenuAction, MenuItem, MenuSize};
 use crate::bar::Module;
-use crate::config::{BUILTIN_SCHEMES, Config, Corners, DEFAULT_SCHEME, Key};
+use crate::config::{
+    BUILTIN_SCHEMES, Config, Corners, CustomAction, CustomKey, DEFAULT_SCHEME, Key,
+};
 use crate::layout::{Arrange, MasterSide};
 use crate::notify::Position;
 use ratatui::crossterm::event::KeyEvent;
@@ -65,10 +67,11 @@ pub enum Value {
     /// A colour entry: `{ fg = .., bg = .., bold = true, reverse = true }`
     /// with only what is set.
     Style(Spec),
-    /// A change to a list of launcher apps (`[launcher] apps`). `base` is
-    /// the list in force, written out first when the file has none.
+    /// A change to a list of tables (`[launcher] apps`, `[keys] custom`).
+    /// `base` is the list in force, written out first when the file has
+    /// none.
     Apps {
-        base: Vec<App>,
+        base: Vec<Entry>,
         op: AppsOp,
     },
 }
@@ -144,10 +147,62 @@ impl Spec {
     }
 }
 
-/// A change to the launcher's list of apps, by index.
+/// One table in a list the settings menu edits: a launcher app, or a
+/// custom shortcut.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Entry {
+    App(App),
+    Custom(crate::config::CustomKey),
+}
+
+impl Entry {
+    fn table(&self) -> toml_edit::InlineTable {
+        match self {
+            Entry::App(app) => app_table(app),
+            Entry::Custom(c) => custom_table(c),
+        }
+    }
+}
+
+fn apps_base(cx: &Context) -> Vec<Entry> {
+    apps(cx).iter().cloned().map(Entry::App).collect()
+}
+
+/// A command as written: one string, or a list when an argument has
+/// spaces in it.
+fn command_value(command: &[String]) -> TomlValue {
+    if command.iter().any(|a| a.contains(char::is_whitespace)) {
+        let mut a = Array::new();
+        for arg in command {
+            a.push(arg.as_str());
+        }
+        TomlValue::Array(a)
+    } else {
+        command.join(" ").into()
+    }
+}
+
+/// A custom shortcut as written: `{ key = "b", command = "btop" }`, with
+/// `action` and `name` only when set.
+fn custom_table(c: &crate::config::CustomKey) -> toml_edit::InlineTable {
+    let mut t = toml_edit::InlineTable::new();
+    t.insert("key", c.key.to_string().into());
+    t.insert("command", command_value(&c.command));
+    if c.action != crate::config::CustomAction::Window {
+        t.insert("action", c.action.name().into());
+    }
+    if !c.name.is_empty() {
+        t.insert("name", c.name.as_str().into());
+    }
+    t.fmt();
+    t
+}
+
+/// A change to a list of tables (launcher apps, custom shortcuts), by
+/// index.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppsOp {
-    Push(App),
+    Push(Entry),
     Remove(usize),
     /// Set one field of one app (`None`: take it out).
     Set(usize, &'static str, Option<Box<Value>>),
@@ -263,6 +318,18 @@ impl Field {
 /// A page of the settings menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
+    /// One custom shortcut: its key, command, how it opens, remove.
+    Custom(usize),
+    /// Type the command of custom shortcut `n`, or of a new one.
+    CustomCommand(Option<usize>),
+    /// How custom shortcut `n` opens its command.
+    CustomHow(usize),
+    /// Waiting for the new key of custom shortcut `n`.
+    PressCustom(usize),
+    /// How a new custom shortcut with this command opens it.
+    AddCustomHow(String),
+    /// Waiting for the key of a new custom shortcut.
+    AddCustomKey(String, CustomAction),
     /// The colour schemes, to edit one or make a new one.
     Schemes,
     /// One colour scheme's entries.
@@ -306,7 +373,14 @@ impl Page {
             Page::App(_) | Page::AddName => Some(Page::Category(Category::Apps)),
             Page::AddCommand(_) => Some(Page::AddName),
             Page::Field(i, _) => Some(Page::App(*i)),
-            Page::Key(_) => Some(Page::Category(Category::Keys)),
+            Page::Key(_) | Page::Custom(_) | Page::CustomCommand(None) => {
+                Some(Page::Category(Category::Keys))
+            }
+            Page::CustomCommand(Some(i)) | Page::CustomHow(i) | Page::PressCustom(i) => {
+                Some(Page::Custom(*i))
+            }
+            Page::AddCustomHow(_) => Some(Page::CustomCommand(None)),
+            Page::AddCustomKey(cmd, _) => Some(Page::AddCustomHow(cmd.clone())),
             Page::Schemes => Some(Page::Category(Category::Appearance)),
             Page::Scheme(_) | Page::NewScheme => Some(Page::Schemes),
             Page::Entry(s, _) => Some(Page::Scheme(s.clone())),
@@ -879,6 +953,26 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             let (title, items) = list_page(cx, &page);
             (title, items, Some(color_input(cx, scheme, entry, *bg)))
         }
+        Page::CustomCommand(n) => custom_command_page(cx, *n),
+        Page::PressCustom(i) => {
+            return base_menu(cx, "Settings: key for a custom shortcut".into(), Vec::new())
+                .with_capture(
+                    "Press the new key (Esc cancels)",
+                    press_custom(cx, Some(*i), None),
+                )
+                .with_back(settings(Action::Open(Page::Custom(*i), None)));
+        }
+        Page::AddCustomKey(cmd, how) => {
+            return base_menu(cx, "Settings: key for the new shortcut".into(), Vec::new())
+                .with_capture(
+                    "Press its key (Esc cancels)",
+                    press_custom(cx, None, Some((cmd.clone(), *how))),
+                )
+                .with_back(settings(Action::Open(
+                    Page::AddCustomHow(cmd.clone()),
+                    None,
+                )));
+        }
         Page::PressKey(name, add) => {
             return base_menu(cx, press_key_title(name), Vec::new())
                 .with_capture("Press the new key (Esc cancels)", press_key(cx, name, *add))
@@ -917,6 +1011,12 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             Page::Field(_, f) => Some(f.label().to_string()),
             Page::AddName => Some(ADD_LABEL.to_string()),
             Page::Key(name) => Some(describe_key(name)),
+            Page::Custom(i) => cx.config.keys.custom.get(*i).map(custom_label),
+            Page::CustomCommand(None) => Some(ADD_CUSTOM_LABEL.to_string()),
+            Page::CustomCommand(Some(_)) => Some("Command".to_string()),
+            Page::CustomHow(_) => Some("Opens".to_string()),
+            Page::AddCustomHow(_) => None,
+            Page::PressCustom(_) | Page::AddCustomKey(..) => None,
             Page::Schemes => Some(SCHEMES_LABEL.to_string()),
             Page::Scheme(s) => Some(s.clone()),
             Page::Entry(_, e) => Some(e.clone()),
@@ -960,6 +1060,12 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
             keys_items(cx),
         ),
         Page::Key(name) => key_page(cx, name),
+        Page::Custom(i) => custom_page(cx, i),
+        Page::CustomHow(i) => custom_how_page(cx, Some(i), String::new()),
+        Page::AddCustomHow(ref cmd) => custom_how_page(cx, None, cmd.clone()),
+        Page::CustomCommand(_) | Page::PressCustom(_) | Page::AddCustomKey(..) => {
+            (String::new(), Vec::new())
+        }
         Page::Schemes => schemes_page(cx),
         Page::Scheme(ref name) => scheme_page(cx, name),
         Page::Entry(ref scheme, ref entry) => entry_page(cx, scheme, entry),
@@ -1455,7 +1561,7 @@ fn keys_items(cx: &Context) -> Vec<MenuItem> {
         ),
     ];
     for (name, _, keys) in cx.config.keys.bindings() {
-        if name == "workspaces" {
+        if name == "workspaces" || name == "custom" {
             continue;
         }
         let detail = if keys.is_empty() {
@@ -1472,7 +1578,213 @@ fn keys_items(cx: &Context) -> Vec<MenuItem> {
             settings(Action::Open(Page::Key(name), None)),
         ));
     }
+    items.push(MenuItem::new(
+        ADD_CUSTOM_LABEL,
+        "open an app or run a command",
+        settings(Action::Open(Page::CustomCommand(None), None)),
+    ));
+    for (i, custom) in cx.config.keys.custom.iter().enumerate() {
+        items.push(MenuItem::new(
+            custom_label(custom),
+            custom.key.to_string(),
+            settings(Action::Open(Page::Custom(i), None)),
+        ));
+    }
     items
+}
+
+const ADD_CUSTOM_LABEL: &str = "Add a custom shortcut";
+
+fn custom_label(c: &CustomKey) -> String {
+    format!("Custom: {}", c.label())
+}
+
+fn custom_base(cx: &Context) -> Vec<Entry> {
+    cx.config
+        .keys
+        .custom
+        .iter()
+        .cloned()
+        .map(Entry::Custom)
+        .collect()
+}
+
+fn custom_edit(base: Vec<Entry>, op: AppsOp) -> Edit {
+    Edit::set("keys", "custom", Value::Apps { base, op })
+}
+
+/// One custom shortcut: its key, command, how it opens; remove it.
+fn custom_page(cx: &Context, i: usize) -> (String, Vec<MenuItem>) {
+    let Some(c) = cx.config.keys.custom.get(i) else {
+        return ("Settings: that shortcut is gone".into(), Vec::new());
+    };
+    let command = if c.command.is_empty() {
+        "your shell".to_string()
+    } else {
+        c.command.join(" ")
+    };
+    let mut remove = MenuItem::new(
+        "Remove",
+        "",
+        settings(Action::Set {
+            edits: vec![custom_edit(custom_base(cx), AppsOp::Remove(i))],
+            then: Page::Category(Category::Keys),
+            pick: ADD_CUSTOM_LABEL.into(),
+        }),
+    );
+    remove.confirm = Some(format!("Remove the shortcut {}?", c.key));
+    let items = vec![
+        MenuItem::new(
+            "Press a new key",
+            c.key.to_string(),
+            settings(Action::Open(Page::PressCustom(i), None)),
+        ),
+        MenuItem::new(
+            "Command",
+            command,
+            settings(Action::Open(Page::CustomCommand(Some(i)), None)),
+        ),
+        MenuItem::new(
+            "Opens",
+            c.action.about(),
+            settings(Action::Open(Page::CustomHow(i), None)),
+        ),
+        remove,
+    ];
+    (format!("Settings: {} ({})", custom_label(c), c.key), items)
+}
+
+/// How a custom shortcut opens its command: change shortcut `i`'s, or
+/// (with `None`) pick it for a new one running `cmd`.
+fn custom_how_page(cx: &Context, i: Option<usize>, cmd: String) -> (String, Vec<MenuItem>) {
+    let now = i
+        .and_then(|i| cx.config.keys.custom.get(i))
+        .map(|c| c.action);
+    let items = CustomAction::ALL
+        .iter()
+        .filter(|how| !(cmd.is_empty() && i.is_none() && **how == CustomAction::Run))
+        .map(|&how| {
+            let action = match i {
+                Some(i) => settings(Action::Set {
+                    edits: vec![custom_edit(
+                        custom_base(cx),
+                        AppsOp::Set(i, "action", Some(Box::new(Value::Str(how.name().into())))),
+                    )],
+                    then: Page::Custom(i),
+                    pick: "Opens".into(),
+                }),
+                None => settings(Action::Open(Page::AddCustomKey(cmd.clone(), how), None)),
+            };
+            MenuItem::new(
+                how.about(),
+                if Some(how) == now { "in use" } else { "" },
+                action,
+            )
+        })
+        .collect();
+    let title = match i {
+        Some(_) => "Settings: how the shortcut opens it".to_string(),
+        None => format!(
+            "Settings: open {} how?",
+            if cmd.is_empty() { "a shell" } else { &cmd }
+        ),
+    };
+    (title, items)
+}
+
+/// Type the command of custom shortcut `i`, or of a new one.
+fn custom_command_page(cx: &Context, i: Option<usize>) -> (String, Vec<MenuItem>, Option<Input>) {
+    let now = i
+        .and_then(|i| cx.config.keys.custom.get(i))
+        .map(|c| c.command.join(" "))
+        .unwrap_or_default();
+    let base = custom_base(cx);
+    let run = i
+        .and_then(|i| cx.config.keys.custom.get(i))
+        .is_some_and(|c| c.action == CustomAction::Run);
+    let typed = move |text: &str| {
+        let argv = super::common::split(text);
+        if argv.is_empty() && run {
+            return None;
+        }
+        let what = if argv.is_empty() {
+            "a new shell".to_string()
+        } else {
+            text.to_string()
+        };
+        let mut item = match i {
+            Some(i) => MenuItem::new(
+                format!("Save: {what}"),
+                "Enter",
+                settings(Action::Set {
+                    edits: vec![custom_edit(
+                        base.clone(),
+                        AppsOp::Set(i, "command", Some(Box::new(Value::Str(text.into())))),
+                    )],
+                    then: Page::Custom(i),
+                    pick: "Command".into(),
+                }),
+            ),
+            None => MenuItem::new(
+                format!("Next: how to open {what}"),
+                "Enter",
+                settings(Action::Open(Page::AddCustomHow(text.to_string()), None)),
+            ),
+        };
+        if !is_installed(&argv) {
+            item.detail = "not installed".into();
+        }
+        Some(item)
+    };
+    let title = match i {
+        Some(_) => "Settings: the shortcut's command".to_string(),
+        None => format!("Settings: {ADD_CUSTOM_LABEL}"),
+    };
+    (title, Vec::new(), Some(("Command:", now, Box::new(typed))))
+}
+
+/// What a key pressed for a custom shortcut does: give shortcut `i` that
+/// key, or add a new shortcut running `new`.
+fn press_custom(
+    cx: &Context,
+    i: Option<usize>,
+    new: Option<(String, CustomAction)>,
+) -> impl Fn(&KeyEvent) -> MenuAction + use<> {
+    let base = custom_base(cx);
+    move |event: &KeyEvent| {
+        let text = Key::new(event.code, event.modifiers).to_string();
+        let Ok(key) = Key::parse(&text) else {
+            return settings(Action::Fail(format!("{text} can't be a shortcut")));
+        };
+        match (i, &new) {
+            (Some(i), _) => settings(Action::Set {
+                edits: vec![custom_edit(
+                    base.clone(),
+                    AppsOp::Set(i, "key", Some(Box::new(Value::Str(text)))),
+                )],
+                then: Page::Custom(i),
+                pick: "Press a new key".into(),
+            }),
+            (None, Some((cmd, how))) => {
+                let custom = CustomKey {
+                    key,
+                    command: super::common::split(cmd),
+                    action: *how,
+                    name: String::new(),
+                };
+                let pick = custom_label(&custom);
+                settings(Action::Set {
+                    edits: vec![custom_edit(
+                        base.clone(),
+                        AppsOp::Push(Entry::Custom(custom)),
+                    )],
+                    then: Page::Category(Category::Keys),
+                    pick,
+                })
+            }
+            (None, None) => settings(Action::Fail("nothing to set".into())),
+        }
+    }
 }
 
 /// Write the keys of shortcut `name`; `None` puts back the default.
@@ -1600,7 +1912,7 @@ fn apps_edit(cx: &Context, op: AppsOp) -> Edit {
         "launcher",
         "apps",
         Value::Apps {
-            base: apps(cx).to_vec(),
+            base: apps_base(cx),
             op,
         },
     )
@@ -1753,7 +2065,7 @@ fn input_page(cx: &Context, i: usize, field: Field) -> (String, Vec<MenuItem>, O
         Field::Command => command_line(app),
         Field::Description => app.description.clone(),
     };
-    let base = apps(cx).to_vec();
+    let base = apps_base(cx);
     let typed = move |text: &str| {
         let (label, value) = match (field, text.is_empty()) {
             (Field::Name, true) => return None,
@@ -1820,7 +2132,7 @@ fn add_name_page() -> (String, Vec<MenuItem>, Option<Input>) {
 
 /// Type the command of a new app called `name`, and add it.
 fn add_command_page(cx: &Context, name: &str) -> (String, Vec<MenuItem>, Option<Input>) {
-    let base = apps(cx).to_vec();
+    let base = apps_base(cx);
     let hide = cx.config.launcher.hide_missing;
     let name = name.to_string();
     let title = format!("Settings: add {name}");
@@ -1839,12 +2151,12 @@ fn add_command_page(cx: &Context, name: &str) -> (String, Vec<MenuItem>, Option<
                     "apps",
                     Value::Apps {
                         base: base.clone(),
-                        op: AppsOp::Push(App {
+                        op: AppsOp::Push(Entry::App(App {
                             name: name.clone(),
                             command: command.clone(),
                             description: String::new(),
                             float: false,
-                        }),
+                        })),
                     },
                 )],
                 then: Page::Category(Category::Apps),
@@ -1938,6 +2250,11 @@ fn main_items(cx: &Context) -> Vec<MenuItem> {
         "to the launcher",
         settings(Action::Open(Page::AddName, None)),
     ));
+    hidden.push(MenuItem::new(
+        ADD_CUSTOM_LABEL,
+        "open an app or run a command",
+        settings(Action::Open(Page::CustomCommand(None), None)),
+    ));
     for mut item in hidden {
         item.hidden = true;
         items.push(item);
@@ -1962,8 +2279,8 @@ fn to_toml(value: &Value) -> TomlValue {
         Value::Apps { base, .. } => {
             // The whole list, one app per line, as the example file has it.
             let mut a = Array::new();
-            for app in base {
-                let mut v = TomlValue::InlineTable(app_table(app));
+            for entry in base {
+                let mut v = TomlValue::InlineTable(entry.table());
                 v.decor_mut().set_prefix("\n  ");
                 a.push_formatted(v);
             }
@@ -1979,17 +2296,7 @@ fn to_toml(value: &Value) -> TomlValue {
 fn app_table(app: &App) -> toml_edit::InlineTable {
     let mut t = toml_edit::InlineTable::new();
     t.insert("name", app.name.as_str().into());
-    let spaced = app.command.iter().any(|a| a.contains(char::is_whitespace));
-    let command: TomlValue = if spaced {
-        let mut a = Array::new();
-        for arg in &app.command {
-            a.push(arg.as_str());
-        }
-        TomlValue::Array(a)
-    } else {
-        command_line(app).into()
-    };
-    t.insert("command", command);
+    t.insert("command", command_value(&app.command));
     if !app.description.is_empty() {
         t.insert("description", app.description.as_str().into());
     }
@@ -2006,9 +2313,9 @@ fn apply_apps(item: &mut Item, op: &AppsOp) -> Result<(), String> {
     let bad = |i: usize| format!("the launcher has no app number {}", i + 1);
     if let Some(list) = item.as_array_of_tables_mut() {
         match op {
-            AppsOp::Push(app) => {
+            AppsOp::Push(entry) => {
                 let mut t = toml_edit::Table::new();
-                for (k, v) in app_table(app).iter() {
+                for (k, v) in entry.table().iter() {
                     t.insert(k, Item::Value(v.clone()));
                 }
                 list.push(t);
@@ -2042,8 +2349,8 @@ fn apply_apps(item: &mut Item, op: &AppsOp) -> Result<(), String> {
         .as_array_mut()
         .ok_or("[launcher] apps in the config file is not a list")?;
     match op {
-        AppsOp::Push(app) => {
-            let mut v = TomlValue::InlineTable(app_table(app));
+        AppsOp::Push(entry) => {
+            let mut v = TomlValue::InlineTable(entry.table());
             match list.iter().last() {
                 Some(last) => *v.decor_mut() = last.decor().clone(),
                 None => v.decor_mut().set_prefix("\n  "),
@@ -2362,7 +2669,7 @@ mod tests {
             "launcher",
             "apps",
             Value::Apps {
-                base: base.to_vec(),
+                base: base.iter().cloned().map(Entry::App).collect(),
                 op,
             },
         )
@@ -2387,7 +2694,7 @@ mod tests {
             example,
             &[apps_op(
                 &base,
-                AppsOp::Push(app("Spotify", "spotify_player")),
+                AppsOp::Push(Entry::App(app("Spotify", "spotify_player"))),
             )],
         )
         .unwrap();
@@ -2440,7 +2747,7 @@ mod tests {
         let base = Config::parse("").unwrap().launcher.apps;
         let out = edit_text(
             "[launcher]\nhide_missing = false\n",
-            &[apps_op(&base, AppsOp::Push(app("x", "x -y")))],
+            &[apps_op(&base, AppsOp::Push(Entry::App(app("x", "x -y"))))],
         )
         .unwrap();
         let apps = Config::parse(&out).unwrap().launcher.apps;
@@ -2462,7 +2769,11 @@ mod tests {
             .map(|a| a.name)
             .collect();
         assert_eq!(names, ["b", "a"]);
-        let out = edit_text(text, &[apps_op(&base, AppsOp::Push(app("c", "c")))]).unwrap();
+        let out = edit_text(
+            text,
+            &[apps_op(&base, AppsOp::Push(Entry::App(app("c", "c"))))],
+        )
+        .unwrap();
         assert_eq!(Config::parse(&out).unwrap().launcher.apps.len(), 3);
     }
 
@@ -2790,6 +3101,108 @@ mod tests {
         }
         assert_eq!(m.selected().unwrap().label, "mine is taken");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn custom_shortcuts() {
+        use ratatui::crossterm::event::KeyModifiers;
+        let c = cx("[keys]\ncustom = [{ key = \"b\", command = \"btop\" }]\n");
+        let m = menu(&c, Page::Category(Category::Keys), None);
+        assert_eq!(row(&m, "Custom: btop").detail, "b");
+        assert!(m.shown().any(|i| i.label == ADD_CUSTOM_LABEL));
+        assert!(!m.shown().any(|i| i.label.is_empty()));
+
+        // Add one: command, how, key.
+        let mut m = menu(&c, Page::CustomCommand(None), None);
+        for ch in "firefox --new".chars() {
+            m.key(&KeyEvent::from(KeyCode::Char(ch)));
+        }
+        assert_eq!(
+            m.selected().unwrap().action,
+            MenuAction::Settings(Action::Open(
+                Page::AddCustomHow("firefox --new".into()),
+                None
+            ))
+        );
+        let m = menu(&c, Page::AddCustomHow("firefox --new".into()), None);
+        assert_eq!(
+            row(&m, "in the background, no window").action,
+            MenuAction::Settings(Action::Open(
+                Page::AddCustomKey("firefox --new".into(), CustomAction::Run),
+                None
+            ))
+        );
+        let mut m = menu(
+            &c,
+            Page::AddCustomKey("firefox --new".into(), CustomAction::Run),
+            None,
+        );
+        let Outcome::Run(MenuAction::Settings(Action::Set { edits, pick, .. })) =
+            m.key(&KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT))
+        else {
+            panic!()
+        };
+        assert_eq!(pick, "Custom: firefox --new");
+        let out = edit_text(crate::config::EXAMPLE, &edits).unwrap();
+        assert!(
+            out.contains("custom = [\n  { key = \"Alt-f\", command = \"firefox --new\", action = \"run\" },\n]"),
+            "{out}"
+        );
+        let config = Config::parse(&out).unwrap();
+        assert_eq!(config.keys.custom.len(), 1);
+        assert_eq!(config.keys.custom[0].action, CustomAction::Run);
+
+        // A key another command has is refused; its own new key works.
+        let mut m = menu(&c, Page::PressCustom(0), None);
+        let Outcome::Run(MenuAction::Settings(Action::Set { edits, .. })) =
+            m.key(&KeyEvent::from(KeyCode::Char('q')))
+        else {
+            panic!()
+        };
+        let text = "[keys]\ncustom = [{ key = \"b\", command = \"btop\" }]\n";
+        let out = edit_text(text, &edits).unwrap();
+        assert!(
+            Config::check_text(&out, None)
+                .unwrap_err()
+                .to_string()
+                .contains("bound to both")
+        );
+        let mut m = menu(&c, Page::PressCustom(0), None);
+        let Outcome::Run(MenuAction::Settings(Action::Set { edits, .. })) =
+            m.key(&KeyEvent::from(KeyCode::F(9)))
+        else {
+            panic!()
+        };
+        let out = edit_text(text, &edits).unwrap();
+        assert_eq!(
+            out,
+            "[keys]\ncustom = [{ key = \"F9\", command = \"btop\" }]\n"
+        );
+
+        // Its page, and how it opens.
+        let m = menu(&c, Page::Custom(0), None);
+        assert_eq!(row(&m, "Opens").detail, "in a new window");
+        let m = menu(&c, Page::CustomHow(0), None);
+        assert_eq!(row(&m, "in a new window").detail, "in use");
+        let MenuAction::Settings(Action::Set { edits, .. }) =
+            &row(&m, "in a new floating window").action
+        else {
+            panic!()
+        };
+        let out = edit_text(text, edits).unwrap();
+        assert_eq!(
+            Config::parse(&out).unwrap().keys.custom[0].action,
+            CustomAction::Float
+        );
+
+        // run with no command is an error.
+        assert!(Config::parse("[keys]\ncustom = [{ key = \"b\", action = \"run\" }]\n").is_err());
+        // The help menu lists it.
+        let help = super::super::help::menu(&Default::default(), &c.config.keys);
+        assert!(
+            help.shown()
+                .any(|i| i.label == "btop (in a new window)" && i.detail == "b")
+        );
     }
 
     #[test]

@@ -413,6 +413,19 @@ brightness_down = "<"
 
 quit = "Q"                   # quit termos, closing every window
 
+# Your own shortcuts: a key (after the prefix, like the ones above) that
+# opens an app or runs a command. Each takes `key`, `command` (as in the
+# launcher; "" is your shell), `action` and an optional `name` for the
+# help menu. action: "window" (a new window, the default), "float" (a new
+# floating window) or "run" (in the background, no window). E.g.:
+#   custom = [
+#     { key = "b", command = "btop" },
+#     { key = "n", command = "nmtui", action = "float" },
+#     { key = "Alt-l", command = "loginctl lock-session", action = "run", name = "lock" },
+#   ]
+# The settings menu (Shortcuts) adds and changes them too.
+custom = []
+
 [colors]
 # The colour scheme: a file in the colors/ directory next to this file,
 # named here without .toml. termos writes these there on its first run:

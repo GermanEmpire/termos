@@ -102,6 +102,9 @@ pub fn menu(config: &Help, keys: &Keymap) -> Menu {
             workspaces.extend(bound.iter().map(|k| k.to_string()));
             continue;
         }
+        if name == "custom" {
+            continue;
+        }
         items.push(MenuItem::new(
             describe(name),
             join(bound),
@@ -118,6 +121,13 @@ pub fn menu(config: &Help, keys: &Keymap) -> Menu {
         items.push(MenuItem::new(
             label,
             workspaces.join(" "),
+            MenuAction::Close,
+        ));
+    }
+    for custom in &keys.custom {
+        items.push(MenuItem::new(
+            format!("{} ({})", custom.label(), custom.action.about()),
+            custom.key.to_string(),
             MenuAction::Close,
         ));
     }

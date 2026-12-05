@@ -1138,6 +1138,28 @@ impl App {
                 true
             }
             Command::SendToWorkspace(n) => self.send_to_workspace(n),
+            Command::Custom(i) => {
+                let Some(custom) = self.menus.keys.custom.get(usize::from(i)).cloned() else {
+                    return;
+                };
+                let action = match custom.action {
+                    crate::config::CustomAction::Run => MenuAction::Run {
+                        argv: custom.command.clone(),
+                    },
+                    how => MenuAction::Open {
+                        argv: custom.command.clone(),
+                        float: how == crate::config::CustomAction::Float,
+                    },
+                };
+                match self.menu_action(&action) {
+                    Ok(()) => true,
+                    Err(err) => {
+                        self.flash =
+                            Some((format!("{}: {err}", custom.key), Instant::now() + FLASH));
+                        false
+                    }
+                }
+            }
             Command::OpenMenu(kind) => {
                 let open = self.open_windows();
                 self.menu = Some(kind.build(&self.menus, &open));
