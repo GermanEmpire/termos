@@ -18,7 +18,7 @@ termos runs each terminal (TUI) program in its own PTY and shows it in a
 tiled or floating window. It works inside any terminal emulator and on a
 bare Linux TTY, with no X11 or Wayland.
 
-> **Beta:** termos is in public beta (0.2.0-beta.10). It is used daily on
+> **Beta:** termos is in public beta (0.3.0). It is used daily on
 > Ubuntu, but expect rough edges, and the config format may still change
 > before 1.0. Please report bugs in
 > [Issues](https://github.com/GermanEmpire/termos/issues).
@@ -26,6 +26,7 @@ bare Linux TTY, with no X11 or Wayland.
 ## Features
 
 - **Tiling and floating windows** you move, resize, zoom and float from the keyboard
+- **Layouts per workspace**: i3-style split tree, master and stack (dwm-style, resizable master area), grid and monocle; `Ctrl-a e` cycles them
 - **Mouse support**: click to focus, drag to move and resize windows (tiled too), wheel scrollback, clickable bar and menus; apps like vim and htop get the mouse too; on a bare TTY through gpm
 - **Scrollback, copy and paste**: a vi-style copy mode with search, mouse selection (double click: word, triple: line), middle-click paste, bracketed paste; copies to the desktop clipboard or over OSC 52, and works on a bare TTY too
 - **Nine workspaces**, with a key to send a window to any of them

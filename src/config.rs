@@ -37,6 +37,8 @@ pub const EXAMPLE: &str = include_str!("../config.example.toml");
 pub struct Config {
     pub session: Session,
     pub desktop: Desktop,
+    /// `[layout]`: how workspaces lay out their tiled windows.
+    pub layout: crate::layout::LayoutConfig,
     /// `[console]`: the font on a bare Linux TTY.
     pub console: crate::console::ConsoleConfig,
     /// The bar along the top and its modules.
@@ -287,6 +289,7 @@ impl Config {
         })?;
         config.keys.check()?;
         config.console.check()?;
+        config.layout.check()?;
         config.bar.check()?;
         config.notifications.check()?;
         config.mouse.check()?;
@@ -537,6 +540,14 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub toggle_split: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub next_layout: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub prev_layout: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub more_masters: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub fewer_masters: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub move_left: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
     pub move_down: Vec<Key>,
@@ -604,6 +615,10 @@ impl Default for Keymap {
             focus_next: vec![c('o'), k(Tab)],
             focus_prev: vec![Key::new(BackTab, KeyModifiers::SHIFT)],
             toggle_split: vec![c('v')],
+            next_layout: vec![c('e')],
+            prev_layout: vec![c('E')],
+            more_masters: vec![c('.')],
+            fewer_masters: vec![c(',')],
             move_left: vec![c('H'), Key::new(Left, KeyModifiers::SHIFT)],
             move_down: vec![c('J'), Key::new(Down, KeyModifiers::SHIFT)],
             move_up: vec![c('K'), Key::new(Up, KeyModifiers::SHIFT)],
@@ -666,6 +681,26 @@ impl Keymap {
                 &self.focus_prev,
             ),
             ("toggle_split", cmd(C::ToggleSplit), &self.toggle_split),
+            (
+                "next_layout",
+                cmd(C::Layout { forward: true }),
+                &self.next_layout,
+            ),
+            (
+                "prev_layout",
+                cmd(C::Layout { forward: false }),
+                &self.prev_layout,
+            ),
+            (
+                "more_masters",
+                cmd(C::Masters { more: true }),
+                &self.more_masters,
+            ),
+            (
+                "fewer_masters",
+                cmd(C::Masters { more: false }),
+                &self.fewer_masters,
+            ),
             ("move_left", cmd(C::Move(Dir::Left)), &self.move_left),
             ("move_down", cmd(C::Move(Dir::Down)), &self.move_down),
             ("move_up", cmd(C::Move(Dir::Up)), &self.move_up),
@@ -855,6 +890,7 @@ theme_entries!(
     workspace_occupied,
     workspace_active,
     mode,
+    layout,
     clock,
     cpu,
     temp,
@@ -912,6 +948,7 @@ impl Default for Theme {
                 .fg(Color::Black)
                 .bg(Color::Yellow)
                 .add_modifier(bold),
+            layout: Style::new().add_modifier(bold),
             clock: Style::new().add_modifier(bold),
             cpu: Style::new(),
             temp: Style::new(),

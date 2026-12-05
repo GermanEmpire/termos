@@ -49,6 +49,8 @@ makes Ctrl-a take one key instead.) Default keys, all changeable:
   h j k l         focus the window left, down, up, right (arrows too)
   o, Tab          focus the next window (Shift-Tab: previous)
   v               flip the focused split: side by side or stacked
+  e, E            next / previous layout: split, master, grid, monocle
+  . ,             one window more / fewer in the master area
   H J K L         move the focused window (Shift-arrows too)
   r               resize mode: h j k l or arrows resize, Esc ends it
   z               zoom the focused window to fill the screen, or stop

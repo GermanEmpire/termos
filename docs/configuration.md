@@ -136,11 +136,38 @@ unknown modifier `hyper` in `Hyper-q` (use Ctrl, Alt or Shift)
 termos itself (termos as your login shell); then windows run `/bin/bash`,
 or `/bin/sh` where there is no bash.
 
+## Layouts
+
+`[layout]` sets how each workspace lays out its tiled windows:
+`"split"` (the i3-style split tree), `"master"` (a master area and a
+stack, as in dwm), `"grid"` or `"monocle"` (one window at a time). See
+[Layouts](keys.md#layouts) for how each one works.
+
+```toml
+[layout]
+default = "split"                               # every workspace not listed below
+cycle = ["split", "master", "grid", "monocle"]  # what Ctrl-a e / E go through
+master_ratio = 55                               # the master area's share, 10 to 90 percent
+masters = 1                                     # windows in the master area (0: none)
+master_side = "left"                            # left, right, top or bottom
+
+[layout.workspaces]
+2 = "master"
+9 = "monocle"
+```
+
+Layouts change at run time with `Ctrl-a e` / `Ctrl-a E` (next and
+previous), `Ctrl-a .` / `Ctrl-a ,` (more or fewer masters), resize mode
+and the mouse. Reloading the config (`Ctrl-a R`) after changing
+`[layout]` sets every workspace up from it again; it leaves them alone
+when `[layout]` did not change.
+
 ## The top bar
 
 The bar along the top is built from modules: `workspaces` (1 to 9 in
 three colours: the one on screen, the ones with windows, the empty
-ones), `mode` (`TOGGLE MODE`, `RESIZE`, `SEND TO` or `Ctrl-a ...` while
+ones), `layout` (the workspace's layout; click it or turn the wheel on
+it to change it), `mode` (`TOGGLE MODE`, `RESIZE`, `SEND TO` or `Ctrl-a ...` while
 termos takes your keys), `clock`, `cpu`, `temp`, `ram`, `storage`, `network`,
 `battery` and `volume`. `[bar]` lists them on the `left`, `center` and `right`; each
 side shows its modules left to right in the order written, and a module

@@ -23,6 +23,9 @@ pub enum Module {
     /// TOGGLE MODE, RESIZE ... while termos takes your keys.
     #[serde(alias = "mode_indicator", alias = "indicator")]
     Mode,
+    /// The workspace's layout: split, master, grid or monocle.
+    #[serde(alias = "layouts", alias = "arrange")]
+    Layout,
     Clock,
     Cpu,
     /// The CPU's temperature.
@@ -41,9 +44,10 @@ pub enum Module {
 }
 
 impl Module {
-    pub const ALL: [Module; 10] = [
+    pub const ALL: [Module; 11] = [
         Module::Workspaces,
         Module::Mode,
+        Module::Layout,
         Module::Clock,
         Module::Cpu,
         Module::Temp,
@@ -58,6 +62,7 @@ impl Module {
         match self {
             Module::Workspaces => "workspaces",
             Module::Mode => "mode",
+            Module::Layout => "layout",
             Module::Clock => "clock",
             Module::Cpu => "cpu",
             Module::Temp => "temp",
@@ -117,7 +122,7 @@ impl Default for BarConfig {
     fn default() -> Self {
         Self {
             show: true,
-            left: vec![Module::Workspaces],
+            left: vec![Module::Workspaces, Module::Layout],
             center: vec![Module::Mode],
             right: vec![
                 Module::Cpu,
@@ -578,7 +583,7 @@ impl Status {
             Module::Network => self.network.as_ref(),
             Module::Battery => self.battery.as_ref(),
             Module::Volume => self.volume.as_ref(),
-            Module::Workspaces | Module::Mode => None,
+            Module::Workspaces | Module::Mode | Module::Layout => None,
         }
     }
 

@@ -34,6 +34,11 @@ pub enum Command {
     FocusCycle { forward: bool },
     /// Flip the focused window's split between side by side and stacked.
     ToggleSplit,
+    /// Lay the workspace's tiled windows out the next (or previous) way:
+    /// split tree, master and stack, grid, monocle.
+    Layout { forward: bool },
+    /// One window more (or fewer) in the master area.
+    Masters { more: bool },
     /// Move the focused window: swap a tiled one with its neighbour, or
     /// move a floating one a step.
     Move(Dir),

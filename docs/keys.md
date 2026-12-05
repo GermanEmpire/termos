@@ -18,7 +18,9 @@ any key.)
 | `q` | Close the focused window |
 | `h` `j` `k` `l` or arrows | Focus the window to the left, below, above, right |
 | `o` or `Tab` | Focus the next window (`Shift-Tab`: the previous one) |
-| `v` | Flip the focused window's split between side by side and stacked |
+| `v` | Flip the focused window's split between side by side and stacked (master layout: turn the master area to the next side) |
+| `e` / `E` | Next / previous layout on this workspace: split, master, grid, monocle |
+| `.` / `,` | One window more / fewer in the master area (master layout) |
 | `H` `J` `K` `L` or `Shift`-arrows | Move the focused window: swap a tiled one with its neighbour, or move a floating one |
 | `r` | Resize mode: `l`/`j` (or `Right`/`Down`) wider/taller, `h`/`k` (or `Left`/`Up`) narrower/shorter, any other key ends it |
 | `z` | Zoom the focused window to fill the screen, or stop |
@@ -41,6 +43,27 @@ Floating windows sit above the tiled ones; `h` `j` `k` `l` move the focus
 within the layer that has it, and `o`/`Tab` goes through every window on
 the workspace. While a window is zoomed, `o`/`Tab` flips through the
 windows one at a time.
+
+## Layouts
+
+Each workspace has its own layout, shown by the `layout` module on the
+top bar (click it, or turn the wheel on it, to change it):
+
+- **split** (the default): every new window splits the focused one, as
+  in i3. `v` flips a split, resize mode and the mouse move any edge.
+- **master**: the first window is big on the left (55%), the others are
+  stacked beside it, as in dwm. Resize mode (`r`, then `h`/`l`) or
+  dragging the edge between them changes the master's share; `.` and `,`
+  put more or fewer windows in the master area; `v` moves it to the top,
+  right or bottom. Move a window into the master area with `H J K L`.
+- **grid**: equal rows and columns, as square as the screen allows.
+- **monocle**: the focused window fills the screen; `h j k l` and
+  `H J K L` page through the windows, and the bar shows which one of how
+  many is on screen.
+
+Going back to split finds the split tree as you left it. The layout each
+workspace starts with, the order `e` goes through, and the master's
+share, count and side are in [`[layout]`](configuration.md#layouts).
 
 The mouse can do most of this too: click to focus, drag frames to move
 and resize, drag a title onto another window to swap. See
