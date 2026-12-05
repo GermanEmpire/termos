@@ -11,6 +11,7 @@
 | `input` | Prefix key routing and xterm key encoding for the PTY. |
 | `menu` | The menu framework (filter, pick, confirm, draw, size, icons, colours) and the menus built on it: `launcher.rs`, `power.rs`, `windows.rs`. |
 | `mouse` | `[mouse]`, where a click lands on a frame, drag geometry, and xterm mouse encoding for apps. No I/O. |
+| `copy` | `[scrollback]`, `[clipboard]`, copy mode's keys, and copying out (wl-copy, xclip, xsel, OSC 52). |
 | `gpm` | The mouse on a bare TTY: a gpm client on `/dev/gpmctl`. |
 | `pty` | Spawns the app in a PTY (portable-pty), with reader and wait threads. |
 | `host` | Raw mode, alternate screen, restoring the terminal on exit, signal or panic. |

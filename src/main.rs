@@ -12,6 +12,7 @@ mod bar;
 mod color;
 mod config;
 mod console;
+mod copy;
 mod gpm;
 mod host;
 mod idle;

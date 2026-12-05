@@ -25,6 +25,8 @@ any key.)
 | `f` | Float the focused window above the others, or tile it again |
 | `1` to `9` | Show that workspace |
 | `m`, then `1` to `9` | Send the focused window to that workspace |
+| `[` or `PageUp` | Copy mode: scroll back and copy with the keyboard (below) |
+| `]` | Paste the clipboard into the focused window |
 | `Ctrl-l` | Draw the whole screen again (when kernel messages wrote over it on the console) |
 | `Q` (`Shift-q`) | Quit termos, closing every window |
 | `a` | Send `Ctrl-a` to the app |
@@ -45,3 +47,34 @@ and resize, drag a title onto another window to swap. See
 [Mouse](configuration.md#mouse).
 
 `Ctrl-a ?` shows every key from your own config. Key names and the command names to rebind them are in [Configuration](configuration.md#the-config-file).
+
+## Copy mode
+
+`Ctrl-a [` puts the focused window in copy mode: a cursor moves through
+its history, and keys no longer reach the app (which keeps running).
+
+| Key | Action |
+| --- | --- |
+| `h` `j` `k` `l` or arrows | Move the cursor |
+| `w` `b` `e` | Next word, previous word, end of word (`W` `B` `E`: words split by spaces only) |
+| `0` / `Home`, `^`, `$` / `End` | Start of the line, first character, end of the line |
+| `H` `M` `L` | Top, middle, bottom of the window |
+| `{` `}`, `%` | Previous / next paragraph, the matching bracket |
+| `g`, `G` | The oldest line of the history, the last line |
+| `Ctrl-u` `Ctrl-d` | Half a page up, down |
+| `Ctrl-b` `Ctrl-f`, `PageUp` `PageDown` | A page up, down |
+| `Ctrl-y` `Ctrl-e` | One line up, down |
+| `v` or `Space` | Start (or stop) selecting |
+| `V` | Select whole lines |
+| `Ctrl-v` | Select a block |
+| `y` or `Enter` | Copy the selection (the cursor's line when nothing is selected) and leave |
+| `/`, `?` | Search down, up (type, then `Enter`; lower case ignores case, it is a regex) |
+| `n`, `N` | Next match, the other way |
+| `Esc` | Drop the selection, or leave copy mode |
+| `q` or `Ctrl-c` | Leave copy mode |
+
+The mouse works in copy mode too: the wheel scrolls, a click moves the
+cursor, a drag selects. Outside copy mode `Shift-PageUp` and
+`Shift-PageDown` scroll the history without the prefix. See
+[Scrollback and copy/paste](configuration.md#scrollback-and-copypaste)
+for where copied text goes.

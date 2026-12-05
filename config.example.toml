@@ -183,7 +183,8 @@ volume = true                # volume up, down, mute, with a level bar
 # the wheel, click the workspaces and volume on the top bar, menu items and
 # popups. Apps that ask for the mouse (vim, htop, mc ...) get clicks and
 # the wheel inside their window. In a terminal emulator, hold Shift to
-# select text with the emulator as usual.
+# select text with the emulator as usual. Dragging in a window selects
+# text (double click: a word, triple click: a line), see [clipboard].
 enable = true
 # Lines one wheel step scrolls.
 scroll_lines = 3
@@ -194,6 +195,40 @@ gpm = true
 # fast as gpm, 2 twice as fast. In a terminal emulator the desktop's own
 # mouse settings set the speed.
 sensitivity = 1.0
+
+[scrollback]
+# Lines of history each window keeps, 0 to 1000000.
+lines = 10000
+# Shift-PageUp and Shift-PageDown scroll the focused window's history a
+# page without the prefix, as in most terminals (not in full-screen apps
+# such as vim or less, which get the keys).
+page_keys = true
+
+[clipboard]
+# Copy mode (Ctrl-a [) and the mouse copy to termos's own clipboard, which
+# works on a bare TTY too; Ctrl-a ] or a middle click pastes it.
+#
+# Copy text selected with the mouse as soon as the button comes up.
+copy_on_select = true
+# A middle click in a window pastes (where the app has not taken the
+# mouse; hold Shift or Alt to select or paste in one that has).
+middle_click_paste = true
+# On a desktop, also copy to the desktop's clipboard and paste from it:
+# wl-copy / wl-paste on Wayland, xclip or xsel on X.
+system = true
+# Programs to use for that instead, e.g. ["wl-copy"] and
+# ["wl-paste", "--no-newline"]. Empty: the ones above.
+copy_command = []
+paste_command = []
+# Also send copied text to the terminal emulator termos runs in (OSC 52),
+# which puts it on your clipboard even over SSH. Not on a bare TTY.
+osc52 = true
+# Let apps in windows copy to the clipboard with OSC 52 (vim, tmux and
+# others can). They can never read it.
+app_copy = true
+# Wrap pasted text so the app knows it was pasted (bracketed paste), for
+# apps that ask: a shell then does not run pasted lines by itself.
+bracketed_paste = true
 
 [idle]
 # When nobody presses a key or moves the mouse in termos. Any key or the
@@ -279,6 +314,13 @@ windows = "w"
 # The help menu: every key binding above, with what it does. Type to find
 # a command or a key.
 help = "?"
+
+# Copy mode: scroll the focused window's history and select text with the
+# keyboard (vi keys and arrows; Esc or q leaves, y or Enter copies; see
+# docs/keys.md). The mouse wheel and drags work in it too.
+copy_mode = ["[", "PageUp"]
+# Paste the clipboard into the focused window.
+paste = "]"
 
 # Draw the whole screen again, e.g. after kernel messages wrote over it
 # on the Linux console.

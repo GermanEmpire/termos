@@ -57,6 +57,11 @@ pub enum Command {
     ReloadConfig,
     /// Turn the sound up or down a step, or mute / unmute it.
     Volume(crate::bar::VolumeChange),
+    /// Copy mode in the focused window: scroll its history, select and
+    /// copy with the keyboard.
+    CopyMode,
+    /// Paste the clipboard into the focused window.
+    Paste,
 }
 
 /// What the router is waiting for.
