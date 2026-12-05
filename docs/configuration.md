@@ -44,7 +44,7 @@ front. The commands are `new_window`, `close`, `focus_left`,
 `focus_down`, `focus_up`, `focus_right`, `focus_next`, `focus_prev`,
 `toggle_split`, `move_left`, `move_down`, `move_up`, `move_right`,
 `resize`, `zoom`, `toggle_floating`, `send_to_workspace`,
-`command_mode`, `launcher`, `power`, `windows`, `help`, `copy_mode`,
+`command_mode`, `launcher`, `power`, `windows`, `help`, `settings`, `copy_mode`,
 `paste`, `redraw`,
 `reload_config`, `volume_up`, `volume_down`, `volume_mute`, `quit` and
 `send_prefix`; each takes a key or a list. `workspaces` is a list of up
@@ -216,11 +216,27 @@ with `Ctrl-a Q`.
 
 ## Menus
 
-termos has four menus, all with the same keys and look: the app
+termos has five menus, all with the same keys and look: the app
 launcher (`Ctrl-a Space`), the windows menu (`Ctrl-a w`), the power
-menu (`Ctrl-a p`) and the help menu (`Ctrl-a ?`). Each has its own key,
-and its own table in the config with `width`, `height`, `icons` and
-`colors` (see below; `[help]` takes no `icons`).
+menu (`Ctrl-a p`), the help menu (`Ctrl-a ?`) and the settings menu
+(`Ctrl-a s`). Each has its own key, and its own table in the config with
+`width`, `height`, `icons` and `colors` (see below; `[help]` and
+`[settings]` take no `icons`).
+
+**Settings menu:** the settings people change most, each with the value
+in force on the right: colour scheme, window corners, the top bar and
+where each of its modules sits, the shortcut bar, the layout of new
+workspaces and the master area (share, windows, side), mouse on/off,
+wheel lines and TTY pointer speed, display off and suspend times (on
+battery too), popups on/off and their position, and the console font
+size. Enter flips an on/off setting, or lists the choices of another
+(the one in use is marked); Esc or Backspace goes back a page. A change
+is written into the config file at once, keeping your comments and
+layout, and takes effect without a restart, like `reload_config`.
+termos checks the changed file first and writes nothing if it would not
+load. Everything else stays in the file: *Edit the config file* opens it
+in `$VISUAL`, `$EDITOR` or nano in a new window, and *Read the config
+file again* puts your edits in force.
 
 **Help menu:** every key binding from your config, one command per line
 with its keys on the right, starting with the prefix. Type part of what a

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.2: settings menu
+
+- New settings menu, `Ctrl-a s`: colour scheme, window corners, the top
+  bar on/off and where each module sits (left, center, right or off),
+  the shortcut bar, the layout of new workspaces, the master area's
+  share, windows and side, mouse on/off, wheel lines and TTY pointer
+  speed, display off and suspend times (on battery too), popups on/off
+  and their position, and the console font size. Each line shows the
+  value in force.
+- Enter flips an on/off setting or lists the choices of another (the one
+  in use is marked); Esc or Backspace goes back a page.
+- A change is written into `config.toml` straight away, keeping your
+  comments, order and layout, and takes effect at once like
+  `reload_config`. termos checks the changed file first and writes
+  nothing if it would not load. A symlinked config is written where the
+  link points.
+- Everything else stays in the file: *Edit the config file* opens it in
+  `$VISUAL`, `$EDITOR` or nano in a new window, *Read the config file
+  again* puts your edits in force.
+- New key `settings` (default `s`, in the help menu) and a `[settings]`
+  table for the menu's `width`, `height` and `colors`. If your config
+  already binds `s` to something else, set `settings` to another key.
+
 ## 0.3.0: layouts
 
 - Every workspace has a layout of its own: **split** (the i3-style split

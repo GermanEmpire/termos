@@ -355,6 +355,10 @@ windows = "w"
 # The help menu: every key binding above, with what it does. Type to find
 # a command or a key.
 help = "?"
+# The settings menu: colour scheme, corners, bars, layout, mouse, idle
+# times, popups, console font. A change is written into this file
+# (comments and all) and takes effect at once.
+settings = "s"
 
 # Copy mode: scroll the focused window's history and select text with the
 # keyboard (vi keys and arrows; Esc or q leaves, y or Enter copies; see
@@ -513,6 +517,14 @@ colors = {}
 [help]
 # The help menu (the `help` key) lists the keys above, so it only takes
 # its look here.
+width = "auto"
+height = "auto"
+colors = {}
+
+[settings]
+# The settings menu (the `settings` key) writes its changes into this
+# file, so it only takes its look here. Enter on an on/off setting flips
+# it, on another it lists the choices; Esc goes back a page.
 width = "auto"
 height = "auto"
 colors = {}

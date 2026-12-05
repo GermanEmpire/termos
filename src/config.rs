@@ -27,6 +27,7 @@ use crate::menu::MenuKind;
 use crate::menu::help::Help;
 use crate::menu::launcher::Launcher;
 use crate::menu::power::Power;
+use crate::menu::settings::SettingsMenu;
 use crate::menu::windows::Windows;
 
 /// The example config, which is also exactly the defaults.
@@ -65,6 +66,8 @@ pub struct Config {
     pub power: Power,
     pub windows: Windows,
     pub help: Help,
+    /// `[settings]`: the settings menu's size and colours.
+    pub settings: SettingsMenu,
 }
 
 /// How termos runs as your session (the login shell or the TTY service).
@@ -261,6 +264,14 @@ impl Config {
         let mut config = Self::parse_settings(text)?;
         config.colors = resolve_theme(&config.color_settings, None)?;
         Ok(config)
+    }
+
+    /// Check that a config's text loads, colour scheme included, as it
+    /// would from a file in `dir`.
+    pub fn check_text(text: &str, dir: Option<&Path>) -> Result<()> {
+        let config = Self::parse_settings(text)?;
+        resolve_theme(&config.color_settings, dir)?;
+        Ok(())
     }
 
     /// Read a config's text, leaving `colors` at the defaults.
@@ -577,6 +588,8 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub help: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub settings: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub copy_mode: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
     pub paste: Vec<Key>,
@@ -633,6 +646,7 @@ impl Default for Keymap {
             power: vec![c('p')],
             windows: vec![c('w')],
             help: vec![c('?')],
+            settings: vec![c('s')],
             copy_mode: vec![c('['), k(PageUp)],
             paste: vec![c(']')],
             redraw: vec![Key::new(Char('l'), KeyModifiers::CONTROL)],
@@ -730,6 +744,11 @@ impl Keymap {
                 &self.windows,
             ),
             ("help", cmd(C::OpenMenu(MenuKind::Help)), &self.help),
+            (
+                "settings",
+                cmd(C::OpenMenu(MenuKind::Settings)),
+                &self.settings,
+            ),
             ("copy_mode", cmd(C::CopyMode), &self.copy_mode),
             ("paste", cmd(C::Paste), &self.paste),
             ("redraw", cmd(C::Redraw), &self.redraw),

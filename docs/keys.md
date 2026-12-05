@@ -15,6 +15,7 @@ any key.)
 | `w` | Open the windows menu: jump to any window on any workspace |
 | `p` | Open the power menu: log out, suspend, reboot, shut down |
 | `?` | Open the help menu: every key binding and what it does |
+| `s` | Open the settings menu: colour scheme, bars, layout, mouse, idle times and more, saved to the config file |
 | `q` | Close the focused window |
 | `h` `j` `k` `l` or arrows | Focus the window to the left, below, above, right |
 | `o` or `Tab` | Focus the next window (`Shift-Tab`: the previous one) |

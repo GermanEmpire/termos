@@ -22,6 +22,7 @@ pub mod help;
 pub mod icons;
 pub mod launcher;
 pub mod power;
+pub mod settings;
 pub mod size;
 pub mod windows;
 
@@ -53,6 +54,8 @@ pub enum MenuKind {
     Windows,
     /// Every key binding.
     Help,
+    /// The settings people change most, written into the config file.
+    Settings,
 }
 
 impl MenuKind {
@@ -64,6 +67,7 @@ impl MenuKind {
             MenuKind::Power => power::menu(&config.power, dir),
             MenuKind::Windows => windows::menu(&config.windows, open, dir),
             MenuKind::Help => help::menu(&config.help, &config.keys),
+            MenuKind::Settings => settings::menu(&config.settings, settings::Page::Main, None),
         }
     }
 }
@@ -75,6 +79,8 @@ pub struct MenuConfig {
     pub power: power::Power,
     pub windows: windows::Windows,
     pub help: help::Help,
+    /// The config in force and its file, for the settings menu.
+    pub settings: settings::Context,
     /// The key bindings, for the help menu.
     pub keys: crate::config::Keymap,
     /// The config file's directory, which relative paths (such as the
@@ -85,12 +91,24 @@ pub struct MenuConfig {
 impl MenuConfig {
     /// Take the menus' tables from the config, their colours fitted to
     /// the host terminal.
-    pub fn from_config(config: &Config, dir: Option<PathBuf>, depth: ColorDepth) -> Self {
+    /// `file` is the config file, which the settings menu writes.
+    pub fn from_config(
+        config: &Config,
+        file: Option<PathBuf>,
+        dir: Option<PathBuf>,
+        depth: ColorDepth,
+    ) -> Self {
         let mut out = Self {
             launcher: config.launcher.clone(),
             power: config.power.clone(),
             windows: config.windows.clone(),
             help: config.help.clone(),
+            settings: settings::Context {
+                look: config.settings.clone(),
+                config: config.clone(),
+                file,
+                dir: dir.clone(),
+            },
             keys: config.keys.clone(),
             dir,
         };
@@ -98,6 +116,7 @@ impl MenuConfig {
         out.power.colors = out.power.colors.fit(depth);
         out.windows.colors = out.windows.colors.fit(depth);
         out.help.colors = out.help.colors.fit(depth);
+        out.settings.look.colors = out.settings.look.colors.fit(depth);
         out
     }
 }
@@ -117,6 +136,9 @@ pub enum MenuAction {
     Focus(WindowId),
     /// Just close the menu (the help menu's lines).
     Close,
+    /// Something in the settings menu: another page, or a change to the
+    /// config file.
+    Settings(settings::Action),
 }
 
 /// One line in a menu.
@@ -173,6 +195,8 @@ pub struct Menu {
     size: MenuSize,
     colors: MenuColors,
     typed: Option<TypedItem>,
+    /// What Esc does instead of closing the menu (go back a page).
+    back: Option<MenuAction>,
     filter: String,
     /// The item made from the typed text, if any.
     typed_item: Option<MenuItem>,
@@ -201,6 +225,7 @@ impl Menu {
             size: MenuSize::default(),
             colors: MenuColors::default(),
             typed: None,
+            back: None,
             filter: String::new(),
             typed_item: None,
             shown: Vec::new(),
@@ -231,6 +256,21 @@ impl Menu {
     /// Pick the `n`th item shown.
     pub fn select(&mut self, n: usize) {
         if n < self.shown.len() {
+            self.selected = n;
+        }
+    }
+
+    /// Make Esc run `action` (such as going back a page) instead of
+    /// closing the menu. With something typed, Esc clears it first.
+    pub fn with_back(mut self, action: MenuAction) -> Self {
+        self.back = Some(action);
+        self
+    }
+
+    /// Pick the first item shown with this label, if there is one.
+    pub fn select_label(&mut self, label: &str) {
+        let found = self.shown().position(|item| item.label == label);
+        if let Some(n) = found {
             self.selected = n;
         }
     }
@@ -328,7 +368,19 @@ impl Menu {
             };
         }
         match key.code {
-            KeyCode::Esc => return Outcome::Close,
+            KeyCode::Esc if self.back.is_some() && !self.filter.is_empty() => {
+                self.filter.clear();
+                self.edited();
+            }
+            KeyCode::Backspace if self.filter.is_empty() && self.back.is_some() => {
+                return Outcome::Run(self.back.clone().expect("checked"));
+            }
+            KeyCode::Esc => {
+                return match &self.back {
+                    Some(back) => Outcome::Run(back.clone()),
+                    None => Outcome::Close,
+                };
+            }
             KeyCode::Char('c' | 'g') if ctrl => return Outcome::Close,
             KeyCode::Enter => {
                 return match self.selected() {
