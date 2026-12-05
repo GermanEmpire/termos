@@ -1932,7 +1932,11 @@ fn press_custom(
                     command: super::common::split(cmd),
                     action: *how,
                     // An app called what its command is needs no name.
-                    name: if name == cmd { String::new() } else { name.clone() },
+                    name: if name == cmd {
+                        String::new()
+                    } else {
+                        name.clone()
+                    },
                 };
                 let pick = custom_label(&custom);
                 settings(Action::Set {
