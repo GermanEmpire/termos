@@ -362,21 +362,118 @@ pub struct ModuleOptions {
     pub click: Clicks,
 }
 
-/// What a button does on a module the config says nothing about. Left
-/// on a workspace number shows that workspace (not a named command, so
-/// it is not here); every other `None` does nothing.
-pub fn default_click(module: Module, button: Button) -> Option<&'static str> {
+/// A program a default click opens in a floating window, with a word
+/// for what it shows, from the first of `choices` that is installed.
+fn float_first(choices: &[(&str, &[&str])], about: &str) -> Option<(ClickAction, String)> {
+    let dirs = crate::menu::launcher::path_dirs();
+    choices
+        .iter()
+        .find(|(program, _)| crate::menu::launcher::installed(program, &dirs))
+        .map(|(program, argv)| {
+            (
+                ClickAction::Exec {
+                    command: argv.iter().map(|a| a.to_string()).collect(),
+                    action: crate::config::CustomAction::Float,
+                },
+                format!("{about} ({program})"),
+            )
+        })
+}
+
+/// A program and the command line that opens it (lets command lines of
+/// different lengths share one list).
+const fn shown(
+    program: &'static str,
+    script: &'static [&'static str],
+) -> (&'static str, &'static [&'static str]) {
+    (program, script)
+}
+
+/// What a button does on a module the config says nothing about, and
+/// that in words. Left on a workspace number shows that workspace (not
+/// an action here, so `None`); every other `None` does nothing. A
+/// program is only a default where it is installed.
+pub fn default_click(module: Module, button: Button) -> Option<(ClickAction, String)> {
     use Button::*;
+    let named = |name: &str| {
+        let action = ClickAction::Command(name.into());
+        let about = action.about();
+        Some((action, about))
+    };
+    let monitor: &[(&str, &[&str])] =
+        &[("btop", &["btop"]), ("htop", &["htop"]), ("top", &["top"])];
     match (module, button) {
-        (Module::Workspaces, WheelUp) => Some("prev_workspace"),
-        (Module::Workspaces, WheelDown) => Some("next_workspace"),
-        (Module::Layout, Left | WheelDown) => Some("next_layout"),
-        (Module::Layout, WheelUp) => Some("prev_layout"),
-        (Module::Volume, Left) => Some("volume_mute"),
-        (Module::Volume, WheelUp) => Some("volume_up"),
-        (Module::Volume, WheelDown) => Some("volume_down"),
-        (Module::Brightness, WheelUp) => Some("brightness_up"),
-        (Module::Brightness, WheelDown) => Some("brightness_down"),
+        (Module::Workspaces, WheelUp) => named("prev_workspace"),
+        (Module::Workspaces, WheelDown) => named("next_workspace"),
+        (Module::Workspaces, Right) => named("windows"),
+        (Module::Workspaces, Middle) => named("new_window"),
+        (Module::Mode, Left) => named("help"),
+        (Module::Mode, Right) => named("settings"),
+        (Module::Layout, Left | WheelDown) => named("next_layout"),
+        (Module::Layout, Right | WheelUp) => named("prev_layout"),
+        (Module::Clock, Left) => float_first(
+            &[
+                ("calcurse", &["calcurse"]),
+                shown(
+                    "cal",
+                    &["sh", "-c", "cal -3; printf '\\npress Enter '; read -r _"],
+                ),
+            ],
+            "calendar",
+        ),
+        (Module::Clock, Right) => named("settings"),
+        (Module::Cpu | Module::Ram, Left) => float_first(monitor, "process monitor"),
+        (Module::Temp, Left) => float_first(
+            &[
+                shown("sensors", &["watch", "-n", "2", "sensors"]),
+                ("btop", &["btop"]),
+                ("htop", &["htop"]),
+            ],
+            "sensors",
+        ),
+        (Module::Storage, Left) => float_first(
+            &[
+                shown("gdu", &["sh", "-c", "exec gdu \"$HOME\""]),
+                shown("ncdu", &["sh", "-c", "exec ncdu \"$HOME\""]),
+                shown(
+                    "df",
+                    &[
+                        "sh",
+                        "-c",
+                        "df -h -x tmpfs -x devtmpfs -x squashfs -x overlay; printf '\\npress Enter '; read -r _",
+                    ],
+                ),
+            ],
+            "disk usage",
+        ),
+        (Module::Network, Left) => float_first(
+            &[
+                ("nmtui", &["nmtui"]),
+                shown(
+                    "ip",
+                    &[
+                        "sh",
+                        "-c",
+                        "ip -br address; printf '\\npress Enter '; read -r _",
+                    ],
+                ),
+            ],
+            "network settings",
+        ),
+        (Module::Battery, Left) => named("power"),
+        (Module::Volume, Left) => named("volume_mute"),
+        (Module::Volume, Right) => float_first(
+            &[
+                ("pulsemixer", &["pulsemixer"]),
+                ("wiremix", &["wiremix"]),
+                ("alsamixer", &["alsamixer"]),
+            ],
+            "sound mixer",
+        ),
+        (Module::Volume, WheelUp) => named("volume_up"),
+        (Module::Volume, WheelDown) => named("volume_down"),
+        (Module::Brightness, WheelUp) => named("brightness_up"),
+        (Module::Brightness, WheelDown) => named("brightness_down"),
         _ => None,
     }
 }
@@ -387,7 +484,7 @@ pub fn default_about(module: Module, button: Button) -> String {
         return "show the clicked workspace".into();
     }
     match default_click(module, button) {
-        Some(name) => ClickAction::Command(name.into()).about(),
+        Some((_, about)) => about,
         None => "nothing".into(),
     }
 }
@@ -719,7 +816,7 @@ impl BarConfig {
         self.clicks(module)
             .get(button)
             .cloned()
-            .or_else(|| default_click(module, button).map(|n| ClickAction::Command(n.into())))
+            .or_else(|| default_click(module, button).map(|(action, _)| action))
     }
 
     /// The three sides, left to right.

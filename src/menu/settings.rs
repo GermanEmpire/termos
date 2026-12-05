@@ -3041,7 +3041,7 @@ mod tests {
                 .unwrap()
                 .bar
                 .click(Module::Mode, Button::Left),
-            None
+            Some(ClickAction::Command("help".into()))
         );
         assert_eq!(
             Page::ClickHow(Module::Mode, Button::Left, String::new()).back(),

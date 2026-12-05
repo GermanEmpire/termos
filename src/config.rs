@@ -1912,6 +1912,19 @@ mod tests {
         assert!(msg.contains("`htop` is not a termos command"), "{msg}");
         assert!(Config::parse("[bar.cpu.click]\nleft = { action = \"run\" }\n").is_err());
         assert!(Config::parse("[bar.cpu.click]\ndouble = \"help\"\n").is_err());
+        // Every default names a real command.
+        for m in crate::bar::Module::ALL {
+            for b in Button::ALL {
+                if let Some((ClickAction::Command(name), about)) = crate::bar::default_click(m, b) {
+                    assert!(click_command(&name).is_some(), "{m} {b:?}: {name}");
+                    assert!(!about.is_empty());
+                }
+            }
+        }
+        assert_eq!(
+            Config::default().bar.click(Workspaces, Button::Right),
+            Some(ClickAction::Command("windows".into()))
+        );
         for (name, _) in click_commands() {
             assert!(!crate::menu::help::describe(name).is_empty(), "{name}");
         }

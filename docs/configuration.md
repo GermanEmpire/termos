@@ -290,10 +290,25 @@ A value is one of:
   shell. A command with spaces inside one argument is a list:
   `command = ["sh", "-c", "notify-send hi"]`.
 
-A button left out keeps the module's default: a click on a workspace
-shows it and the wheel goes through them, the layout changes on a click
-and the wheel, the volume mutes on a click and follows the wheel, and the
-brightness follows the wheel. `workspaces`, `mode` and `layout` have no
+A button left out keeps the module's default. Programs are only used
+where installed (the first one found), and open in a floating window;
+with none installed the click does nothing:
+
+| Module | Left | Middle | Right | Wheel |
+|---|---|---|---|---|
+| workspaces | show that workspace | new window | windows menu | previous / next workspace |
+| mode | help menu | | settings menu | |
+| layout | next layout | | previous layout | previous / next layout |
+| clock | calendar: `calcurse`, else `cal -3` | | settings menu | |
+| cpu, ram | `btop`, `htop` or `top` | | | |
+| temp | `watch sensors`, else `btop` / `htop` | | | |
+| storage | `gdu` or `ncdu` on your home, else `df -h` | | | |
+| network | `nmtui`, else `ip -br address` | | | |
+| battery | power menu | | | |
+| volume | mute / unmute | | `pulsemixer`, `wiremix` or `alsamixer` | up / down |
+| brightness | | | | brighter / darker |
+
+`workspaces`, `mode` and `layout` have no
 other options, but take `[bar.workspaces.click]`, `[bar.mode.click]` and
 `[bar.layout.click]` the same way. On `workspaces`, an action of yours
 replaces the switch for every number. In the settings menu, *Bars* →
@@ -521,7 +536,8 @@ The mouse works out of the box. What it does:
 - **The top bar**: click a workspace to show it, or use the wheel on the
   workspaces to go through them. Click the volume to mute, wheel on it
   to turn it up and down; the wheel on the brightness makes the screen
-  brighter or darker. Each module's buttons and wheel can do something
+  brighter or darker. Other modules open a matching program (a process
+  monitor, calendar, mixer, nmtui ...). Each module's buttons and wheel can do something
   else: see [Clicking the bar's modules](#clicking-the-bars-modules).
 - **Menus**: click an item to run it (the power menu asks first: click
   it again to confirm), the wheel moves the pick, a click outside

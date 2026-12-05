@@ -131,10 +131,22 @@ interval = 2
 #   { command = "htop", action = "float" }
 #                open a program; action is "window" (the default),
 #                "float" (a floating window) or "run" (in the background)
-# A button you leave out keeps the module's default: on workspaces a
-# click shows that workspace and the wheel goes through them; layout
-# cycles on a click and the wheel; volume mutes on a click and turns up
-# and down with the wheel; brightness follows the wheel. The modules with
+# A button you leave out keeps the module's default (programs only when
+# installed, in a floating window):
+#   workspaces  left: show it, middle: new window, right: windows menu,
+#               wheel: previous / next workspace
+#   mode        left: help, right: settings
+#   layout      left / wheel down: next layout, right / wheel up: previous
+#   clock       left: calendar (calcurse, else cal -3), right: settings
+#   cpu, ram    left: btop, htop or top
+#   temp        left: watch sensors, else btop or htop
+#   storage     left: gdu or ncdu on your home, else df -h
+#   network     left: nmtui, else ip -br address
+#   battery     left: power menu
+#   volume      left: mute, right: pulsemixer, wiremix or alsamixer,
+#               wheel: up / down
+#   brightness  wheel: brighter / darker
+# The modules with
 # no options of their own take a table too: [bar.workspaces.click],
 # [bar.mode.click], [bar.layout.click]. For example:
 #   [bar.clock.click]
