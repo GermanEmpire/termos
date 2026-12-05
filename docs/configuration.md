@@ -273,7 +273,7 @@ wheel lines, TTY pointer speed), Idle and suspend (display off, suspend,
 suspend on battery), Notifications (popups on/off, position) and Console
 (font size), Shortcuts (the prefix, toggle mode, and every command's
 keys: press a new key, add one, remove one, or back to the default; a
-key another command has is refused), Menus (width and height of each menu: auto, a share of
+key another command has is refused), Menus (width and height of all menus at once or of each menu: auto, a share of
 the screen or a number of cells; type your own such as `72` or `45%`),
 and Launcher apps: *Add a program* asks for a name and then
 a command and adds it to `[launcher] apps`; pick an app to change its

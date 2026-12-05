@@ -17,8 +17,9 @@
   one, or go back to the default. A key another command already has is
   refused with a message saying which; the workspace keys stay in the
   file.
-- **Menus** in the settings menu: the width and height of the
-  launcher, windows, power, help and settings menus: auto (fit), a share
+- **Menus** in the settings menu: the width and height of all menus at
+  once, or of the launcher, windows, power, help and settings menus one
+  by one: auto (fit), a share
   of the screen (30% to 100%) or a number of cells, or type your own
   (`72`, `45%`).
 - **Launcher apps** in the settings menu: *Add a program* asks for a

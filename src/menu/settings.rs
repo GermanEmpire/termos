@@ -273,6 +273,8 @@ pub enum Setting {
 /// A menu whose size the settings menu sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuName {
+    /// Every menu at once.
+    All,
     Launcher,
     Windows,
     Power,
@@ -291,7 +293,7 @@ impl MenuName {
 
     fn table(self) -> &'static str {
         match self {
-            MenuName::Launcher => "launcher",
+            MenuName::All | MenuName::Launcher => "launcher",
             MenuName::Windows => "windows",
             MenuName::Power => "power",
             MenuName::Help => "help",
@@ -301,6 +303,7 @@ impl MenuName {
 
     fn size(self, c: &Config) -> (Dim, Dim) {
         match self {
+            MenuName::All => (c.launcher.width, c.launcher.height),
             MenuName::Launcher => (c.launcher.width, c.launcher.height),
             MenuName::Windows => (c.windows.width, c.windows.height),
             MenuName::Power => (c.power.width, c.power.height),
@@ -444,6 +447,8 @@ impl Setting {
             Setting::PopupPosition => "Popup position",
             Setting::FontSize => "Console font size (TTY)",
             Setting::Size(m, h) => match (m, h) {
+                (MenuName::All, false) => "All menus: width",
+                (MenuName::All, true) => "All menus: height",
                 (MenuName::Launcher, false) => "Launcher width",
                 (MenuName::Launcher, true) => "Launcher height",
                 (MenuName::Windows, false) => "Windows menu width",
@@ -474,6 +479,28 @@ impl Setting {
             Setting::PopupPosition => ("notifications", "position"),
             Setting::FontSize => ("console", "size"),
             Setting::Size(m, h) => (m.table(), if h { "height" } else { "width" }),
+        }
+    }
+
+    /// The edits that set this setting to `value`: one, or one per menu
+    /// for every menu's size.
+    fn edits(self, value: Option<Value>) -> Vec<Edit> {
+        match self {
+            Setting::Size(MenuName::All, h) => MenuName::ALL
+                .iter()
+                .map(|m| {
+                    let (table, key) = Setting::Size(*m, h).place();
+                    Edit {
+                        table,
+                        key,
+                        value: value.clone(),
+                    }
+                })
+                .collect(),
+            _ => {
+                let (table, key) = self.place();
+                vec![Edit { table, key, value }]
+            }
         }
     }
 
@@ -512,6 +539,17 @@ impl Setting {
                 .map_or("top-right", |(_, n)| n)
                 .into(),
             Setting::FontSize => font_size(c.console.size),
+            Setting::Size(MenuName::All, h) => {
+                let words: Vec<String> = MenuName::ALL
+                    .iter()
+                    .map(|m| Setting::Size(*m, h).current(cx))
+                    .collect();
+                if words.iter().all(|w| *w == words[0]) {
+                    words[0].clone()
+                } else {
+                    "not all the same".into()
+                }
+            }
             Setting::Size(m, h) => {
                 let (w, ht) = m.size(c);
                 dim_word(if h { ht } else { w })
@@ -644,7 +682,7 @@ fn rows(cx: &Context) -> Vec<(Category, Row)> {
         (C::Notifications, Row::Choose(Setting::PopupPosition)),
         (C::Console, Row::Choose(Setting::FontSize)),
     ];
-    for m in MenuName::ALL {
+    for m in std::iter::once(MenuName::All).chain(MenuName::ALL) {
         for h in [false, true] {
             out.push((C::Menus, Row::Choose(Setting::Size(m, h))));
         }
@@ -817,18 +855,16 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
         ),
         Page::Choose(setting) => {
             let now = setting.current(cx);
-            let (table, key) = setting.place();
             let items = setting
                 .choices(cx)
                 .into_iter()
                 .map(|(label, value)| {
                     let detail = if label == now { "in use" } else { "" };
-                    let edit = Edit { table, key, value };
                     MenuItem::new(
                         label,
                         detail,
                         settings(Action::Set {
-                            edits: vec![edit],
+                            edits: setting.edits(value),
                             then: Page::Category(setting.category()),
                             pick: setting.label().into(),
                         }),
@@ -1196,7 +1232,6 @@ fn app_page(cx: &Context, i: usize) -> (String, Vec<MenuItem>) {
 
 /// A menu size page also takes a size typed in, such as 72 or 45%.
 fn size_input(cx: &Context, setting: Setting) -> Input {
-    let (table, key) = setting.place();
     let words: Vec<String> = setting.choices(cx).into_iter().map(|(w, _)| w).collect();
     let typed = move |text: &str| {
         let dim = Dim::parse(text).ok().filter(|_| !text.is_empty())?;
@@ -1209,7 +1244,7 @@ fn size_input(cx: &Context, setting: Setting) -> Input {
             format!("Use {word}"),
             "Enter",
             settings(Action::Set {
-                edits: vec![Edit::set(table, key, dim_value(dim))],
+                edits: setting.edits(Some(dim_value(dim))),
                 then: Page::Category(Category::Menus),
                 pick: setting.label().into(),
             }),
@@ -1974,7 +2009,26 @@ mod tests {
     fn menu_sizes() {
         let c = cx("[launcher]\nwidth = \"60%\"\n[help]\nheight = 20\n");
         let m = menu(&c, Page::Category(Category::Menus), None);
-        assert_eq!(m.shown().count(), 10);
+        assert_eq!(m.shown().count(), 12);
+        assert_eq!(row(&m, "All menus: width").detail, "not all the same");
+        assert_eq!(row(&m, "All menus: height").detail, "not all the same");
+        // All menus at once.
+        let all = menu(&c, Page::Choose(Setting::Size(MenuName::All, false)), None);
+        let MenuAction::Settings(Action::Set { edits, .. }) =
+            &row(&all, "50% of the screen").action
+        else {
+            panic!()
+        };
+        assert_eq!(edits.len(), 5);
+        let out = edit_text(crate::config::EXAMPLE, edits).unwrap();
+        let after = Context {
+            config: Config::parse(&out).unwrap(),
+            ..Context::default()
+        };
+        let m2 = menu(&after, Page::Category(Category::Menus), None);
+        assert_eq!(row(&m2, "All menus: width").detail, "50% of the screen");
+        assert_eq!(row(&m2, "Help menu width").detail, "50% of the screen");
+        assert_eq!(row(&m2, "All menus: height").detail, "auto (fit)");
         assert_eq!(row(&m, "Launcher width").detail, "60% of the screen");
         assert_eq!(row(&m, "Help menu height").detail, "20 cells");
         assert_eq!(row(&m, "Settings menu width").detail, "auto (fit)");
