@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.3: dark colour schemes
+
+- Seven new colour schemes, one design in different colours:
+  `dark-magenta`, `dark-red`, `dark-green`, `dark-yellow`, `dark-blue`,
+  `dark-cyan` and `dark-gray`. Dark screen, grey bars, the colour on the
+  focused frame, workspaces, mode indicator and menu titles. Only the 16
+  named colours, so they look the same on a bare Linux console.
+  `dark-red` shows warnings in yellow, and `dark-gray` puts black text
+  on its grey and white highlights.
+
 ## 0.3.2: settings menu
 
 - New settings menu, `Ctrl-a s`, in categories: **Appearance** (colour

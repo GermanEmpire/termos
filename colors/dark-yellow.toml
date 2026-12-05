@@ -1,0 +1,56 @@
+# termos colour scheme "dark-yellow": yellow frames, bars and highlights on a dark screen.
+#
+# Pick it with `scheme = "dark-yellow"` under [colors] in config.toml. It uses
+# only the 16 named colours, so it looks the same on a bare Linux console.
+# The dark-* schemes are one design ("dark-magenta") in different colours.
+#
+# Each entry is a colour for the text, or a table with any of fg, bg,
+# bold, reverse; see colors/default.toml for the full description.
+
+border = "dark-gray"                                  # unfocused window frames
+border_focused = { fg = "yellow", bold = true }         # the focused window's frame
+title = {}                                            # unfocused window titles
+title_focused = { fg = "yellow", bg = "white", bold = true, reverse = true }       # the focused window's title
+badge = { fg = "yellow", bold = true }                # "Ctrl-a" on the title while it waits
+bar = { fg = "dark-gray" }                   # the shortcut bar
+bar_key = { fg = "white", bold = true }              # keys on the shortcut bar
+bar_armed = { fg = "white", bg = "yellow", bold = true }  # the bar's start while termos waits for a key
+top_bar = { fg = "white" }               # the workspace bar along the top
+workspace_empty = { fg = "yellow" }                             # a workspace with no windows
+workspace_occupied = { fg = "light-yellow", bold = true }   # a workspace with windows
+workspace_active = { fg = "white", bg = "light-yellow", bold = true }  # the workspace on screen
+mode = { fg = "white", bg = "yellow", bold = true }   # the mode indicator on the top bar
+layout = { bold = true }                              # the workspace's layout on the top bar
+clock = { bold = true }                               # the clock on the top bar
+cpu = {}                                              # the cpu module on the top bar
+temp = {}                                             # the CPU temperature module
+ram = {}                                              # the ram module
+storage = {}                                          # the storage module
+network = {}                                          # the network module
+battery = {}                                          # the battery module
+brightness = {}                                       # the screen brightness module
+volume = {}                                           # the volume module
+volume_muted = "black"                                # the volume module while muted
+bar_warning = { fg = "red", bold = true }  # a module past its warn level, or offline
+# The wallpaper's colour, for the whole picture (or the "termos" text when
+# there is no wallpaper file). "default" is the terminal's own text colour;
+# try "cyan", "dark-gray" or { fg = "green", bold = true }.
+wallpaper = { fg = "yellow" }
+
+# Menus, such as the app launcher.
+menu = {}                                             # the menu's text and background
+menu_border = { fg = "yellow", bold = true }            # its frame and the "> " prompt
+menu_title = { fg = "white", bg = "yellow", bold = true }  # the title on its frame
+menu_selected = { fg = "white", bg = "yellow", bold = true }  # the picked line
+menu_detail = "dark-gray"                             # the grey text on the right
+menu_error = { fg = "red", bold = true }              # e.g. "cannot run foo"
+menu_icon = {}                                        # the picked app's icon
+
+# Notification popups (battery, charger, network, config, volume).
+notification = {}                                     # a popup's text and background
+notification_border = { fg = "yellow", bold = true }    # its frame
+notification_title = { fg = "white", bg = "yellow", bold = true }  # the title on its frame
+notification_warning = { fg = "yellow", bg = "red", bold = true, reverse = true }  # the title of a warning (battery low, offline, config error)
+notification_bar = { fg = "yellow" }                             # the filled part of the volume bar
+selection = { reverse = true }                        # selected text
+search_match = { fg = "white", bg = "yellow" }                 # the search match copy mode's cursor is on

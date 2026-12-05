@@ -1139,6 +1139,13 @@ pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
     ("orange", include_str!("../colors/orange.toml")),
     ("yellow", include_str!("../colors/yellow.toml")),
     ("cyan", include_str!("../colors/cyan.toml")),
+    ("dark-magenta", include_str!("../colors/dark-magenta.toml")),
+    ("dark-red", include_str!("../colors/dark-red.toml")),
+    ("dark-green", include_str!("../colors/dark-green.toml")),
+    ("dark-yellow", include_str!("../colors/dark-yellow.toml")),
+    ("dark-blue", include_str!("../colors/dark-blue.toml")),
+    ("dark-cyan", include_str!("../colors/dark-cyan.toml")),
+    ("dark-gray", include_str!("../colors/dark-gray.toml")),
 ];
 
 /// The scheme `[colors]` starts from when it names none.

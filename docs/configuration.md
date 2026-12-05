@@ -96,6 +96,12 @@ termos writes its schemes there the first time it runs (or when the
 - `orange`: rust bars, orange focus and sky-blue highlights.
 - `yellow`: gold bars with dark text, yellow focus and rust highlights.
 - `cyan`: teal bars, aqua focus and pink highlights.
+- `dark-magenta`, `dark-red`, `dark-green`, `dark-yellow`, `dark-blue`,
+  `dark-cyan`, `dark-gray`: one design in seven colours. A dark screen
+  with plain grey bars; the colour is on the focused frame, the
+  workspaces, the mode indicator and menu and popup titles. They use
+  only the 16 named colours, so they look the same on a bare Linux
+  console. (On the console `dark-yellow` is brown.)
 
 The colour schemes are written in `#rrggbb`. On a bare Linux console
 (16 colours) termos uses the nearest of those, picked so each scheme
