@@ -486,6 +486,24 @@ scheme = "blue"
 # 0-255, "#rrggbb", or "default" (the terminal's own colour). The entries
 # are listed in colors/classic.toml.
 
+[colors.palette]
+# The terminal palette: the colours apps in the windows get for the
+# terminal's default text and background, the cursor, and the 16 ANSI
+# colours (black, red ... bright_white). Each colour scheme brings its own
+# under [palette] in its file ("classic" has none). termos's own frames and
+# bars use the same 16 colours, so the whole screen matches. false lets
+# apps' colours through as the terminal shows them.
+enable = true
+# On a bare Linux console termos loads the palette's 16 colours into the
+# console itself (only for termos's own TTY, put back when termos quits);
+# the default text and background there are white and black. false leaves
+# the console's colours alone. In a terminal emulator with only 16 colours
+# the palette is not used.
+console = true
+# Any palette entry can also go here, and wins over the scheme's, e.g.:
+#   background = "#101010"
+#   red = "#ff5f5f"
+
 [launcher]
 # Leave out apps that are not installed, so one list works on every machine.
 hide_missing = true

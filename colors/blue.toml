@@ -54,3 +54,30 @@ notification_warning = { fg = "blue", bg = "red", bold = true, reverse = true } 
 notification_bar = { fg = "blue" }                             # the filled part of the volume bar
 selection = { reverse = true }                        # selected text
 search_match = { fg = "white", bg = "blue" }                 # the search match copy mode's cursor is on
+
+# The terminal palette: the colours apps inside the windows get when they
+# ask for the terminal's default text and background or one of the 16
+# ANSI colours (and termos's own frames and bars, which use the same 16).
+# Leave an entry out to keep the terminal's own colour, or turn the
+# palette off with `enable = false` under [colors.palette] in config.toml.
+# On a bare Linux console termos loads the 16 colours into the console.
+[palette]
+foreground = "#c8d3f5"
+background = "#0f1422"
+cursor = "#78a0f5"
+black = "#1c2336"
+red = "#f27a8a"
+green = "#98d07a"
+yellow = "#e6b86e"
+blue = "#78a0f5"
+magenta = "#c09cf2"
+cyan = "#78d0f0"
+white = "#b6c2e4"
+bright_black = "#4b587d"
+bright_red = "#ff9cac"
+bright_green = "#b9f27c"
+bright_yellow = "#ffd08a"
+bright_blue = "#a5c2ff"
+bright_magenta = "#d4b8ff"
+bright_cyan = "#a8e2ff"
+bright_white = "#eef2ff"

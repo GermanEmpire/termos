@@ -29,7 +29,7 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio::time::Instant;
 
 use crate::bar::{BarConfig, Module, Status};
-use crate::color::ColorDepth;
+use crate::color::{ColorDepth, PaletteMap};
 use crate::config::MAX_WORKSPACES;
 use crate::config::{Config, Theme, Wallpaper};
 use crate::console::ConsoleFont;
@@ -116,6 +116,8 @@ pub async fn run(
     let config_file = config_path.clone().or_else(Config::default_path);
     let menus = MenuConfig::from_config(&config, config_file, config_dir, depth);
     let theme = config.colors.fit(depth);
+    let on_vt = crate::console::is_virtual_console();
+    let palette = PaletteMap::new(&theme.palette, depth, on_vt);
     let (cols, rows) = terminal::size().context("reading the terminal size")?;
 
     let guard = HostGuard::enter(info)?;
@@ -171,7 +173,8 @@ pub async fn run(
         idle: Idle::new(config.idle.clone(), std::time::Instant::now()),
         can_suspend: false,
         can_blank: false,
-        on_vt: crate::console::is_virtual_console(),
+        on_vt,
+        palette: PaletteMap::off(),
         gpm: None,
         brightness_keys: None,
         sensitivity: Arc::new(AtomicU32::new(1.0f32.to_bits())),
@@ -185,6 +188,7 @@ pub async fn run(
         last_click: None,
         tx,
     };
+    app.set_palette(palette);
     app.apply_mouse();
     app.apply_brightness_keys();
     app.apply_idle();
@@ -488,6 +492,8 @@ struct App {
     /// termos runs on a Linux virtual console, where the mouse comes from
     /// gpm rather than the host terminal.
     on_vt: bool,
+    /// The terminal palette, fitted to the host.
+    palette: PaletteMap,
     /// Whether the gpm reader should be connected, once it was started.
     gpm: Option<Arc<AtomicBool>>,
     /// The brightness key watcher: whether it acts, and the backlight it
@@ -597,6 +603,19 @@ impl App {
         self.reload(false);
     }
 
+    /// Put a terminal palette in force: undo the old one's escape codes
+    /// on the host, send the new one's, and answer colour queries with it.
+    fn set_palette(&mut self, palette: PaletteMap) {
+        if palette == self.palette {
+            return;
+        }
+        self.to_host.extend_from_slice(self.palette.teardown());
+        self.to_host.extend_from_slice(palette.setup());
+        crate::host::set_palette_reset(palette.teardown());
+        palette.publish();
+        self.palette = palette;
+    }
+
     /// Reload the config; `quiet` leaves out the "config reloaded" popup
     /// (the settings menu shows the change itself). Errors always show.
     fn reload(&mut self, quiet: bool) {
@@ -635,6 +654,7 @@ impl App {
         self.menus = MenuConfig::from_config(&config, file, dir, self.depth);
         self.router = Router::new(config.keys);
         self.theme = config.colors.fit(self.depth);
+        self.set_palette(PaletteMap::new(&self.theme.palette, self.depth, self.on_vt));
         self.show_top = config.bar.show;
         self.show_bottom = config.desktop.bottom_bar;
         self.borders = Borders::pick(self.info.unicode, self.info.rounded, config.desktop.corners);
@@ -2174,6 +2194,8 @@ impl App {
             {
                 cell.modifier.toggle(Modifier::REVERSED);
             }
+            // The palette last, so it covers windows and chrome alike.
+            self.palette.apply(buf);
             if let Some((x, y, _)) = cursor {
                 frame.set_cursor_position(Position::new(x, y));
             }
@@ -2184,7 +2206,7 @@ impl App {
             popups: popup_rects,
         };
         if !self.to_host.is_empty() {
-            // OSC 52 for the host terminal's clipboard.
+            // OSC 52 for the host terminal's clipboard, and the palette.
             let out = host.backend_mut();
             out.write_all(&std::mem::take(&mut self.to_host))?;
             out.flush()?;

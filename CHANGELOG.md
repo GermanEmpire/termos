@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.5: terminal palette
+
+- **A terminal palette per colour scheme**: the colours apps in the
+  windows get for the terminal's default text and background, the
+  cursor, and the 16 ANSI colours now come from the colour scheme, so
+  shells, vim, htop and the rest match termos. Every built-in scheme but
+  `classic` has one under `[palette]` in its file (`foreground`,
+  `background`, `cursor`, `black` ... `white`, `bright_black` ...
+  `bright_white`); termos's own frames and bars use the same 16 colours.
+  Colours apps give as 256-palette numbers above 15 or as `#rrggbb` pass
+  through unchanged.
+- `[colors.palette]` in config.toml: `enable` (true; false lets apps'
+  colours through as the terminal shows them), `console` (true) and any
+  palette entry, which wins over the scheme's.
+- **On a bare Linux console** termos loads the palette's 16 colours into
+  the console itself (only its own TTY, put back when termos quits); the
+  default text and background follow white and black there. A terminal
+  emulator with only 16 colours keeps its own colours.
+- Apps that ask the terminal for its colours (OSC 4/10/11/12, e.g. vim
+  deciding between a light and dark background) get the palette's.
+- Settings menu: *Appearance* → *Terminal palette in windows* (on/off)
+  and *Edit the terminal palette* of the scheme in use; every scheme in
+  the scheme editor has a *Terminal palette* page to set each colour (a
+  base colour, `#rrggbb` or 0-255) or remove the palette. *Console (bare
+  TTY)* → *Console colours from the palette*.
+
 ## 0.3.4: bar click actions
 
 - **Click actions on the top bar**: every module has a `click` table

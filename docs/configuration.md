@@ -120,6 +120,33 @@ or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
 numbers 0-255, or `#rrggbb`; termos fits them to the terminal, so a bare
 Linux console gets the nearest of its 16 colours.
 [colors/classic.toml](../colors/classic.toml) describes each entry.
+
+### Terminal palette
+
+A scheme can also bring a terminal palette, under `[palette]` in its
+file: the colours apps in the windows get when they ask for the
+terminal's default text (`foreground`), `background`, the `cursor`, or one
+of the 16 ANSI colours (`black`, `red`, `green`, `yellow`, `blue`,
+`magenta`, `cyan`, `white`, and `bright_black` ... `bright_white`). That
+is what makes a shell prompt, `ls`, vim or htop match the scheme. termos's
+own chrome uses the same 16 colours, so the whole screen matches. An entry
+left out keeps the terminal's own colour; colours apps give as 256-palette
+numbers above 15 or as `#rrggbb` pass through. Every built-in scheme
+except `classic` has a palette.
+
+```toml
+[colors.palette]
+enable = true        # false: apps' colours pass through as the terminal shows them
+console = true       # bare Linux console: load the 16 colours into the console
+background = "#101010"   # any entry here wins over the scheme's
+```
+
+On a bare Linux console termos loads the 16 colours into the console
+itself (its own TTY only, put back when termos quits), so window contents
+and chrome change together; text and background there are the console's
+white on black. A terminal emulator with only 16 colours (no
+`256color` in `TERM`) keeps its own colours. Apps that ask the terminal
+for its colours (OSC 4/10/11/12) get the palette's.
 [config.example.toml](../config.example.toml) lists every setting with its
 default.
 
@@ -335,17 +362,19 @@ menu (`Ctrl-a p`), the help menu (`Ctrl-a ?`) and the settings menu
 `[settings]` take no `icons`).
 
 **Settings menu:** the settings people change most, in categories:
-Appearance (colour scheme, window corners, and a colour scheme editor:
+Appearance (colour scheme, window corners, the terminal palette on/off
+and its colours, and a colour scheme editor:
 make a new scheme as a copy of the one in use, or change any scheme's
 colours entry by entry, from the base colours or a typed `#rrggbb` or
-0-255, with bold and reversed; built-in schemes are saved to `colors/`
+0-255, with bold and reversed, and its terminal palette colour by
+colour; built-in schemes are saved to `colors/`
 when first changed and can be reset; your own schemes can be renamed or
 removed), Bars (the top bar, where
 each of its modules sits, the shortcut bar), Layout (layout of new
 workspaces, the master area's share, windows and side), Mouse (on/off,
 wheel lines, TTY pointer speed), Idle and suspend (display off, suspend,
 suspend on battery), Notifications (popups on/off, position) and Console
-(font size), Shortcuts (the prefix, toggle mode, and every command's
+(font size, console colours from the palette), Shortcuts (the prefix, toggle mode, and every command's
 keys: press a new key, add one, remove one, or back to the default; a
 key another command has is refused; and custom shortcuts, see below), Menus (width and height of all menus at once or of each menu: auto, a share of
 the screen or a number of cells; type your own such as `72` or `45%`),
