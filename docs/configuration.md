@@ -265,13 +265,14 @@ menu (`Ctrl-a p`), the help menu (`Ctrl-a ?`) and the settings menu
 `width`, `height`, `icons` and `colors` (see below; `[help]` and
 `[settings]` take no `icons`).
 
-**Settings menu:** the settings people change most, each with the value
-in force on the right: colour scheme, window corners, the top bar and
-where each of its modules sits, the shortcut bar, the layout of new
-workspaces and the master area (share, windows, side), mouse on/off,
-wheel lines and TTY pointer speed, display off and suspend times (on
-battery too), popups on/off and their position, and the console font
-size. Enter flips an on/off setting, or lists the choices of another
+**Settings menu:** the settings people change most, in categories:
+Appearance (colour scheme, window corners), Bars (the top bar, where
+each of its modules sits, the shortcut bar), Layout (layout of new
+workspaces, the master area's share, windows and side), Mouse (on/off,
+wheel lines, TTY pointer speed), Idle and suspend (display off, suspend,
+suspend on battery), Notifications (popups on/off, position) and Console
+(font size). Each setting shows the value in force on the right. Typing
+on the first page finds a setting in any category. Enter flips an on/off setting, or lists the choices of another
 (the one in use is marked); Esc or Backspace goes back a page. A change
 is written into the config file at once, keeping your comments and
 layout, and takes effect without a restart, like `reload_config`.

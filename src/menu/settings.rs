@@ -81,11 +81,62 @@ impl Edit {
     }
 }
 
+/// A group of settings, with a page of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    Appearance,
+    Bars,
+    Layout,
+    Mouse,
+    Idle,
+    Notifications,
+    Console,
+}
+
+impl Category {
+    pub const ALL: [Category; 7] = [
+        Category::Appearance,
+        Category::Bars,
+        Category::Layout,
+        Category::Mouse,
+        Category::Idle,
+        Category::Notifications,
+        Category::Console,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Category::Appearance => "Appearance",
+            Category::Bars => "Bars",
+            Category::Layout => "Layout",
+            Category::Mouse => "Mouse",
+            Category::Idle => "Idle and suspend",
+            Category::Notifications => "Notifications",
+            Category::Console => "Console (bare TTY)",
+        }
+    }
+
+    /// What is in it, for the main page.
+    fn about(self) -> &'static str {
+        match self {
+            Category::Appearance => "colour scheme, corners",
+            Category::Bars => "top bar, modules, shortcut bar",
+            Category::Layout => "layout, master area",
+            Category::Mouse => "mouse, wheel, speed",
+            Category::Idle => "display off, suspend",
+            Category::Notifications => "popups, position",
+            Category::Console => "font size",
+        }
+    }
+}
+
 /// A page of the settings menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
-    /// Every setting.
+    /// The categories.
     Main,
+    /// The settings in one category.
+    Category(Category),
     /// The choices for one setting.
     Choose(Setting),
     /// The top bar's modules, each with where it sits.
@@ -99,7 +150,9 @@ impl Page {
     pub fn back(self) -> Option<Page> {
         match self {
             Page::Main => None,
-            Page::Choose(_) | Page::Modules => Some(Page::Main),
+            Page::Category(_) => Some(Page::Main),
+            Page::Choose(s) => Some(Page::Category(s.category())),
+            Page::Modules => Some(Page::Category(Category::Bars)),
             Page::Module(_) => Some(Page::Modules),
         }
     }
@@ -225,6 +278,19 @@ fn speed(hundredths: i64) -> String {
 }
 
 impl Setting {
+    pub fn category(self) -> Category {
+        match self {
+            Setting::Scheme | Setting::Corners => Category::Appearance,
+            Setting::Layout | Setting::MasterRatio | Setting::Masters | Setting::MasterSide => {
+                Category::Layout
+            }
+            Setting::ScrollLines | Setting::Sensitivity => Category::Mouse,
+            Setting::DisplayOff | Setting::Suspend | Setting::SuspendOnBattery => Category::Idle,
+            Setting::PopupPosition => Category::Notifications,
+            Setting::FontSize => Category::Console,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Setting::Scheme => "Colour scheme",
@@ -368,7 +434,9 @@ pub fn schemes(dir: Option<&Path>) -> Vec<String> {
     out
 }
 
-fn rows(cx: &Context) -> Vec<Row> {
+/// Every line of every category, in order.
+fn rows(cx: &Context) -> Vec<(Category, Row)> {
+    use Category as C;
     let c = &cx.config;
     let toggle = |label, on, table, key| Row::Toggle {
         label,
@@ -377,29 +445,38 @@ fn rows(cx: &Context) -> Vec<Row> {
         key,
     };
     vec![
-        Row::Choose(Setting::Scheme),
-        Row::Choose(Setting::Corners),
-        toggle("Top bar", c.bar.show, "bar", "show"),
-        Row::Modules,
-        toggle(
-            "Shortcut bar",
-            c.desktop.bottom_bar,
-            "desktop",
-            "bottom_bar",
+        (C::Appearance, Row::Choose(Setting::Scheme)),
+        (C::Appearance, Row::Choose(Setting::Corners)),
+        (C::Bars, toggle("Top bar", c.bar.show, "bar", "show")),
+        (C::Bars, Row::Modules),
+        (
+            C::Bars,
+            toggle(
+                "Shortcut bar",
+                c.desktop.bottom_bar,
+                "desktop",
+                "bottom_bar",
+            ),
         ),
-        Row::Choose(Setting::Layout),
-        Row::Choose(Setting::MasterRatio),
-        Row::Choose(Setting::Masters),
-        Row::Choose(Setting::MasterSide),
-        toggle("Mouse", c.mouse.enable, "mouse", "enable"),
-        Row::Choose(Setting::ScrollLines),
-        Row::Choose(Setting::Sensitivity),
-        Row::Choose(Setting::DisplayOff),
-        Row::Choose(Setting::Suspend),
-        Row::Choose(Setting::SuspendOnBattery),
-        toggle("Popups", c.notifications.enable, "notifications", "enable"),
-        Row::Choose(Setting::PopupPosition),
-        Row::Choose(Setting::FontSize),
+        (C::Layout, Row::Choose(Setting::Layout)),
+        (C::Layout, Row::Choose(Setting::MasterRatio)),
+        (C::Layout, Row::Choose(Setting::Masters)),
+        (C::Layout, Row::Choose(Setting::MasterSide)),
+        (
+            C::Mouse,
+            toggle("Use the mouse", c.mouse.enable, "mouse", "enable"),
+        ),
+        (C::Mouse, Row::Choose(Setting::ScrollLines)),
+        (C::Mouse, Row::Choose(Setting::Sensitivity)),
+        (C::Idle, Row::Choose(Setting::DisplayOff)),
+        (C::Idle, Row::Choose(Setting::Suspend)),
+        (C::Idle, Row::Choose(Setting::SuspendOnBattery)),
+        (
+            C::Notifications,
+            toggle("Popups", c.notifications.enable, "notifications", "enable"),
+        ),
+        (C::Notifications, Row::Choose(Setting::PopupPosition)),
+        (C::Console, Row::Choose(Setting::FontSize)),
     ]
 }
 
@@ -483,6 +560,14 @@ fn settings(action: Action) -> MenuAction {
 pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
     let (title, items) = match page {
         Page::Main => ("Settings".to_string(), main_items(cx)),
+        Page::Category(cat) => (
+            format!("Settings: {}", cat.label()),
+            rows(cx)
+                .into_iter()
+                .filter(|(c, _)| *c == cat)
+                .map(|(c, row)| row_item(cx, c, row))
+                .collect(),
+        ),
         Page::Choose(setting) => {
             let now = setting.current(cx);
             let (table, key) = setting.place();
@@ -497,7 +582,7 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
                         detail,
                         settings(Action::Set {
                             edits: vec![edit],
-                            then: Page::Main,
+                            then: Page::Category(setting.category()),
                             pick: setting.label().into(),
                         }),
                     )
@@ -557,6 +642,7 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             Page::Choose(s) => Some(s.label().to_string()),
             Page::Modules => Some(MODULES_LABEL.to_string()),
             Page::Module(m) => Some(module_label(m)),
+            Page::Category(c) => Some(c.label().to_string()),
             Page::Main => None,
         };
         menu = menu.with_back(settings(Action::Open(back, label)));
@@ -567,38 +653,51 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
     menu
 }
 
+/// One setting's line, which comes back to its category's page.
+fn row_item(cx: &Context, cat: Category, row: Row) -> MenuItem {
+    match row {
+        Row::Toggle {
+            label,
+            on,
+            table,
+            key,
+        } => MenuItem::new(
+            label,
+            on_off(on),
+            settings(Action::Set {
+                edits: vec![Edit::set(table, key, Value::Bool(!on))],
+                then: Page::Category(cat),
+                pick: label.into(),
+            }),
+        ),
+        Row::Choose(setting) => MenuItem::new(
+            setting.label(),
+            setting.current(cx),
+            settings(Action::Open(Page::Choose(setting), None)),
+        ),
+        Row::Modules => {
+            let b = &cx.config.bar;
+            let n = b.left.len() + b.center.len() + b.right.len();
+            MenuItem::new(
+                MODULES_LABEL,
+                format!("{n} on"),
+                settings(Action::Open(Page::Modules, None)),
+            )
+        }
+    }
+}
+
+/// The main page: the categories, then the file. Every setting is there
+/// too, hidden until something is typed, so typing finds it directly.
 fn main_items(cx: &Context) -> Vec<MenuItem> {
-    let mut items: Vec<MenuItem> = rows(cx)
-        .into_iter()
-        .map(|row| match row {
-            Row::Toggle {
-                label,
-                on,
-                table,
-                key,
-            } => MenuItem::new(
-                label,
-                on_off(on),
-                settings(Action::Set {
-                    edits: vec![Edit::set(table, key, Value::Bool(!on))],
-                    then: Page::Main,
-                    pick: label.into(),
-                }),
-            ),
-            Row::Choose(setting) => MenuItem::new(
-                setting.label(),
-                setting.current(cx),
-                settings(Action::Open(Page::Choose(setting), None)),
-            ),
-            Row::Modules => {
-                let b = &cx.config.bar;
-                let n = b.left.len() + b.center.len() + b.right.len();
-                MenuItem::new(
-                    MODULES_LABEL,
-                    format!("{n} on"),
-                    settings(Action::Open(Page::Modules, None)),
-                )
-            }
+    let mut items: Vec<MenuItem> = Category::ALL
+        .iter()
+        .map(|&c| {
+            MenuItem::new(
+                c.label(),
+                c.about(),
+                settings(Action::Open(Page::Category(c), None)),
+            )
         })
         .collect();
     if let Some(file) = &cx.file {
@@ -611,6 +710,11 @@ fn main_items(cx: &Context) -> Vec<MenuItem> {
         ));
     }
     items.push(MenuItem::new(RELOAD_LABEL, "", settings(Action::Reload)));
+    for (c, row) in rows(cx) {
+        let mut item = row_item(cx, c, row);
+        item.hidden = true;
+        items.push(item);
+    }
     items
 }
 
@@ -695,6 +799,7 @@ pub fn write(path: &Path, edits: &[Edit]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
     fn cx(text: &str) -> Context {
         Context {
@@ -778,26 +883,88 @@ mod tests {
     }
 
     #[test]
-    fn main_page_shows_values_and_toggles() {
+    fn main_page_lists_categories_and_finds_settings() {
+        let c = cx("");
+        let mut m = menu(&c, Page::Main, None);
+        let labels: Vec<_> = m.shown().map(|i| i.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Appearance",
+                "Bars",
+                "Layout",
+                "Mouse",
+                "Idle and suspend",
+                "Notifications",
+                "Console (bare TTY)",
+                EDIT_LABEL,
+                RELOAD_LABEL,
+            ]
+        );
+        assert_eq!(
+            row(&m, "Layout").action,
+            MenuAction::Settings(Action::Open(Page::Category(Category::Layout), None))
+        );
+        // Typing finds a setting inside a category.
+        for ch in "suspend on".chars() {
+            m.key(&KeyEvent::from(KeyCode::Char(ch)));
+        }
+        assert_eq!(m.selected().unwrap().label, "Suspend on battery after");
+    }
+
+    #[test]
+    fn category_pages_show_values_and_toggles() {
         let c = cx(
             "[desktop]\ncorners = \"square\"\n[mouse]\nenable = false\nsensitivity = 1.5\n[idle]\nsuspend = 120\n",
         );
-        let m = menu(&c, Page::Main, None);
+        let m = menu(&c, Page::Category(Category::Appearance), None);
         assert_eq!(row(&m, "Window corners").detail, "square");
-        assert_eq!(row(&m, "Mouse").detail, "off");
-        assert_eq!(row(&m, "Mouse speed on a bare TTY").detail, "1.5x");
-        assert_eq!(row(&m, "Suspend after").detail, "2 hours");
-        assert_eq!(row(&m, "Suspend on battery after").detail, "15 minutes");
         assert_eq!(row(&m, "Colour scheme").detail, "default");
+        assert_eq!(m.shown().count(), 2);
+        let m = menu(&c, Page::Category(Category::Mouse), None);
+        assert_eq!(row(&m, "Use the mouse").detail, "off");
+        assert_eq!(row(&m, "Mouse speed on a bare TTY").detail, "1.5x");
         assert_eq!(
-            row(&m, "Mouse").action,
+            row(&m, "Use the mouse").action,
             MenuAction::Settings(Action::Set {
                 edits: vec![Edit::set("mouse", "enable", Value::Bool(true))],
-                then: Page::Main,
-                pick: "Mouse".into(),
+                then: Page::Category(Category::Mouse),
+                pick: "Use the mouse".into(),
             })
         );
-        assert!(m.shown().any(|i| i.label == EDIT_LABEL));
+        let m = menu(&c, Page::Category(Category::Idle), None);
+        assert_eq!(row(&m, "Suspend after").detail, "2 hours");
+        assert_eq!(row(&m, "Suspend on battery after").detail, "15 minutes");
+        // Every setting is in exactly one category, and each has some.
+        let all = rows(&c);
+        for cat in Category::ALL {
+            assert!(all.iter().any(|(c, _)| *c == cat), "{cat:?} is empty");
+        }
+    }
+
+    #[test]
+    fn esc_goes_back_through_the_pages() {
+        let c = cx("");
+        assert_eq!(
+            Page::Choose(Setting::Suspend).back(),
+            Some(Page::Category(Category::Idle))
+        );
+        assert_eq!(Page::Modules.back(), Some(Page::Category(Category::Bars)));
+        assert_eq!(Page::Module(Module::Clock).back(), Some(Page::Modules));
+        assert_eq!(Page::Category(Category::Bars).back(), Some(Page::Main));
+        let mut m = menu(&c, Page::Choose(Setting::Suspend), None);
+        assert_eq!(
+            m.key(&KeyEvent::from(KeyCode::Esc)),
+            super::super::Outcome::Run(MenuAction::Settings(Action::Open(
+                Page::Category(Category::Idle),
+                Some("Suspend after".into())
+            )))
+        );
+        let mut m = menu(&c, Page::Main, None);
+        assert_eq!(
+            m.key(&KeyEvent::from(KeyCode::Esc)),
+            super::super::Outcome::Close
+        );
     }
 
     #[test]

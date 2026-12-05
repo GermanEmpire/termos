@@ -2,13 +2,15 @@
 
 ## 0.3.2: settings menu
 
-- New settings menu, `Ctrl-a s`: colour scheme, window corners, the top
-  bar on/off and where each module sits (left, center, right or off),
-  the shortcut bar, the layout of new workspaces, the master area's
-  share, windows and side, mouse on/off, wheel lines and TTY pointer
-  speed, display off and suspend times (on battery too), popups on/off
-  and their position, and the console font size. Each line shows the
-  value in force.
+- New settings menu, `Ctrl-a s`, in categories: **Appearance** (colour
+  scheme, window corners), **Bars** (top bar on/off, where each module
+  sits: left, center, right or off, the shortcut bar), **Layout** (layout
+  of new workspaces, the master area's share, windows and side),
+  **Mouse** (on/off, wheel lines, TTY pointer speed), **Idle and
+  suspend** (display off, suspend, suspend on battery),
+  **Notifications** (popups on/off, position) and **Console** (font
+  size). Each setting shows the value in force. Typing on the first page
+  finds a setting in any category.
 - Enter flips an on/off setting or lists the choices of another (the one
   in use is marked); Esc or Backspace goes back a page.
 - A change is written into `config.toml` straight away, keeping your
