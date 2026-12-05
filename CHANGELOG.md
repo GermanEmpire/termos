@@ -11,7 +11,13 @@
   **Notifications** (popups on/off, position) and **Console** (font
   size). Each setting shows the value in force. Typing on the first page
   finds a setting in any category.
-- **Menu sizes** in the settings menu: the width and height of the
+- **Shortcuts** in the settings menu: the prefix, whether it turns
+  toggle mode on and off, and every command's keys (the help menu's
+  list). Pick one to press a new key for it, add another key, remove
+  one, or go back to the default. A key another command already has is
+  refused with a message saying which; the workspace keys stay in the
+  file.
+- **Menus** in the settings menu: the width and height of the
   launcher, windows, power, help and settings menus: auto (fit), a share
   of the screen (30% to 100%) or a number of cells, or type your own
   (`72`, `45%`).

@@ -17,9 +17,10 @@ use super::launcher::App;
 use super::size::Dim;
 use super::{Menu, MenuAction, MenuItem, MenuSize};
 use crate::bar::Module;
-use crate::config::{BUILTIN_SCHEMES, Config, Corners, DEFAULT_SCHEME};
+use crate::config::{BUILTIN_SCHEMES, Config, Corners, DEFAULT_SCHEME, Key};
 use crate::layout::{Arrange, MasterSide};
 use crate::notify::Position;
+use ratatui::crossterm::event::KeyEvent;
 
 /// The `[settings]` table: only the menu's look.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -108,12 +109,13 @@ pub enum Category {
     Idle,
     Notifications,
     Console,
+    Keys,
     Menus,
     Apps,
 }
 
 impl Category {
-    pub const ALL: [Category; 9] = [
+    pub const ALL: [Category; 10] = [
         Category::Appearance,
         Category::Bars,
         Category::Layout,
@@ -121,6 +123,7 @@ impl Category {
         Category::Idle,
         Category::Notifications,
         Category::Console,
+        Category::Keys,
         Category::Menus,
         Category::Apps,
     ];
@@ -134,7 +137,8 @@ impl Category {
             Category::Idle => "Idle and suspend",
             Category::Notifications => "Notifications",
             Category::Console => "Console (bare TTY)",
-            Category::Menus => "Menu sizes",
+            Category::Menus => "Menus",
+            Category::Keys => "Shortcuts",
             Category::Apps => "Launcher apps",
         }
     }
@@ -150,6 +154,7 @@ impl Category {
             Category::Notifications => "popups, position",
             Category::Console => "font size",
             Category::Menus => "width and height of each menu",
+            Category::Keys => "the prefix and every key after it",
             Category::Apps => "add, change, remove programs",
         }
     }
@@ -184,6 +189,11 @@ impl Field {
 /// A page of the settings menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
+    /// One shortcut (`[keys]` entry by name): set, add, remove keys.
+    Key(&'static str),
+    /// Waiting for a key press for this shortcut; `true` adds it to the
+    /// keys it has, `false` replaces them.
+    PressKey(&'static str, bool),
     /// One launcher app: its fields, move, remove.
     App(usize),
     /// Type one field of a launcher app.
@@ -212,6 +222,8 @@ impl Page {
             Page::App(_) | Page::AddName => Some(Page::Category(Category::Apps)),
             Page::AddCommand(_) => Some(Page::AddName),
             Page::Field(i, _) => Some(Page::App(*i)),
+            Page::Key(_) => Some(Page::Category(Category::Keys)),
+            Page::PressKey(name, _) => Some(Page::Key(name)),
             Page::Category(_) => Some(Page::Main),
             Page::Choose(s) => Some(Page::Category(s.category())),
             Page::Modules => Some(Page::Category(Category::Bars)),
@@ -234,6 +246,8 @@ pub enum Action {
     },
     /// Read the config file again (after editing it by hand).
     Reload,
+    /// Show this message in the menu (a key that can't be a shortcut).
+    Fail(String),
 }
 
 /// A setting with a list of choices.
@@ -720,6 +734,11 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
         Page::Field(i, field) => input_page(cx, *i, *field),
         Page::AddName => add_name_page(),
         Page::AddCommand(name) => add_command_page(cx, name),
+        Page::PressKey(name, add) => {
+            return base_menu(cx, press_key_title(name), Vec::new())
+                .with_capture("Press the new key (Esc cancels)", press_key(cx, name, *add))
+                .with_back(settings(Action::Open(Page::Key(name), None)));
+        }
         Page::Choose(setting @ Setting::Size(..)) => {
             let (title, items) = list_page(cx, &page);
             (title, items, Some(size_input(cx, *setting)))
@@ -734,12 +753,7 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
         (Page::Choose(s), None) => Some(s.current(cx)),
         _ => None,
     };
-    let mut menu = Menu::new(title, items)
-        .with_size(MenuSize {
-            width: cx.look.width,
-            height: cx.look.height,
-        })
-        .with_colors(cx.look.colors);
+    let mut menu = base_menu(cx, title, items);
     if let Some((prompt, text, typed)) = input {
         menu = menu.with_typed(typed).with_input(prompt, text);
     }
@@ -752,7 +766,8 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             Page::App(i) => app_name(cx, *i),
             Page::Field(_, f) => Some(f.label().to_string()),
             Page::AddName => Some(ADD_LABEL.to_string()),
-            Page::AddCommand(_) | Page::Main => None,
+            Page::Key(name) => Some(describe_key(name)),
+            Page::AddCommand(_) | Page::PressKey(..) | Page::Main => None,
         };
         menu = menu.with_back(settings(Action::Open(back, label)));
     }
@@ -760,6 +775,16 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
         menu.select_label(&pick);
     }
     menu
+}
+
+/// A menu with the settings menu's size and colours.
+fn base_menu(cx: &Context, title: String, items: Vec<MenuItem>) -> Menu {
+    Menu::new(title, items)
+        .with_size(MenuSize {
+            width: cx.look.width,
+            height: cx.look.height,
+        })
+        .with_colors(cx.look.colors)
 }
 
 /// What a text page asks for: the prompt, the text it starts with, and
@@ -775,6 +800,12 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
             apps_items(cx),
         ),
         Page::App(i) => app_page(cx, i),
+        Page::Category(Category::Keys) => (
+            format!("Settings: {}", Category::Keys.label()),
+            keys_items(cx),
+        ),
+        Page::Key(name) => key_page(cx, name),
+        Page::PressKey(..) => (String::new(), Vec::new()),
         Page::Field(..) | Page::AddName | Page::AddCommand(_) => (String::new(), Vec::new()),
         Page::Category(cat) => (
             format!("Settings: {}", cat.label()),
@@ -841,6 +872,177 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
                 .collect();
             (format!("Settings: {} module", module_label(m)), items)
         }
+    }
+}
+
+const PREFIX: &str = "prefix";
+const TOGGLES_LABEL: &str = "Prefix turns toggle mode on/off";
+
+/// What a shortcut does, as the help menu says it.
+fn describe_key(name: &str) -> String {
+    if name == PREFIX {
+        return "prefix: the key before every command".into();
+    }
+    let what = super::help::describe(name);
+    if what.is_empty() {
+        name.into()
+    } else {
+        what.into()
+    }
+}
+
+fn press_key_title(name: &str) -> String {
+    format!("Settings: key for {}", describe_key(name))
+}
+
+/// The keys of one shortcut, as written in the file.
+fn keys_of(cx: &Context, name: &str) -> Vec<String> {
+    let keys = &cx.config.keys;
+    if name == PREFIX {
+        return vec![keys.prefix.to_string()];
+    }
+    keys.bindings()
+        .into_iter()
+        .find(|(n, _, _)| *n == name)
+        .map(|(_, _, k)| k.iter().map(ToString::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// The shortcuts: the prefix, how it works, then every command (but the
+/// workspace keys, a list of nine that stays in the file).
+fn keys_items(cx: &Context) -> Vec<MenuItem> {
+    let toggles = cx.config.keys.prefix_toggles;
+    let mut items = vec![
+        MenuItem::new(
+            describe_key(PREFIX),
+            cx.config.keys.prefix.to_string(),
+            settings(Action::Open(Page::Key(PREFIX), None)),
+        ),
+        MenuItem::new(
+            TOGGLES_LABEL,
+            on_off(toggles),
+            settings(Action::Set {
+                edits: vec![Edit::set("keys", "prefix_toggles", Value::Bool(!toggles))],
+                then: Page::Category(Category::Keys),
+                pick: TOGGLES_LABEL.into(),
+            }),
+        ),
+    ];
+    for (name, _, keys) in cx.config.keys.bindings() {
+        if name == "workspaces" {
+            continue;
+        }
+        let detail = if keys.is_empty() {
+            "none".to_string()
+        } else {
+            keys.iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        items.push(MenuItem::new(
+            describe_key(name),
+            detail,
+            settings(Action::Open(Page::Key(name), None)),
+        ));
+    }
+    items
+}
+
+/// Write the keys of shortcut `name`; `None` puts back the default.
+fn set_keys(name: &'static str, keys: Option<Vec<String>>, pick: &str) -> MenuAction {
+    let value = keys.map(|k| {
+        if name == PREFIX {
+            Value::Str(k.into_iter().next().unwrap_or_default())
+        } else {
+            Value::List(k)
+        }
+    });
+    settings(Action::Set {
+        edits: vec![Edit {
+            table: "keys",
+            key: name,
+            value,
+        }],
+        then: Page::Key(name),
+        pick: pick.into(),
+    })
+}
+
+/// One shortcut: press a new key, add one, remove one, or the default.
+fn key_page(cx: &Context, name: &'static str) -> (String, Vec<MenuItem>) {
+    let keys = keys_of(cx, name);
+    let mut items = vec![MenuItem::new(
+        "Press a new key",
+        if name == PREFIX {
+            "instead of this one"
+        } else {
+            "instead of these"
+        },
+        settings(Action::Open(Page::PressKey(name, false), None)),
+    )];
+    if name != PREFIX {
+        items.push(MenuItem::new(
+            "Add another key",
+            "",
+            settings(Action::Open(Page::PressKey(name, true), None)),
+        ));
+        for key in &keys {
+            let rest: Vec<String> = keys.iter().filter(|k| *k != key).cloned().collect();
+            items.push(MenuItem::new(
+                format!("Remove {key}"),
+                if rest.is_empty() {
+                    "then no key does it"
+                } else {
+                    ""
+                },
+                set_keys(name, Some(rest), "Press a new key"),
+            ));
+        }
+    }
+    let default = {
+        let d = Config::default();
+        let cx = Context {
+            config: d,
+            ..Context::default()
+        };
+        keys_of(&cx, name).join(", ")
+    };
+    items.push(MenuItem::new(
+        "Back to the default",
+        if default.is_empty() {
+            "none".into()
+        } else {
+            default
+        },
+        set_keys(name, None, "Press a new key"),
+    ));
+    let now = if keys.is_empty() {
+        "none".into()
+    } else {
+        keys.join(", ")
+    };
+    (format!("Settings: {} ({now})", describe_key(name)), items)
+}
+
+/// What a key pressed for shortcut `name` does: replace its keys, or add
+/// to them. A key termos can't write down says so.
+fn press_key(
+    cx: &Context,
+    name: &'static str,
+    add: bool,
+) -> impl Fn(&KeyEvent) -> MenuAction + use<> {
+    let keys = keys_of(cx, name);
+    move |event: &KeyEvent| {
+        let text = Key::new(event.code, event.modifiers).to_string();
+        if Key::parse(&text).is_err() {
+            return settings(Action::Fail(format!("{text} can't be a shortcut")));
+        }
+        let mut new = if add { keys.clone() } else { Vec::new() };
+        if !new.contains(&text) {
+            new.push(text);
+        }
+        set_keys(name, Some(new), "Press a new key")
     }
 }
 
@@ -1429,8 +1631,9 @@ pub fn write(path: &Path, edits: &[Edit]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Outcome;
     use super::*;
-    use ratatui::crossterm::event::{KeyCode, KeyEvent};
+    use ratatui::crossterm::event::KeyCode;
 
     fn cx(text: &str) -> Context {
         Context {
@@ -1528,7 +1731,8 @@ mod tests {
                 "Idle and suspend",
                 "Notifications",
                 "Console (bare TTY)",
-                "Menu sizes",
+                "Shortcuts",
+                "Menus",
                 "Launcher apps",
                 EDIT_LABEL,
                 RELOAD_LABEL,
@@ -1570,7 +1774,10 @@ mod tests {
         assert_eq!(row(&m, "Suspend on battery after").detail, "15 minutes");
         // Every setting is in exactly one category, and each has some.
         let all = rows(&c);
-        for cat in Category::ALL.into_iter().filter(|c| *c != Category::Apps) {
+        for cat in Category::ALL
+            .into_iter()
+            .filter(|c| !matches!(c, Category::Apps | Category::Keys))
+        {
             assert!(all.iter().any(|(c, _)| *c == cat), "{cat:?} is empty");
         }
     }
@@ -1588,16 +1795,13 @@ mod tests {
         let mut m = menu(&c, Page::Choose(Setting::Suspend), None);
         assert_eq!(
             m.key(&KeyEvent::from(KeyCode::Esc)),
-            super::super::Outcome::Run(MenuAction::Settings(Action::Open(
+            Outcome::Run(MenuAction::Settings(Action::Open(
                 Page::Category(Category::Idle),
                 Some("Suspend after".into())
             )))
         );
         let mut m = menu(&c, Page::Main, None);
-        assert_eq!(
-            m.key(&KeyEvent::from(KeyCode::Esc)),
-            super::super::Outcome::Close
-        );
+        assert_eq!(m.key(&KeyEvent::from(KeyCode::Esc)), Outcome::Close);
     }
 
     fn apps_op(base: &[App], op: AppsOp) -> Edit {
@@ -1807,6 +2011,93 @@ mod tests {
                 then: Page::Category(Category::Menus),
                 pick: "Power menu width".into(),
             })
+        );
+    }
+
+    #[test]
+    fn shortcuts() {
+        use ratatui::crossterm::event::KeyModifiers;
+        let c = cx("[keys]\nclose = [\"q\", \"X\"]\nzoom = []\n");
+        let m = menu(&c, Page::Category(Category::Keys), None);
+        assert_eq!(
+            row(&m, "prefix: the key before every command").detail,
+            "Ctrl-a"
+        );
+        assert_eq!(row(&m, "close the focused window").detail, "q, X");
+        assert_eq!(row(&m, "zoom the focused window, or stop").detail, "none");
+        assert_eq!(row(&m, "settings menu").detail, "s");
+        assert!(!m.shown().any(|i| i.detail.contains("1, 2")));
+
+        let m = menu(&c, Page::Key("close"), None);
+        let labels: Vec<_> = m.shown().map(|i| i.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Press a new key",
+                "Add another key",
+                "Remove q",
+                "Remove X",
+                "Back to the default"
+            ]
+        );
+        assert_eq!(row(&m, "Back to the default").detail, "q");
+
+        // Pressing a key: Alt-x replaces, F5 is added.
+        let mut m = menu(&c, Page::PressKey("close", false), None);
+        let Outcome::Run(MenuAction::Settings(Action::Set { edits, .. })) =
+            m.key(&KeyEvent::new(KeyCode::Char('x'), KeyModifiers::ALT))
+        else {
+            panic!()
+        };
+        assert_eq!(
+            edits,
+            [Edit::set(
+                "keys",
+                "close",
+                Value::List(vec!["Alt-x".into()])
+            )]
+        );
+        let out = edit_text(crate::config::EXAMPLE, &edits).unwrap();
+        Config::parse(&out).unwrap();
+        let mut m = menu(&c, Page::PressKey("close", true), None);
+        let Outcome::Run(MenuAction::Settings(Action::Set { edits, .. })) =
+            m.key(&KeyEvent::from(KeyCode::F(5)))
+        else {
+            panic!()
+        };
+        assert_eq!(
+            edits,
+            [Edit::set(
+                "keys",
+                "close",
+                Value::List(vec!["q".into(), "X".into(), "F5".into()])
+            )]
+        );
+        // Esc cancels.
+        assert_eq!(
+            m.key(&KeyEvent::from(KeyCode::Esc)),
+            Outcome::Run(MenuAction::Settings(Action::Open(Page::Key("close"), None)))
+        );
+        // A key another command has is refused when written.
+        let mut m = menu(&c, Page::PressKey("close", false), None);
+        let Outcome::Run(MenuAction::Settings(Action::Set { edits, .. })) =
+            m.key(&KeyEvent::from(KeyCode::Char('z')))
+        else {
+            panic!()
+        };
+        let out = edit_text(crate::config::EXAMPLE, &edits).unwrap();
+        let err = Config::check_text(&out, None).unwrap_err().to_string();
+        assert!(err.contains("bound to both"), "{err}");
+        // The prefix is one key, written as a string.
+        let mut m = menu(&c, Page::PressKey(PREFIX, false), None);
+        let Outcome::Run(MenuAction::Settings(Action::Set { edits, .. })) =
+            m.key(&KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL))
+        else {
+            panic!()
+        };
+        assert_eq!(
+            edits,
+            [Edit::set("keys", "prefix", Value::Str("Ctrl-b".into()))]
         );
     }
 

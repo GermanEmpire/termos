@@ -29,7 +29,7 @@ impl Default for Help {
 }
 
 /// What each binding in the config does, by its name there.
-fn describe(name: &str) -> &'static str {
+pub fn describe(name: &str) -> &'static str {
     match name {
         "new_window" => "open a shell next to the focused window",
         "close" => "close the focused window",

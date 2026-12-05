@@ -1274,6 +1274,12 @@ impl App {
             settings::Action::Open(page, pick) => {
                 self.menu = Some(settings::menu(&self.menus.settings, page, pick.as_deref()));
             }
+            settings::Action::Fail(err) => {
+                if let Some(menu) = self.menu.as_mut() {
+                    menu.set_error(err);
+                }
+                let _ = host.backend_mut().write_all(b"\x07");
+            }
             settings::Action::Reload => {
                 self.menu = None;
                 self.reload_config();

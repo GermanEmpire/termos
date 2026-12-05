@@ -191,6 +191,17 @@ pub struct TypedItem(std::rc::Rc<MakeItem>);
 /// What a [`TypedItem`] calls with the typed text.
 pub type MakeItem = dyn Fn(&str) -> Option<MenuItem>;
 
+/// Takes the next key press instead of the filter (to set a shortcut):
+/// the action to run for that key.
+#[derive(Clone)]
+pub struct Capture(std::rc::Rc<dyn Fn(&KeyEvent) -> MenuAction>);
+
+impl std::fmt::Debug for Capture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Capture")
+    }
+}
+
 impl std::fmt::Debug for TypedItem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("TypedItem")
@@ -207,6 +218,8 @@ pub struct Menu {
     typed: Option<TypedItem>,
     /// The words before the typed text: "Search: ", or what to type.
     prompt: String,
+    /// Every key but Esc goes here instead.
+    capture: Option<Capture>,
     /// What Esc does instead of closing the menu (go back a page).
     back: Option<MenuAction>,
     filter: String,
@@ -238,6 +251,7 @@ impl Menu {
             colors: MenuColors::default(),
             typed: None,
             prompt: "Search: ".into(),
+            capture: None,
             back: None,
             filter: String::new(),
             typed_item: None,
@@ -292,6 +306,18 @@ impl Menu {
     pub fn with_typed(mut self, typed: impl Fn(&str) -> Option<MenuItem> + 'static) -> Self {
         self.typed = Some(TypedItem(std::rc::Rc::new(typed)));
         self.refilter();
+        self
+    }
+
+    /// Take the next key press (but Esc) and run what `capture` makes of
+    /// it; `prompt` says so on the filter line.
+    pub fn with_capture(
+        mut self,
+        prompt: impl Into<String>,
+        capture: impl Fn(&KeyEvent) -> MenuAction + 'static,
+    ) -> Self {
+        self.prompt = prompt.into();
+        self.capture = Some(Capture(std::rc::Rc::new(capture)));
         self
     }
 
@@ -380,6 +406,15 @@ impl Menu {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let page = self.rows.get().max(1) as isize;
+        if let Some(capture) = &self.capture {
+            if key.code == KeyCode::Esc && key.modifiers.is_empty() {
+                return match &self.back {
+                    Some(back) => Outcome::Run(back.clone()),
+                    None => Outcome::Close,
+                };
+            }
+            return Outcome::Run((capture.0)(key));
+        }
         if self.confirming {
             // `y` runs it; any other key says no.
             self.confirming = false;
@@ -716,6 +751,10 @@ pub fn draw(
         .set(Rect::new(inner.x, y, list_width, rows as u16));
 
     if menu.shown.is_empty() {
+        if menu.capture.is_some() {
+            // Waiting for a key: the prompt says it all.
+            return Some(cursor);
+        }
         let empty = Line::from(Span::styled(
             " nothing matches",
             theme.menu.patch(theme.menu_detail),
