@@ -7,8 +7,8 @@
   `dark-cyan` and `dark-gray`. Dark screen, grey bars, the colour on the
   focused frame, workspaces, mode indicator and menu titles. Only the 16
   named colours, so they look the same on a bare Linux console.
-  `dark-red` shows warnings in yellow, and `dark-gray` and
-  `dark-yellow` put black text on their coloured highlights.
+  `dark-red` shows warnings in yellow, and `dark-gray`,
+  `dark-yellow` and `dark-cyan` put black text on their coloured highlights.
 
 ## 0.3.2: settings menu
 
