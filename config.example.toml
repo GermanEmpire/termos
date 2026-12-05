@@ -379,6 +379,10 @@ windows = "w"
 # The help menu: every key binding above, with what it does. Type to find
 # a command or a key.
 help = "?"
+# The settings menu: colour scheme, corners, bars, layout, mouse, idle
+# times, popups, console font. A change is written into this file
+# (comments and all) and takes effect at once.
+settings = "s"
 
 # Copy mode: scroll the focused window's history and select text with the
 # keyboard (vi keys and arrows; Esc or q leaves, y or Enter copies; see
@@ -408,6 +412,19 @@ brightness_up = ">"
 brightness_down = "<"
 
 quit = "Q"                   # quit termos, closing every window
+
+# Your own shortcuts: a key (after the prefix, like the ones above) that
+# opens an app or runs a command. Each takes `key`, `command` (as in the
+# launcher; "" is your shell), `action` and an optional `name` for the
+# help menu. action: "window" (a new window, the default), "float" (a new
+# floating window) or "run" (in the background, no window). E.g.:
+#   custom = [
+#     { key = "b", command = "btop" },
+#     { key = "n", command = "nmtui", action = "float" },
+#     { key = "Alt-l", command = "loginctl lock-session", action = "run", name = "lock" },
+#   ]
+# The settings menu (Shortcuts) adds and changes them too.
+custom = []
 
 [colors]
 # The colour scheme: a file in the colors/ directory next to this file,
@@ -542,6 +559,14 @@ colors = {}
 [help]
 # The help menu (the `help` key) lists the keys above, so it only takes
 # its look here.
+width = "auto"
+height = "auto"
+colors = {}
+
+[settings]
+# The settings menu (the `settings` key) writes its changes into this
+# file, so it only takes its look here. Enter on an on/off setting flips
+# it, on another it lists the choices; Esc goes back a page.
 width = "auto"
 height = "auto"
 colors = {}

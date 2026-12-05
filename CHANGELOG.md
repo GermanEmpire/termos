@@ -1,5 +1,70 @@
 # Changelog
 
+## 0.3.2: settings menu
+
+- New settings menu, `Ctrl-a s`, in categories: **Appearance** (colour
+  scheme, window corners), **Bars** (top bar on/off, where each module
+  sits: left, center, right or off, the shortcut bar), **Layout** (layout
+  of new workspaces, the master area's share, windows and side),
+  **Mouse** (on/off, wheel lines, TTY pointer speed), **Idle and
+  suspend** (display off, suspend, suspend on battery),
+  **Notifications** (popups on/off, position) and **Console** (font
+  size). Each setting shows the value in force. Typing on the first page
+  finds a setting in any category.
+- **Custom shortcuts**: `[keys] custom` binds your own keys (after the
+  prefix) to open an app in a new window, in a floating window, or to
+  run a command in the background:
+  `custom = [{ key = "b", command = "btop" }, { key = "Alt-l", command = "loginctl lock-session", action = "run" }]`.
+  They show in the help menu, and a key another command has is an error
+  as usual. In the settings menu, Shortcuts has *Add a custom shortcut*
+  (pick one of the launcher's apps or type a command, pick how it opens,
+  press the key), and each one
+  can get a new key, command or way to open, or be removed.
+- **Colour scheme editor** in the settings menu (Appearance, *Edit
+  colour schemes*): make a new scheme as a copy of the one in use (it is
+  saved to `colors/<name>.toml` and put in use), or pick any scheme to
+  change its colours. Each entry (border, bar, clock ...) has a text
+  colour and a background, picked from the 16 base colours, `default`
+  or "not set", or typed in as `#rrggbb` or a palette number 0-255, and
+  bold and reversed. Changes to the scheme in use show at once. A
+  built-in scheme is saved to `colors/` the first time it is changed;
+  the file keeps its comments.
+  Your own schemes can be renamed and removed (asks first); renaming or
+  removing the scheme in use updates `scheme` in the config (removing it
+  goes back to `default`). A changed built-in scheme can be reset to
+  termos's colours.
+- **Shortcuts** in the settings menu: the prefix, whether it turns
+  toggle mode on and off, and every command's keys (the help menu's
+  list). Pick one to press a new key for it, add another key, remove
+  one, or go back to the default. A key another command already has is
+  refused with a message saying which; the workspace keys stay in the
+  file.
+- **Menus** in the settings menu: the width and height of all menus at
+  once, or of the launcher, windows, power, help and settings menus one
+  by one: auto (fit), a share
+  of the screen (30% to 100%) or a number of cells, or type your own
+  (`72`, `45%`).
+- **Launcher apps** in the settings menu: *Add a program* asks for a
+  name, then a command, and adds it to `[launcher] apps` (it says when
+  the program is not installed). Pick an app to change its name, command
+  or description, open it floating, move it up or down, or remove it
+  (asks first). *Hide programs not installed* turns `hide_missing` on or
+  off. A config without an `apps` list gets the default list written out
+  first; `[[launcher.apps]]` tables work too.
+- Enter flips an on/off setting or lists the choices of another (the one
+  in use is marked); Esc or Backspace goes back a page.
+- A change is written into `config.toml` straight away, keeping your
+  comments, order and layout, and takes effect at once like
+  `reload_config`. termos checks the changed file first and writes
+  nothing if it would not load. A symlinked config is written where the
+  link points.
+- Everything else stays in the file: *Edit the config file* opens it in
+  `$VISUAL`, `$EDITOR` or nano in a new window, *Read the config file
+  again* puts your edits in force.
+- New key `settings` (default `s`, in the help menu) and a `[settings]`
+  table for the menu's `width`, `height` and `colors`. If your config
+  already binds `s` to something else, set `settings` to another key.
+
 ## 0.3.1: screen brightness
 
 - `Ctrl-a >` and `Ctrl-a <` make the screen brighter and darker by

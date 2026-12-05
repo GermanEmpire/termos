@@ -29,7 +29,7 @@ impl Default for Help {
 }
 
 /// What each binding in the config does, by its name there.
-fn describe(name: &str) -> &'static str {
+pub fn describe(name: &str) -> &'static str {
     match name {
         "new_window" => "open a shell next to the focused window",
         "close" => "close the focused window",
@@ -57,6 +57,7 @@ fn describe(name: &str) -> &'static str {
         "power" => "power menu",
         "windows" => "windows menu",
         "help" => "this list of keys",
+        "settings" => "settings menu",
         "copy_mode" => "copy mode: scroll back, select, copy",
         "paste" => "paste the clipboard",
         "redraw" => "draw the whole screen again",
@@ -101,6 +102,9 @@ pub fn menu(config: &Help, keys: &Keymap) -> Menu {
             workspaces.extend(bound.iter().map(|k| k.to_string()));
             continue;
         }
+        if name == "custom" {
+            continue;
+        }
         items.push(MenuItem::new(
             describe(name),
             join(bound),
@@ -117,6 +121,13 @@ pub fn menu(config: &Help, keys: &Keymap) -> Menu {
         items.push(MenuItem::new(
             label,
             workspaces.join(" "),
+            MenuAction::Close,
+        ));
+    }
+    for custom in &keys.custom {
+        items.push(MenuItem::new(
+            format!("{} ({})", custom.label(), custom.action.about()),
+            custom.key.to_string(),
             MenuAction::Close,
         ));
     }
