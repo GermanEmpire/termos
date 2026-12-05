@@ -266,7 +266,11 @@ menu (`Ctrl-a p`), the help menu (`Ctrl-a ?`) and the settings menu
 `[settings]` take no `icons`).
 
 **Settings menu:** the settings people change most, in categories:
-Appearance (colour scheme, window corners), Bars (the top bar, where
+Appearance (colour scheme, window corners, and a colour scheme editor:
+make a new scheme as a copy of the one in use, or change any scheme's
+colours entry by entry, from the base colours or a typed `#rrggbb` or
+0-255, with bold and reversed; built-in schemes are saved to `colors/`
+when first changed), Bars (the top bar, where
 each of its modules sits, the shortcut bar), Layout (layout of new
 workspaces, the master area's share, windows and side), Mouse (on/off,
 wheel lines, TTY pointer speed), Idle and suspend (display off, suspend,

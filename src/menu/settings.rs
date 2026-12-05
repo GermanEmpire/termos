@@ -62,12 +62,86 @@ pub enum Value {
     Hundredths(i64),
     Str(String),
     List(Vec<String>),
+    /// A colour entry: `{ fg = .., bg = .., bold = true, reverse = true }`
+    /// with only what is set.
+    Style(Spec),
     /// A change to a list of launcher apps (`[launcher] apps`). `base` is
     /// the list in force, written out first when the file has none.
     Apps {
         base: Vec<App>,
         op: AppsOp,
     },
+}
+
+/// A colour entry in a scheme file, as written.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Spec {
+    pub fg: Option<String>,
+    pub bg: Option<String>,
+    pub bold: bool,
+    pub reverse: bool,
+}
+
+impl Spec {
+    /// Read an entry: a colour (the text colour) or a table.
+    fn read(item: &Item) -> Self {
+        let text = |v: &TomlValue| match v {
+            TomlValue::String(s) => Some(s.value().clone()),
+            TomlValue::Integer(n) => Some(n.value().to_string()),
+            _ => None,
+        };
+        let mut spec = Spec::default();
+        if let Some(t) = item.as_table_like() {
+            spec.fg = t.get("fg").and_then(Item::as_value).and_then(text);
+            spec.bg = t.get("bg").and_then(Item::as_value).and_then(text);
+            spec.bold = t.get("bold").and_then(Item::as_bool).unwrap_or(false);
+            spec.reverse = t.get("reverse").and_then(Item::as_bool).unwrap_or(false);
+        } else if let Some(v) = item.as_value() {
+            spec.fg = text(v);
+        }
+        spec
+    }
+
+    /// In words: "cyan on blue, bold".
+    fn words(&self) -> String {
+        let mut out = match (&self.fg, &self.bg) {
+            (Some(fg), Some(bg)) => format!("{fg} on {bg}"),
+            (Some(fg), None) => fg.clone(),
+            (None, Some(bg)) => format!("on {bg}"),
+            (None, None) => String::new(),
+        };
+        for (on, word) in [(self.bold, "bold"), (self.reverse, "reversed")] {
+            if on {
+                if !out.is_empty() {
+                    out.push_str(", ");
+                }
+                out.push_str(word);
+            }
+        }
+        if out.is_empty() {
+            "not set".into()
+        } else {
+            out
+        }
+    }
+
+    fn to_toml(&self) -> TomlValue {
+        let mut t = toml_edit::InlineTable::new();
+        if let Some(fg) = &self.fg {
+            t.insert("fg", fg.as_str().into());
+        }
+        if let Some(bg) = &self.bg {
+            t.insert("bg", bg.as_str().into());
+        }
+        if self.bold {
+            t.insert("bold", true.into());
+        }
+        if self.reverse {
+            t.insert("reverse", true.into());
+        }
+        t.fmt();
+        TomlValue::InlineTable(t)
+    }
 }
 
 /// A change to the launcher's list of apps, by index.
@@ -90,7 +164,7 @@ pub struct Edit {
 }
 
 impl Edit {
-    fn set(table: &'static str, key: &'static str, value: Value) -> Self {
+    pub fn set(table: &'static str, key: &'static str, value: Value) -> Self {
         Self {
             table,
             key,
@@ -189,6 +263,16 @@ impl Field {
 /// A page of the settings menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
+    /// The colour schemes, to edit one or make a new one.
+    Schemes,
+    /// One colour scheme's entries.
+    Scheme(String),
+    /// One entry of a colour scheme.
+    Entry(String, String),
+    /// The text colour (`false`) or background (`true`) of an entry.
+    Color(String, String, bool),
+    /// Type the name of a new colour scheme.
+    NewScheme,
     /// One shortcut (`[keys]` entry by name): set, add, remove keys.
     Key(&'static str),
     /// Waiting for a key press for this shortcut; `true` adds it to the
@@ -223,6 +307,10 @@ impl Page {
             Page::AddCommand(_) => Some(Page::AddName),
             Page::Field(i, _) => Some(Page::App(*i)),
             Page::Key(_) => Some(Page::Category(Category::Keys)),
+            Page::Schemes => Some(Page::Category(Category::Appearance)),
+            Page::Scheme(_) | Page::NewScheme => Some(Page::Schemes),
+            Page::Entry(s, _) => Some(Page::Scheme(s.clone())),
+            Page::Color(s, e, _) => Some(Page::Entry(s.clone(), e.clone())),
             Page::PressKey(name, _) => Some(Page::Key(name)),
             Page::Category(_) => Some(Page::Main),
             Page::Choose(s) => Some(Page::Category(s.category())),
@@ -244,6 +332,17 @@ pub enum Action {
         then: Page,
         pick: String,
     },
+    /// Write these changes into colour scheme `scheme`'s file (made from
+    /// the built-in scheme of that name when there is none), put them in
+    /// force, and show `then`.
+    SetScheme {
+        scheme: String,
+        edits: Vec<Edit>,
+        then: Page,
+        pick: String,
+    },
+    /// Make colour scheme `to` as a copy of `from`, use it, and show it.
+    CopyScheme { from: String, to: String },
     /// Read the config file again (after editing it by hand).
     Reload,
     /// Show this message in the menu (a key that can't be a shortcut).
@@ -344,6 +443,8 @@ enum Row {
     Choose(Setting),
     /// Opens the bar modules page.
     Modules,
+    /// Opens the colour scheme editor.
+    Schemes,
 }
 
 /// A choice: its label, and the value it writes (`None`: take the key
@@ -650,6 +751,7 @@ fn rows(cx: &Context) -> Vec<(Category, Row)> {
     };
     let mut out = vec![
         (C::Appearance, Row::Choose(Setting::Scheme)),
+        (C::Appearance, Row::Schemes),
         (C::Appearance, Row::Choose(Setting::Corners)),
         (C::Bars, toggle("Top bar", c.bar.show, "bar", "show")),
         (C::Bars, Row::Modules),
@@ -772,6 +874,11 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
         Page::Field(i, field) => input_page(cx, *i, *field),
         Page::AddName => add_name_page(),
         Page::AddCommand(name) => add_command_page(cx, name),
+        Page::NewScheme => new_scheme_page(cx),
+        Page::Color(scheme, entry, bg) => {
+            let (title, items) = list_page(cx, &page);
+            (title, items, Some(color_input(cx, scheme, entry, *bg)))
+        }
         Page::PressKey(name, add) => {
             return base_menu(cx, press_key_title(name), Vec::new())
                 .with_capture("Press the new key (Esc cancels)", press_key(cx, name, *add))
@@ -789,6 +896,11 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
     let pick = match (&page, pick) {
         (_, Some(p)) => Some(p.to_string()),
         (Page::Choose(s), None) => Some(s.current(cx)),
+        (Page::Color(scheme, entry, bg), None) => {
+            let spec = scheme_spec(cx, scheme, entry);
+            let now = if *bg { spec.bg } else { spec.fg };
+            Some(now.unwrap_or_else(|| "not set".into()))
+        }
         _ => None,
     };
     let mut menu = base_menu(cx, title, items);
@@ -805,6 +917,11 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             Page::Field(_, f) => Some(f.label().to_string()),
             Page::AddName => Some(ADD_LABEL.to_string()),
             Page::Key(name) => Some(describe_key(name)),
+            Page::Schemes => Some(SCHEMES_LABEL.to_string()),
+            Page::Scheme(s) => Some(s.clone()),
+            Page::Entry(_, e) => Some(e.clone()),
+            Page::Color(_, _, bg) => Some(color_label(*bg).to_string()),
+            Page::NewScheme => Some(NEW_SCHEME_LABEL.to_string()),
             Page::AddCommand(_) | Page::PressKey(..) | Page::Main => None,
         };
         menu = menu.with_back(settings(Action::Open(back, label)));
@@ -843,6 +960,11 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
             keys_items(cx),
         ),
         Page::Key(name) => key_page(cx, name),
+        Page::Schemes => schemes_page(cx),
+        Page::Scheme(ref name) => scheme_page(cx, name),
+        Page::Entry(ref scheme, ref entry) => entry_page(cx, scheme, entry),
+        Page::Color(ref scheme, ref entry, bg) => color_page(cx, scheme, entry, bg),
+        Page::NewScheme => (String::new(), Vec::new()),
         Page::PressKey(..) => (String::new(), Vec::new()),
         Page::Field(..) | Page::AddName | Page::AddCommand(_) => (String::new(), Vec::new()),
         Page::Category(cat) => (
@@ -909,6 +1031,374 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
             (format!("Settings: {} module", module_label(m)), items)
         }
     }
+}
+
+const SCHEMES_LABEL: &str = "Edit colour schemes";
+const NEW_SCHEME_LABEL: &str = "New colour scheme";
+const USE_LABEL: &str = "Use this scheme";
+
+/// The colour entries a scheme has, with what each colours, in the order
+/// of the default scheme's file (its comments say what each is).
+fn entries() -> &'static [(String, String)] {
+    static ENTRIES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    ENTRIES.get_or_init(|| {
+        let doc: DocumentMut = BUILTIN_SCHEMES[0]
+            .1
+            .parse()
+            .expect("the default scheme parses");
+        doc.iter()
+            .map(|(key, item)| {
+                let about = item
+                    .as_value()
+                    .and_then(|v| v.decor().suffix())
+                    .and_then(|s| s.as_str())
+                    .map(|s| s.trim().trim_start_matches('#').trim().to_string())
+                    .unwrap_or_default();
+                (key.to_string(), about)
+            })
+            .collect()
+    })
+}
+
+fn entry_about(entry: &str) -> String {
+    entries()
+        .iter()
+        .find(|(n, _)| n == entry)
+        .map(|(_, a)| a.clone())
+        .unwrap_or_default()
+}
+
+/// A colour scheme's file, where termos looks for it.
+fn scheme_path(cx: &Context, name: &str) -> Option<PathBuf> {
+    let dir = cx.dir.as_deref()?;
+    Some(crate::config::schemes_dir(dir).join(format!("{name}.toml")))
+}
+
+fn builtin_scheme(name: &str) -> Option<&'static str> {
+    BUILTIN_SCHEMES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, t)| *t)
+}
+
+/// A colour scheme's text: its file, else the built-in one.
+fn scheme_text(cx: &Context, name: &str) -> Option<String> {
+    scheme_path(cx, name)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .or_else(|| builtin_scheme(name).map(str::to_string))
+}
+
+/// Every entry of a scheme as written (an entry the file leaves out has
+/// the default scheme's).
+fn scheme_specs(cx: &Context, name: &str) -> Vec<(String, Spec)> {
+    let doc: Option<DocumentMut> = scheme_text(cx, name).and_then(|t| t.parse().ok());
+    let default: DocumentMut = BUILTIN_SCHEMES[0]
+        .1
+        .parse()
+        .expect("the default scheme parses");
+    entries()
+        .iter()
+        .map(|(entry, _)| {
+            let item = doc
+                .as_ref()
+                .and_then(|d| d.get(entry))
+                .or_else(|| default.get(entry));
+            (entry.clone(), item.map(Spec::read).unwrap_or_default())
+        })
+        .collect()
+}
+
+fn scheme_spec(cx: &Context, scheme: &str, entry: &str) -> Spec {
+    scheme_specs(cx, scheme)
+        .into_iter()
+        .find(|(e, _)| e == entry)
+        .map(|(_, s)| s)
+        .unwrap_or_default()
+}
+
+fn in_use(cx: &Context) -> String {
+    Setting::Scheme.current(cx)
+}
+
+/// The schemes: make a new one, or pick one to edit.
+fn schemes_page(cx: &Context) -> (String, Vec<MenuItem>) {
+    let now = in_use(cx);
+    let mut items = vec![MenuItem::new(
+        NEW_SCHEME_LABEL,
+        format!("a copy of {now}"),
+        settings(Action::Open(Page::NewScheme, None)),
+    )];
+    if cx.dir.is_none() {
+        items.clear();
+    }
+    for name in schemes(cx.dir.as_deref()) {
+        let mut detail = String::new();
+        if name == now {
+            detail.push_str("in use");
+        }
+        let own = scheme_path(cx, &name).is_some_and(|p| p.exists());
+        if !own {
+            if !detail.is_empty() {
+                detail.push_str(", ");
+            }
+            detail.push_str("built in: saved to colors/ when changed");
+        }
+        items.push(MenuItem::new(
+            name.clone(),
+            detail,
+            settings(Action::Open(Page::Scheme(name), None)),
+        ));
+    }
+    (format!("Settings: {SCHEMES_LABEL}"), items)
+}
+
+/// One scheme: use it, then every colour entry.
+fn scheme_page(cx: &Context, name: &str) -> (String, Vec<MenuItem>) {
+    let mut items = Vec::new();
+    if in_use(cx) != name {
+        items.push(MenuItem::new(
+            USE_LABEL,
+            "changes show at once while it is in use",
+            settings(Action::Set {
+                edits: vec![Edit::set("colors", "scheme", Value::Str(name.into()))],
+                then: Page::Scheme(name.into()),
+                pick: USE_LABEL.into(),
+            }),
+        ));
+    }
+    if cx.dir.is_some() {
+        for (entry, spec) in scheme_specs(cx, name) {
+            items.push(MenuItem::new(
+                entry.clone(),
+                spec.words(),
+                settings(Action::Open(Page::Entry(name.into(), entry), None)),
+            ));
+        }
+    }
+    (format!("Settings: colour scheme {name}"), items)
+}
+
+fn color_label(bg: bool) -> &'static str {
+    if bg { "Background" } else { "Text colour" }
+}
+
+/// Write `spec` as `entry` of `scheme`, then show `then`.
+fn set_spec(scheme: &str, entry: &str, spec: Spec, then: Page, pick: &str) -> MenuAction {
+    // Entry names come from the default scheme, so they live as long as
+    // termos does.
+    let key = entries()
+        .iter()
+        .find(|(n, _)| n == entry)
+        .map_or("", |(n, _)| n.as_str());
+    settings(Action::SetScheme {
+        scheme: scheme.into(),
+        edits: vec![Edit::set("", key, Value::Style(spec))],
+        then,
+        pick: pick.into(),
+    })
+}
+
+/// One colour entry: its text colour, background, bold, reversed.
+fn entry_page(cx: &Context, scheme: &str, entry: &str) -> (String, Vec<MenuItem>) {
+    let spec = scheme_spec(cx, scheme, entry);
+    let here = Page::Entry(scheme.into(), entry.into());
+    let color = |bg: bool, now: &Option<String>| {
+        MenuItem::new(
+            color_label(bg),
+            now.clone().unwrap_or_else(|| "not set".into()),
+            settings(Action::Open(
+                Page::Color(scheme.into(), entry.into(), bg),
+                None,
+            )),
+        )
+    };
+    let toggle = |label: &str, on: bool, flip: fn(&mut Spec)| {
+        let mut new = spec.clone();
+        flip(&mut new);
+        MenuItem::new(
+            label,
+            on_off(on),
+            set_spec(scheme, entry, new, here.clone(), label),
+        )
+    };
+    let items = vec![
+        color(false, &spec.fg),
+        color(true, &spec.bg),
+        toggle("Bold", spec.bold, |s| s.bold = !s.bold),
+        toggle("Reversed", spec.reverse, |s| s.reverse = !s.reverse),
+    ];
+    let about = entry_about(entry);
+    let title = if about.is_empty() {
+        format!("Settings: {scheme}: {entry}")
+    } else {
+        format!("Settings: {scheme}: {entry} ({about})")
+    };
+    (title, items)
+}
+
+/// The base colours, as the scheme files name them.
+const BASE_COLORS: [&str; 17] = [
+    "default",
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "gray",
+    "dark-gray",
+    "light-red",
+    "light-green",
+    "light-yellow",
+    "light-blue",
+    "light-magenta",
+    "light-cyan",
+    "white",
+];
+
+/// Pick a text colour or background: not set, a base colour, or (typed)
+/// any other.
+fn color_page(cx: &Context, scheme: &str, entry: &str, bg: bool) -> (String, Vec<MenuItem>) {
+    let spec = scheme_spec(cx, scheme, entry);
+    let now = if bg { &spec.bg } else { &spec.fg };
+    let back = Page::Entry(scheme.into(), entry.into());
+    let label = color_label(bg);
+    let with = |c: Option<String>| {
+        let mut new = spec.clone();
+        if bg {
+            new.bg = c;
+        } else {
+            new.fg = c;
+        }
+        set_spec(scheme, entry, new, back.clone(), label)
+    };
+    let mut items = vec![MenuItem::new(
+        "not set",
+        if now.is_none() {
+            "in use".to_string()
+        } else {
+            "the colour underneath shows".to_string()
+        },
+        with(None),
+    )];
+    for c in BASE_COLORS {
+        let detail = match (now.as_deref() == Some(c), c) {
+            (true, _) => "in use",
+            (false, "default") => "the terminal's own colour",
+            _ => "",
+        };
+        items.push(MenuItem::new(c, detail, with(Some(c.into()))));
+    }
+    if let Some(c) = now
+        && !BASE_COLORS.contains(&c.as_str())
+    {
+        items.push(MenuItem::new(c.clone(), "in use", with(Some(c.clone()))));
+    }
+    (format!("Settings: {scheme}: {entry}: {label}"), items)
+}
+
+/// A colour typed in: `#rrggbb` or a palette number.
+fn color_input(cx: &Context, scheme: &str, entry: &str, bg: bool) -> Input {
+    let spec = scheme_spec(cx, scheme, entry);
+    let (scheme, entry) = (scheme.to_string(), entry.to_string());
+    let typed = move |text: &str| {
+        let custom = text.starts_with('#') || text.parse::<u8>().is_ok();
+        if !custom || crate::config::parse_color(text).is_err() {
+            return None;
+        }
+        let mut new = spec.clone();
+        if bg {
+            new.bg = Some(text.to_lowercase());
+        } else {
+            new.fg = Some(text.to_lowercase());
+        }
+        Some(MenuItem::new(
+            format!("Use {}", text.to_lowercase()),
+            "Enter",
+            set_spec(
+                &scheme,
+                &entry,
+                new,
+                Page::Entry(scheme.clone(), entry.clone()),
+                color_label(bg),
+            ),
+        ))
+    };
+    (
+        "Search, or type #rrggbb or 0-255:",
+        String::new(),
+        Box::new(typed),
+    )
+}
+
+/// Type a name for a new scheme, a copy of the one in use.
+fn new_scheme_page(cx: &Context) -> (String, Vec<MenuItem>, Option<Input>) {
+    let from = in_use(cx);
+    let taken = schemes(cx.dir.as_deref());
+    let typed = move |text: &str| {
+        let name = text.trim();
+        if name.is_empty() {
+            return None;
+        }
+        if name.contains(['/', '\\']) || name.starts_with('.') {
+            return Some(MenuItem::new(
+                "A name without / or a leading dot",
+                "",
+                settings(Action::Fail(format!("`{name}` can't be a scheme name"))),
+            ));
+        }
+        if taken.iter().any(|n| n == name) {
+            return Some(MenuItem::new(
+                format!("{name} is taken"),
+                "pick another name",
+                settings(Action::Fail(format!(
+                    "there is a scheme called {name} already"
+                ))),
+            ));
+        }
+        Some(MenuItem::new(
+            format!("Create {name} from {from}, and use it"),
+            "Enter",
+            settings(Action::CopyScheme {
+                from: from.clone(),
+                to: name.into(),
+            }),
+        ))
+    };
+    (
+        format!("Settings: {NEW_SCHEME_LABEL}"),
+        Vec::new(),
+        Some(("Name:", String::new(), Box::new(typed))),
+    )
+}
+
+/// Write `edits` into scheme `name`'s file, made from the built-in scheme
+/// of that name when there is none. The result must load.
+pub fn write_scheme(cx: &Context, name: &str, edits: &[Edit]) -> Result<(), String> {
+    let path = scheme_path(cx, name).ok_or("no config directory for colour schemes")?;
+    let fallback = builtin_scheme(name).map(str::to_string);
+    write_with(&path, fallback, edits, |text, _| {
+        crate::config::parse_scheme(text).map(|_| ())
+    })
+}
+
+/// Make scheme `to` as a copy of `from`'s text.
+pub fn copy_scheme(cx: &Context, from: &str, to: &str) -> Result<(), String> {
+    let text = scheme_text(cx, from).ok_or_else(|| format!("no colour scheme {from}"))?;
+    let path = scheme_path(cx, to).ok_or("no config directory for colour schemes")?;
+    if path.exists() {
+        return Err(format!("there is a scheme called {to} already"));
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
+    }
+    let text = text.replacen(
+        &format!("colour scheme \"{from}\""),
+        &format!("colour scheme \"{to}\" (made from \"{from}\")"),
+        1,
+    );
+    std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 const PREFIX: &str = "prefix";
@@ -1399,6 +1889,11 @@ fn row_item(cx: &Context, cat: Category, row: Row) -> MenuItem {
             setting.current(cx),
             settings(Action::Open(Page::Choose(setting), None)),
         ),
+        Row::Schemes => MenuItem::new(
+            SCHEMES_LABEL,
+            "change colours, make a new scheme",
+            settings(Action::Open(Page::Schemes, None)),
+        ),
         Row::Modules => {
             let b = &cx.config.bar;
             let n = b.left.len() + b.center.len() + b.right.len();
@@ -1455,6 +1950,7 @@ fn to_toml(value: &Value) -> TomlValue {
         Value::Bool(b) => (*b).into(),
         Value::Int(n) => (*n).into(),
         Value::Hundredths(n) => (*n as f64 / 100.0).into(),
+        Value::Style(spec) => spec.to_toml(),
         Value::Str(s) => s.as_str().into(),
         Value::List(list) => {
             let mut a = Array::new();
@@ -1619,7 +2115,7 @@ pub fn edit_text(text: &str, edits: &[Edit]) -> Result<String, String> {
         .map_err(|err: toml_edit::TomlError| err.message().to_string())?;
     for edit in edits {
         let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
-        for part in edit.table.split('.') {
+        for part in edit.table.split('.').filter(|p| !p.is_empty()) {
             let item = table.entry(part).or_insert_with(toml_edit::table);
             table = item
                 .as_table_like_mut()
@@ -1643,15 +2139,36 @@ pub fn edit_text(text: &str, edits: &[Edit]) -> Result<String, String> {
 /// when there is none). The result must load, or nothing is written.
 /// A symlinked file is written where the link points.
 pub fn write(path: &Path, edits: &[Edit]) -> Result<(), String> {
+    write_with(
+        path,
+        Some(crate::config::EXAMPLE.into()),
+        edits,
+        Config::check_text,
+    )
+}
+
+/// Write `edits` into the file at `path`, starting from `fallback` when
+/// there is none; `check` must pass on the result or nothing is written.
+fn write_with(
+    path: &Path,
+    fallback: Option<String>,
+    edits: &[Edit],
+    check: impl Fn(&str, Option<&Path>) -> anyhow::Result<()>,
+) -> Result<(), String> {
     let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => crate::config::EXAMPLE.into(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound && fallback.is_some() => {
+            fallback.expect("checked")
+        }
         Err(err) => return Err(format!("cannot read {}: {err}", path.display())),
     };
     let new = edit_text(&text, edits)?;
     let dir = path.parent();
-    Config::check_text(&new, dir).map_err(|err| crate::config::one_line(&err))?;
+    check(&new, dir).map_err(|err| crate::config::one_line(&err))?;
+    if let Some(dir) = dir {
+        let _ = std::fs::create_dir_all(dir);
+    }
     let tmp = path.with_extension("toml.termos-new");
     let mode = std::fs::metadata(&path).ok().map(|m| m.permissions());
     std::fs::write(&tmp, new).map_err(|err| format!("cannot write {}: {err}", tmp.display()))?;
@@ -1792,7 +2309,8 @@ mod tests {
         let m = menu(&c, Page::Category(Category::Appearance), None);
         assert_eq!(row(&m, "Window corners").detail, "square");
         assert_eq!(row(&m, "Colour scheme").detail, "default");
-        assert_eq!(m.shown().count(), 2);
+        assert_eq!(m.shown().count(), 3);
+        assert!(m.shown().any(|i| i.label == SCHEMES_LABEL));
         let m = menu(&c, Page::Category(Category::Mouse), None);
         assert_eq!(row(&m, "Use the mouse").detail, "off");
         assert_eq!(row(&m, "Mouse speed on a bare TTY").detail, "1.5x");
@@ -2153,6 +2671,125 @@ mod tests {
             edits,
             [Edit::set("keys", "prefix", Value::Str("Ctrl-b".into()))]
         );
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("termos-settings-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn scheme_entries_come_from_the_default_scheme() {
+        let all = entries();
+        assert_eq!(all[0].0, "border");
+        assert_eq!(all[0].1, "unfocused window frames");
+        assert!(all.iter().any(|(n, _)| n == "brightness"));
+        let default: DocumentMut = BUILTIN_SCHEMES[0].1.parse().unwrap();
+        assert_eq!(all.len(), default.len());
+    }
+
+    #[test]
+    fn edit_a_built_in_scheme_and_make_a_new_one() {
+        let dir = temp_dir("schemes");
+        let c = Context {
+            config: Config::parse("[colors]\nscheme = \"blue\"\n").unwrap(),
+            file: Some(dir.join("config.toml")),
+            dir: Some(dir.clone()),
+            ..Context::default()
+        };
+        let m = menu(&c, Page::Schemes, None);
+        assert_eq!(m.shown().next().unwrap().label, NEW_SCHEME_LABEL);
+        assert!(row(&m, "blue").detail.starts_with("in use, built in"));
+
+        // The default scheme's border, as its file has it.
+        let m = menu(&c, Page::Scheme("default".into()), None);
+        assert_eq!(
+            row(&m, USE_LABEL).detail,
+            "changes show at once while it is in use"
+        );
+        assert_eq!(row(&m, "border").detail, "dark-gray");
+        assert_eq!(row(&m, "border_focused").detail, "cyan, bold");
+        let m = menu(
+            &c,
+            Page::Entry("default".into(), "border_focused".into()),
+            None,
+        );
+        assert_eq!(row(&m, "Text colour").detail, "cyan");
+        assert_eq!(row(&m, "Bold").detail, "on");
+        assert_eq!(row(&m, "Background").detail, "not set");
+
+        // Pick a base colour: the built-in scheme is saved to colors/.
+        let m = menu(
+            &c,
+            Page::Color("default".into(), "border".into(), false),
+            None,
+        );
+        assert_eq!(m.selected().unwrap().label, "dark-gray");
+        assert_eq!(row(&m, "dark-gray").detail, "in use");
+        let MenuAction::Settings(Action::SetScheme { scheme, edits, .. }) =
+            row(&m, "red").action.clone()
+        else {
+            panic!()
+        };
+        write_scheme(&c, &scheme, &edits).unwrap();
+        let text = std::fs::read_to_string(dir.join("colors/default.toml")).unwrap();
+        assert!(text.contains("border = { fg = \"red\" }"), "{text}");
+        assert!(text.contains("# unfocused window frames"));
+        assert!(text.starts_with("# termos colour scheme \"default\""));
+        assert_eq!(text.lines().count(), BUILTIN_SCHEMES[0].1.lines().count());
+
+        // A custom colour typed in.
+        let mut m = menu(&c, Page::Color("default".into(), "bar".into(), true), None);
+        for ch in "#FF8800".chars() {
+            m.key(&KeyEvent::from(KeyCode::Char(ch)));
+        }
+        let item = m.selected().unwrap();
+        assert_eq!(item.label, "Use #ff8800");
+        let MenuAction::Settings(Action::SetScheme { scheme, edits, .. }) = item.action.clone()
+        else {
+            panic!()
+        };
+        write_scheme(&c, &scheme, &edits).unwrap();
+        let patch = crate::config::parse_scheme(
+            &std::fs::read_to_string(dir.join("colors/default.toml")).unwrap(),
+        )
+        .unwrap();
+        assert!(patch.bar.is_some());
+        let mut m = menu(&c, Page::Color("default".into(), "bar".into(), true), None);
+        for ch in "#12".chars() {
+            m.key(&KeyEvent::from(KeyCode::Char(ch)));
+        }
+        assert!(m.shown().all(|i| !i.label.starts_with("Use")));
+
+        // A new scheme from the one in use.
+        let mut m = menu(&c, Page::NewScheme, None);
+        for ch in "mine".chars() {
+            m.key(&KeyEvent::from(KeyCode::Char(ch)));
+        }
+        assert_eq!(
+            m.selected().unwrap().action,
+            MenuAction::Settings(Action::CopyScheme {
+                from: "blue".into(),
+                to: "mine".into()
+            })
+        );
+        copy_scheme(&c, "blue", "mine").unwrap();
+        let text = std::fs::read_to_string(dir.join("colors/mine.toml")).unwrap();
+        assert!(
+            text.contains("\"mine\" (made from \"blue\")"),
+            "{}",
+            &text[..100]
+        );
+        assert!(copy_scheme(&c, "blue", "mine").is_err());
+        let mut m = menu(&c, Page::NewScheme, None);
+        for ch in "mine".chars() {
+            m.key(&KeyEvent::from(KeyCode::Char(ch)));
+        }
+        assert_eq!(m.selected().unwrap().label, "mine is taken");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

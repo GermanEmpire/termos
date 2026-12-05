@@ -1274,6 +1274,45 @@ impl App {
             settings::Action::Open(page, pick) => {
                 self.menu = Some(settings::menu(&self.menus.settings, page, pick.as_deref()));
             }
+            settings::Action::SetScheme {
+                scheme,
+                edits,
+                then,
+                pick,
+            } => {
+                if let Err(err) = settings::write_scheme(&self.menus.settings, &scheme, &edits) {
+                    if let Some(menu) = self.menu.as_mut() {
+                        menu.set_error(err);
+                    }
+                    let _ = host.backend_mut().write_all(b"\x07");
+                    return;
+                }
+                self.reload(true);
+                self.menu = Some(settings::menu(&self.menus.settings, then, Some(&pick)));
+            }
+            settings::Action::CopyScheme { from, to } => {
+                let made = settings::copy_scheme(&self.menus.settings, &from, &to).and_then(|()| {
+                    let edit =
+                        settings::Edit::set("colors", "scheme", settings::Value::Str(to.clone()));
+                    match &self.menus.settings.file {
+                        Some(file) => settings::write(file, &[edit]),
+                        None => Err("no config file".into()),
+                    }
+                });
+                if let Err(err) = made {
+                    if let Some(menu) = self.menu.as_mut() {
+                        menu.set_error(err);
+                    }
+                    let _ = host.backend_mut().write_all(b"\x07");
+                    return;
+                }
+                self.reload(true);
+                self.menu = Some(settings::menu(
+                    &self.menus.settings,
+                    settings::Page::Scheme(to),
+                    None,
+                ));
+            }
             settings::Action::Fail(err) => {
                 if let Some(menu) = self.menu.as_mut() {
                     menu.set_error(err);

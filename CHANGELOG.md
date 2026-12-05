@@ -11,6 +11,15 @@
   **Notifications** (popups on/off, position) and **Console** (font
   size). Each setting shows the value in force. Typing on the first page
   finds a setting in any category.
+- **Colour scheme editor** in the settings menu (Appearance, *Edit
+  colour schemes*): make a new scheme as a copy of the one in use (it is
+  saved to `colors/<name>.toml` and put in use), or pick any scheme to
+  change its colours. Each entry (border, bar, clock ...) has a text
+  colour and a background, picked from the 16 base colours, `default`
+  or "not set", or typed in as `#rrggbb` or a palette number 0-255, and
+  bold and reversed. Changes to the scheme in use show at once. A
+  built-in scheme is saved to `colors/` the first time it is changed;
+  the file keeps its comments.
 - **Shortcuts** in the settings menu: the prefix, whether it turns
   toggle mode on and off, and every command's keys (the help menu's
   list). Pick one to press a new key for it, add another key, remove
