@@ -185,7 +185,17 @@ pub enum Outcome {
 
 /// Makes an extra last item out of the typed text, such as "run what I
 /// typed". `None` when the text makes no item.
-pub type TypedItem = fn(&str) -> Option<MenuItem>;
+#[derive(Clone)]
+pub struct TypedItem(std::rc::Rc<MakeItem>);
+
+/// What a [`TypedItem`] calls with the typed text.
+pub type MakeItem = dyn Fn(&str) -> Option<MenuItem>;
+
+impl std::fmt::Debug for TypedItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TypedItem")
+    }
+}
 
 /// An open menu: its items, what is typed, and which item is picked.
 #[derive(Debug, Clone)]
@@ -195,6 +205,8 @@ pub struct Menu {
     size: MenuSize,
     colors: MenuColors,
     typed: Option<TypedItem>,
+    /// The words before the typed text: "Search: ", or what to type.
+    prompt: String,
     /// What Esc does instead of closing the menu (go back a page).
     back: Option<MenuAction>,
     filter: String,
@@ -225,6 +237,7 @@ impl Menu {
             size: MenuSize::default(),
             colors: MenuColors::default(),
             typed: None,
+            prompt: "Search: ".into(),
             back: None,
             filter: String::new(),
             typed_item: None,
@@ -276,8 +289,17 @@ impl Menu {
     }
 
     /// Offer an extra item made from the typed text, after the matches.
-    pub fn with_typed(mut self, typed: TypedItem) -> Self {
-        self.typed = Some(typed);
+    pub fn with_typed(mut self, typed: impl Fn(&str) -> Option<MenuItem> + 'static) -> Self {
+        self.typed = Some(TypedItem(std::rc::Rc::new(typed)));
+        self.refilter();
+        self
+    }
+
+    /// Ask for text: `prompt` instead of "Search: " in front of what is
+    /// typed, which starts as `text`.
+    pub fn with_input(mut self, prompt: impl Into<String>, text: impl Into<String>) -> Self {
+        self.prompt = format!("{} ", prompt.into().trim_end());
+        self.filter = text.into();
         self.refilter();
         self
     }
@@ -328,7 +350,7 @@ impl Menu {
         // Stable: equal scores keep the menu's own order.
         scored.sort_by_key(|&(s, _)| s);
         self.shown = scored.into_iter().map(|(_, i)| i).collect();
-        self.typed_item = self.typed.and_then(|f| f(self.filter.trim()));
+        self.typed_item = self.typed.as_ref().and_then(|f| (f.0)(self.filter.trim()));
         if self.typed_item.is_some() {
             self.shown.push(self.items.len());
         }
@@ -627,7 +649,7 @@ pub fn draw(
     }
 
     // The filter line: a prompt and what is typed, its end kept in view.
-    let prompt = "Search: ";
+    let prompt = menu.prompt.as_str();
     let room = inner.width.saturating_sub(text_width(prompt) + 1) as usize;
     let chars: Vec<char> = menu.filter.chars().collect();
     let visible: String = chars[chars.len().saturating_sub(room)..].iter().collect();

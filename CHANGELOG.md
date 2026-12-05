@@ -11,6 +11,13 @@
   **Notifications** (popups on/off, position) and **Console** (font
   size). Each setting shows the value in force. Typing on the first page
   finds a setting in any category.
+- **Launcher apps** in the settings menu: *Add a program* asks for a
+  name, then a command, and adds it to `[launcher] apps` (it says when
+  the program is not installed). Pick an app to change its name, command
+  or description, open it floating, move it up or down, or remove it
+  (asks first). *Hide programs not installed* turns `hide_missing` on or
+  off. A config without an `apps` list gets the default list written out
+  first; `[[launcher.apps]]` tables work too.
 - Enter flips an on/off setting or lists the choices of another (the one
   in use is marked); Esc or Backspace goes back a page.
 - A change is written into `config.toml` straight away, keeping your

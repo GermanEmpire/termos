@@ -271,7 +271,10 @@ each of its modules sits, the shortcut bar), Layout (layout of new
 workspaces, the master area's share, windows and side), Mouse (on/off,
 wheel lines, TTY pointer speed), Idle and suspend (display off, suspend,
 suspend on battery), Notifications (popups on/off, position) and Console
-(font size). Each setting shows the value in force on the right. Typing
+(font size), and Launcher apps: *Add a program* asks for a name and then
+a command and adds it to `[launcher] apps`; pick an app to change its
+name, command or description, open it floating, move it up or down, or
+remove it. Each setting shows the value in force on the right. Typing
 on the first page finds a setting in any category. Enter flips an on/off setting, or lists the choices of another
 (the one in use is marked); Esc or Backspace goes back a page. A change
 is written into the config file at once, keeping your comments and

@@ -13,6 +13,7 @@ use serde::Deserialize;
 use toml_edit::{Array, DocumentMut, Item, Value as TomlValue};
 
 use super::common::MenuColors;
+use super::launcher::App;
 use super::size::Dim;
 use super::{Menu, MenuAction, MenuItem, MenuSize};
 use crate::bar::Module;
@@ -60,6 +61,22 @@ pub enum Value {
     Hundredths(i64),
     Str(String),
     List(Vec<String>),
+    /// A change to a list of launcher apps (`[launcher] apps`). `base` is
+    /// the list in force, written out first when the file has none.
+    Apps {
+        base: Vec<App>,
+        op: AppsOp,
+    },
+}
+
+/// A change to the launcher's list of apps, by index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppsOp {
+    Push(App),
+    Remove(usize),
+    /// Set one field of one app (`None`: take it out).
+    Set(usize, &'static str, Option<Box<Value>>),
+    Swap(usize, usize),
 }
 
 /// One change to the config file: `key` in `[table]` (dotted for a
@@ -91,10 +108,11 @@ pub enum Category {
     Idle,
     Notifications,
     Console,
+    Apps,
 }
 
 impl Category {
-    pub const ALL: [Category; 7] = [
+    pub const ALL: [Category; 8] = [
         Category::Appearance,
         Category::Bars,
         Category::Layout,
@@ -102,6 +120,7 @@ impl Category {
         Category::Idle,
         Category::Notifications,
         Category::Console,
+        Category::Apps,
     ];
 
     pub fn label(self) -> &'static str {
@@ -113,6 +132,7 @@ impl Category {
             Category::Idle => "Idle and suspend",
             Category::Notifications => "Notifications",
             Category::Console => "Console (bare TTY)",
+            Category::Apps => "Launcher apps",
         }
     }
 
@@ -126,13 +146,48 @@ impl Category {
             Category::Idle => "display off, suspend",
             Category::Notifications => "popups, position",
             Category::Console => "font size",
+            Category::Apps => "add, change, remove programs",
+        }
+    }
+}
+
+/// A field of a launcher app, edited as text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Name,
+    Command,
+    Description,
+}
+
+impl Field {
+    fn label(self) -> &'static str {
+        match self {
+            Field::Name => "Name",
+            Field::Command => "Command",
+            Field::Description => "Description",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Field::Name => "name",
+            Field::Command => "command",
+            Field::Description => "description",
         }
     }
 }
 
 /// A page of the settings menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
+    /// One launcher app: its fields, move, remove.
+    App(usize),
+    /// Type one field of a launcher app.
+    Field(usize, Field),
+    /// Type a new app's name.
+    AddName,
+    /// Type the command of the new app with this name.
+    AddCommand(String),
     /// The categories.
     Main,
     /// The settings in one category.
@@ -147,9 +202,12 @@ pub enum Page {
 
 impl Page {
     /// The page Esc goes back to.
-    pub fn back(self) -> Option<Page> {
+    pub fn back(&self) -> Option<Page> {
         match self {
             Page::Main => None,
+            Page::App(_) | Page::AddName => Some(Page::Category(Category::Apps)),
+            Page::AddCommand(_) => Some(Page::AddName),
+            Page::Field(i, _) => Some(Page::App(*i)),
             Page::Category(_) => Some(Page::Main),
             Page::Choose(s) => Some(Page::Category(s.category())),
             Page::Modules => Some(Page::Category(Category::Bars)),
@@ -558,8 +616,62 @@ fn settings(action: Action) -> MenuAction {
 /// Build a page of the settings menu, with the item labelled `pick`
 /// picked.
 pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
-    let (title, items) = match page {
+    let (title, items, input) = match &page {
+        Page::Field(i, field) => input_page(cx, *i, *field),
+        Page::AddName => add_name_page(),
+        Page::AddCommand(name) => add_command_page(cx, name),
+        _ => {
+            let (title, items) = list_page(cx, &page);
+            (title, items, None)
+        }
+    };
+    let pick = match (&page, pick) {
+        (_, Some(p)) => Some(p.to_string()),
+        (Page::Choose(s), None) => Some(s.current(cx)),
+        _ => None,
+    };
+    let mut menu = Menu::new(title, items)
+        .with_size(MenuSize {
+            width: cx.look.width,
+            height: cx.look.height,
+        })
+        .with_colors(cx.look.colors);
+    if let Some((prompt, text, typed)) = input {
+        menu = menu.with_typed(typed).with_input(prompt, text);
+    }
+    if let Some(back) = page.back() {
+        let label = match &page {
+            Page::Choose(s) => Some(s.label().to_string()),
+            Page::Modules => Some(MODULES_LABEL.to_string()),
+            Page::Module(m) => Some(module_label(*m)),
+            Page::Category(c) => Some(c.label().to_string()),
+            Page::App(i) => app_name(cx, *i),
+            Page::Field(_, f) => Some(f.label().to_string()),
+            Page::AddName => Some(ADD_LABEL.to_string()),
+            Page::AddCommand(_) | Page::Main => None,
+        };
+        menu = menu.with_back(settings(Action::Open(back, label)));
+    }
+    if let Some(pick) = pick {
+        menu.select_label(&pick);
+    }
+    menu
+}
+
+/// What a text page asks for: the prompt, the text it starts with, and
+/// what makes the item to pick from what is typed.
+type Input = (&'static str, String, Box<dyn Fn(&str) -> Option<MenuItem>>);
+
+/// A page that is a list to pick from.
+fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
+    match *page {
         Page::Main => ("Settings".to_string(), main_items(cx)),
+        Page::Category(Category::Apps) => (
+            format!("Settings: {}", Category::Apps.label()),
+            apps_items(cx),
+        ),
+        Page::App(i) => app_page(cx, i),
+        Page::Field(..) | Page::AddName | Page::AddCommand(_) => (String::new(), Vec::new()),
         Page::Category(cat) => (
             format!("Settings: {}", cat.label()),
             rows(cx)
@@ -625,32 +737,279 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
                 .collect();
             (format!("Settings: {} module", module_label(m)), items)
         }
-    };
-    let pick = match (page, pick) {
-        (_, Some(p)) => Some(p.to_string()),
-        (Page::Choose(s), None) => Some(s.current(cx)),
-        _ => None,
-    };
-    let mut menu = Menu::new(title, items)
-        .with_size(MenuSize {
-            width: cx.look.width,
-            height: cx.look.height,
-        })
-        .with_colors(cx.look.colors);
-    if let Some(back) = page.back() {
-        let label = match page {
-            Page::Choose(s) => Some(s.label().to_string()),
-            Page::Modules => Some(MODULES_LABEL.to_string()),
-            Page::Module(m) => Some(module_label(m)),
-            Page::Category(c) => Some(c.label().to_string()),
-            Page::Main => None,
+    }
+}
+
+const ADD_LABEL: &str = "Add a program";
+const HIDE_LABEL: &str = "Hide programs not installed";
+
+fn apps(cx: &Context) -> &[App] {
+    &cx.config.launcher.apps
+}
+
+fn app_name(cx: &Context, i: usize) -> Option<String> {
+    apps(cx).get(i).map(|a| a.name.clone())
+}
+
+/// An app's command as one line ("" for the shell).
+fn command_line(app: &App) -> String {
+    app.command.join(" ")
+}
+
+/// Whether the program of a command is installed (the shell always is).
+fn is_installed(command: &[String]) -> bool {
+    command
+        .first()
+        .is_none_or(|program| super::launcher::installed(program, &super::launcher::path_dirs()))
+}
+
+fn apps_edit(cx: &Context, op: AppsOp) -> Edit {
+    Edit::set(
+        "launcher",
+        "apps",
+        Value::Apps {
+            base: apps(cx).to_vec(),
+            op,
+        },
+    )
+}
+
+/// The launcher apps page: add one, hide missing ones, then every app.
+fn apps_items(cx: &Context) -> Vec<MenuItem> {
+    let hide = cx.config.launcher.hide_missing;
+    let mut items = vec![
+        MenuItem::new(
+            ADD_LABEL,
+            "name, then command",
+            settings(Action::Open(Page::AddName, None)),
+        ),
+        MenuItem::new(
+            HIDE_LABEL,
+            on_off(hide),
+            settings(Action::Set {
+                edits: vec![Edit::set("launcher", "hide_missing", Value::Bool(!hide))],
+                then: Page::Category(Category::Apps),
+                pick: HIDE_LABEL.into(),
+            }),
+        ),
+    ];
+    for (i, app) in apps(cx).iter().enumerate() {
+        let mut detail = if app.command.is_empty() {
+            "your shell".to_string()
+        } else {
+            command_line(app)
         };
-        menu = menu.with_back(settings(Action::Open(back, label)));
+        if !is_installed(&app.command) {
+            detail.push_str(" (not installed)");
+        }
+        items.push(MenuItem::new(
+            app.name.clone(),
+            detail,
+            settings(Action::Open(Page::App(i), None)),
+        ));
     }
-    if let Some(pick) = pick {
-        menu.select_label(&pick);
+    items
+}
+
+/// One app: its fields, floating, move up and down, remove.
+fn app_page(cx: &Context, i: usize) -> (String, Vec<MenuItem>) {
+    let list = apps(cx);
+    let Some(app) = list.get(i) else {
+        return ("Settings: that app is gone".into(), Vec::new());
+    };
+    let open = |field: Field, detail: String| {
+        MenuItem::new(
+            field.label(),
+            detail,
+            settings(Action::Open(Page::Field(i, field), None)),
+        )
+    };
+    let set = |op: AppsOp, then: Page, pick: &str| {
+        settings(Action::Set {
+            edits: vec![apps_edit(cx, op)],
+            then,
+            pick: pick.into(),
+        })
+    };
+    let mut items = vec![
+        open(Field::Name, app.name.clone()),
+        open(
+            Field::Command,
+            if app.command.is_empty() {
+                "your shell".into()
+            } else {
+                command_line(app)
+            },
+        ),
+        open(
+            Field::Description,
+            if app.description.is_empty() {
+                "(shows the command)".into()
+            } else {
+                app.description.clone()
+            },
+        ),
+        MenuItem::new(
+            "Open floating",
+            on_off(app.float),
+            set(
+                AppsOp::Set(i, "float", Some(Box::new(Value::Bool(!app.float)))),
+                Page::App(i),
+                "Open floating",
+            ),
+        ),
+    ];
+    if i > 0 {
+        items.push(MenuItem::new(
+            "Move up",
+            format!("{} of {}", i, list.len()),
+            set(AppsOp::Swap(i, i - 1), Page::App(i - 1), "Move up"),
+        ));
     }
-    menu
+    if i + 1 < list.len() {
+        items.push(MenuItem::new(
+            "Move down",
+            format!("{} of {}", i + 2, list.len()),
+            set(AppsOp::Swap(i, i + 1), Page::App(i + 1), "Move down"),
+        ));
+    }
+    // After removing, the next app (or the one before) is picked.
+    let next = list
+        .get(i + 1)
+        .or_else(|| i.checked_sub(1).and_then(|j| list.get(j)))
+        .map_or(ADD_LABEL.to_string(), |a| a.name.clone());
+    let mut remove = MenuItem::new(
+        "Remove",
+        "from the launcher",
+        set(AppsOp::Remove(i), Page::Category(Category::Apps), &next),
+    );
+    remove.confirm = Some(format!("Remove {}?", app.name));
+    items.push(remove);
+    (format!("Settings: {}", app.name), items)
+}
+
+/// Type a new value for one field of app `i`.
+fn input_page(cx: &Context, i: usize, field: Field) -> (String, Vec<MenuItem>, Option<Input>) {
+    let Some(app) = apps(cx).get(i) else {
+        return ("Settings: that app is gone".into(), Vec::new(), None);
+    };
+    let now = match field {
+        Field::Name => app.name.clone(),
+        Field::Command => command_line(app),
+        Field::Description => app.description.clone(),
+    };
+    let base = apps(cx).to_vec();
+    let typed = move |text: &str| {
+        let (label, value) = match (field, text.is_empty()) {
+            (Field::Name, true) => return None,
+            (Field::Command, true) => (
+                "Save: your shell".to_string(),
+                Some(Value::Str(String::new())),
+            ),
+            (Field::Description, true) => {
+                ("Save: no description (shows the command)".to_string(), None)
+            }
+            (_, false) => (format!("Save: {text}"), Some(Value::Str(text.to_string()))),
+        };
+        let mut item = MenuItem::new(
+            label,
+            "Enter",
+            settings(Action::Set {
+                edits: vec![Edit::set(
+                    "launcher",
+                    "apps",
+                    Value::Apps {
+                        base: base.clone(),
+                        op: AppsOp::Set(i, field.key(), value.map(Box::new)),
+                    },
+                )],
+                then: Page::App(i),
+                pick: field.label().into(),
+            }),
+        );
+        if field == Field::Command && !is_installed(&super::common::split(text)) {
+            item.detail = "not installed".into();
+        }
+        Some(item)
+    };
+    let prompt = match field {
+        Field::Name => "Name:",
+        Field::Command => "Command:",
+        Field::Description => "Description:",
+    };
+    (
+        format!("Settings: {} of {}", field.label(), app.name),
+        Vec::new(),
+        Some((prompt, now, Box::new(typed))),
+    )
+}
+
+/// Type the name of a new app.
+fn add_name_page() -> (String, Vec<MenuItem>, Option<Input>) {
+    let typed = |text: &str| {
+        if text.is_empty() {
+            return None;
+        }
+        Some(MenuItem::new(
+            format!("Next: the command for {text}"),
+            "Enter",
+            settings(Action::Open(Page::AddCommand(text.to_string()), None)),
+        ))
+    };
+    (
+        format!("Settings: {ADD_LABEL}"),
+        Vec::new(),
+        Some(("Name:", String::new(), Box::new(typed))),
+    )
+}
+
+/// Type the command of a new app called `name`, and add it.
+fn add_command_page(cx: &Context, name: &str) -> (String, Vec<MenuItem>, Option<Input>) {
+    let base = apps(cx).to_vec();
+    let hide = cx.config.launcher.hide_missing;
+    let name = name.to_string();
+    let title = format!("Settings: add {name}");
+    let typed = move |text: &str| {
+        let command = super::common::split(text);
+        let mut item = MenuItem::new(
+            if command.is_empty() {
+                format!("Add {name}: a new shell")
+            } else {
+                format!("Add {name}: {text}")
+            },
+            "Enter",
+            settings(Action::Set {
+                edits: vec![Edit::set(
+                    "launcher",
+                    "apps",
+                    Value::Apps {
+                        base: base.clone(),
+                        op: AppsOp::Push(App {
+                            name: name.clone(),
+                            command: command.clone(),
+                            description: String::new(),
+                            float: false,
+                        }),
+                    },
+                )],
+                then: Page::Category(Category::Apps),
+                pick: name.clone(),
+            }),
+        );
+        if !is_installed(&command) {
+            item.detail = if hide {
+                "not installed: hidden in the launcher".into()
+            } else {
+                "not installed".into()
+            };
+        }
+        Some(item)
+    };
+    (
+        title,
+        Vec::new(),
+        Some(("Command:", String::new(), Box::new(typed))),
+    )
 }
 
 /// One setting's line, which comes back to its category's page.
@@ -710,8 +1069,16 @@ fn main_items(cx: &Context) -> Vec<MenuItem> {
         ));
     }
     items.push(MenuItem::new(RELOAD_LABEL, "", settings(Action::Reload)));
-    for (c, row) in rows(cx) {
-        let mut item = row_item(cx, c, row);
+    let mut hidden: Vec<MenuItem> = rows(cx)
+        .into_iter()
+        .map(|(c, row)| row_item(cx, c, row))
+        .collect();
+    hidden.push(MenuItem::new(
+        ADD_LABEL,
+        "to the launcher",
+        settings(Action::Open(Page::AddName, None)),
+    ));
+    for mut item in hidden {
         item.hidden = true;
         items.push(item);
     }
@@ -731,6 +1098,151 @@ fn to_toml(value: &Value) -> TomlValue {
             }
             TomlValue::Array(a)
         }
+        Value::Apps { base, .. } => {
+            // The whole list, one app per line, as the example file has it.
+            let mut a = Array::new();
+            for app in base {
+                let mut v = TomlValue::InlineTable(app_table(app));
+                v.decor_mut().set_prefix("\n  ");
+                a.push_formatted(v);
+            }
+            a.set_trailing_comma(true);
+            a.set_trailing("\n");
+            TomlValue::Array(a)
+        }
+    }
+}
+
+/// An app as written in the file: `{ name = "x", command = "y" }`, with
+/// `description` and `float` only when set.
+fn app_table(app: &App) -> toml_edit::InlineTable {
+    let mut t = toml_edit::InlineTable::new();
+    t.insert("name", app.name.as_str().into());
+    let spaced = app.command.iter().any(|a| a.contains(char::is_whitespace));
+    let command: TomlValue = if spaced {
+        let mut a = Array::new();
+        for arg in &app.command {
+            a.push(arg.as_str());
+        }
+        TomlValue::Array(a)
+    } else {
+        command_line(app).into()
+    };
+    t.insert("command", command);
+    if !app.description.is_empty() {
+        t.insert("description", app.description.as_str().into());
+    }
+    if app.float {
+        t.insert("float", true.into());
+    }
+    t.fmt();
+    t
+}
+
+/// Do `op` to the apps list in the file, an inline array or `[[...]]`
+/// tables.
+fn apply_apps(item: &mut Item, op: &AppsOp) -> Result<(), String> {
+    let bad = |i: usize| format!("the launcher has no app number {}", i + 1);
+    if let Some(list) = item.as_array_of_tables_mut() {
+        match op {
+            AppsOp::Push(app) => {
+                let mut t = toml_edit::Table::new();
+                for (k, v) in app_table(app).iter() {
+                    t.insert(k, Item::Value(v.clone()));
+                }
+                list.push(t);
+            }
+            AppsOp::Remove(i) => {
+                if *i >= list.len() {
+                    return Err(bad(*i));
+                }
+                list.remove(*i);
+            }
+            AppsOp::Set(i, key, value) => {
+                let t = list.get_mut(*i).ok_or_else(|| bad(*i))?;
+                set_key(t, key, value.as_deref());
+            }
+            AppsOp::Swap(i, j) => {
+                let a = list.get(*i).ok_or_else(|| bad(*i))?.clone();
+                let b = list.get(*j).ok_or_else(|| bad(*j))?.clone();
+                let (pa, pb) = (a.position(), b.position());
+                let mut a2 = b;
+                let mut b2 = a;
+                // Tables are written by position: keep each place's.
+                a2.set_position(pa);
+                b2.set_position(pb);
+                *list.get_mut(*i).expect("checked") = a2;
+                *list.get_mut(*j).expect("checked") = b2;
+            }
+        }
+        return Ok(());
+    }
+    let list = item
+        .as_array_mut()
+        .ok_or("[launcher] apps in the config file is not a list")?;
+    match op {
+        AppsOp::Push(app) => {
+            let mut v = TomlValue::InlineTable(app_table(app));
+            match list.iter().last() {
+                Some(last) => *v.decor_mut() = last.decor().clone(),
+                None => v.decor_mut().set_prefix("\n  "),
+            }
+            if list.is_empty() {
+                list.set_trailing_comma(true);
+                list.set_trailing("\n");
+            }
+            list.push_formatted(v);
+        }
+        AppsOp::Remove(i) => {
+            if *i >= list.len() {
+                return Err(bad(*i));
+            }
+            list.remove(*i);
+        }
+        AppsOp::Set(i, key, value) => {
+            let v = list.get_mut(*i).ok_or_else(|| bad(*i))?;
+            let t = v
+                .as_inline_table_mut()
+                .ok_or_else(|| format!("app number {} is not a table", i + 1))?;
+            set_key(t, key, value.as_deref());
+            // One line `{ a = 1, b = 2 }`: space it evenly again.
+            t.fmt();
+        }
+        AppsOp::Swap(i, j) => {
+            let a = list.get(*i).ok_or_else(|| bad(*i))?.clone();
+            let b = list.get(*j).ok_or_else(|| bad(*j))?.clone();
+            // The values change places; each place keeps its spacing.
+            let (da, db) = (a.decor().clone(), b.decor().clone());
+            let (mut a2, mut b2) = (b, a);
+            *a2.decor_mut() = da;
+            *b2.decor_mut() = db;
+            list.replace_formatted(*i, a2);
+            list.replace_formatted(*j, b2);
+        }
+    }
+    Ok(())
+}
+
+/// Set or take out `key` in a table, keeping its value's spacing.
+fn set_key(table: &mut dyn toml_edit::TableLike, key: &str, value: Option<&Value>) {
+    match value {
+        None => {
+            table.remove(key);
+        }
+        Some(value) => {
+            let mut new = to_toml(value);
+            match table.get_mut(key) {
+                Some(item) => {
+                    if let Some(old) = item.as_value() {
+                        *new.decor_mut() = old.decor().clone();
+                    }
+                    *item = Item::Value(new);
+                }
+                None => {
+                    table.insert(key, Item::Value(new));
+                }
+            }
+        }
     }
 }
 
@@ -749,23 +1261,14 @@ pub fn edit_text(text: &str, edits: &[Edit]) -> Result<String, String> {
                 .ok_or_else(|| format!("`{}` in the config file is not a table", edit.table))?;
         }
         match &edit.value {
-            None => {
-                table.remove(edit.key);
-            }
-            Some(value) => {
-                let mut new = to_toml(value);
-                match table.get_mut(edit.key) {
-                    Some(item) => {
-                        if let Some(old) = item.as_value() {
-                            *new.decor_mut() = old.decor().clone();
-                        }
-                        *item = Item::Value(new);
-                    }
-                    None => {
-                        table.insert(edit.key, Item::Value(new));
-                    }
+            Some(apps @ Value::Apps { op, .. }) => {
+                if table.get(edit.key).is_none() {
+                    // The defaults are in force: write them out first.
+                    table.insert(edit.key, Item::Value(to_toml(apps)));
                 }
+                apply_apps(table.get_mut(edit.key).expect("just made"), op)?;
             }
+            value => set_key(table, edit.key, value.as_ref()),
         }
     }
     Ok(doc.to_string())
@@ -897,6 +1400,7 @@ mod tests {
                 "Idle and suspend",
                 "Notifications",
                 "Console (bare TTY)",
+                "Launcher apps",
                 EDIT_LABEL,
                 RELOAD_LABEL,
             ]
@@ -937,7 +1441,7 @@ mod tests {
         assert_eq!(row(&m, "Suspend on battery after").detail, "15 minutes");
         // Every setting is in exactly one category, and each has some.
         let all = rows(&c);
-        for cat in Category::ALL {
+        for cat in Category::ALL.into_iter().filter(|c| *c != Category::Apps) {
             assert!(all.iter().any(|(c, _)| *c == cat), "{cat:?} is empty");
         }
     }
@@ -965,6 +1469,172 @@ mod tests {
             m.key(&KeyEvent::from(KeyCode::Esc)),
             super::super::Outcome::Close
         );
+    }
+
+    fn apps_op(base: &[App], op: AppsOp) -> Edit {
+        Edit::set(
+            "launcher",
+            "apps",
+            Value::Apps {
+                base: base.to_vec(),
+                op,
+            },
+        )
+    }
+
+    fn app(name: &str, command: &str) -> App {
+        App {
+            name: name.into(),
+            command: super::super::common::split(command),
+            description: String::new(),
+            float: false,
+        }
+    }
+
+    #[test]
+    fn apps_are_added_changed_moved_and_removed_in_place() {
+        let example = crate::config::EXAMPLE;
+        let base = Config::parse(example).unwrap().launcher.apps;
+        let n = base.len();
+        // Added at the end, on a line of its own like the others.
+        let out = edit_text(
+            example,
+            &[apps_op(
+                &base,
+                AppsOp::Push(app("Spotify", "spotify_player")),
+            )],
+        )
+        .unwrap();
+        assert!(out.contains(
+            "  { name = \"bc\", command = \"bc -l\", description = \"calculator\" },\n  { name = \"Spotify\", command = \"spotify_player\" },\n]"
+        ), "{out}");
+        let apps = Config::parse(&out).unwrap().launcher.apps;
+        assert_eq!(apps.len(), n + 1);
+        assert_eq!(apps[n], app("Spotify", "spotify_player"));
+        // Only that line is new.
+        assert_eq!(out.lines().count(), example.lines().count() + 1);
+
+        let out = edit_text(
+            example,
+            &[apps_op(
+                &base,
+                AppsOp::Set(1, "float", Some(Box::new(Value::Bool(true)))),
+            )],
+        )
+        .unwrap();
+        assert!(out.contains("{ name = \"htop\", command = \"htop\", description = \"processes\", float = true },"), "{out}");
+        let out = edit_text(
+            example,
+            &[apps_op(&base, AppsOp::Set(1, "description", None))],
+        )
+        .unwrap();
+        assert!(
+            out.contains("  { name = \"htop\", command = \"htop\" },\n"),
+            "{out}"
+        );
+
+        let out = edit_text(example, &[apps_op(&base, AppsOp::Swap(1, 2))]).unwrap();
+        let apps = Config::parse(&out).unwrap().launcher.apps;
+        assert_eq!(
+            (apps[1].name.as_str(), apps[2].name.as_str()),
+            ("btop", "htop")
+        );
+        assert_eq!(out.lines().count(), example.lines().count());
+
+        let out = edit_text(example, &[apps_op(&base, AppsOp::Remove(0))]).unwrap();
+        let apps = Config::parse(&out).unwrap().launcher.apps;
+        assert_eq!(apps.len(), n - 1);
+        assert_eq!(apps[0].name, "htop");
+        assert_eq!(out.lines().count(), example.lines().count() - 1);
+        assert!(edit_text(example, &[apps_op(&base, AppsOp::Remove(n))]).is_err());
+    }
+
+    #[test]
+    fn apps_without_a_list_in_the_file_start_from_the_defaults() {
+        let base = Config::parse("").unwrap().launcher.apps;
+        let out = edit_text(
+            "[launcher]\nhide_missing = false\n",
+            &[apps_op(&base, AppsOp::Push(app("x", "x -y")))],
+        )
+        .unwrap();
+        let apps = Config::parse(&out).unwrap().launcher.apps;
+        assert_eq!(apps.len(), base.len() + 1);
+        assert_eq!(apps[0], base[0]);
+        assert!(out.starts_with("[launcher]\nhide_missing = false\napps = [\n  { name = \"Shell\", command = \"\", description = \"a new shell\" },\n"), "{out}");
+    }
+
+    #[test]
+    fn apps_as_array_of_tables() {
+        let text = "[[launcher.apps]]\nname = \"a\"\ncommand = \"a\"\n\n[[launcher.apps]]\nname = \"b\"\ncommand = \"b\"\n";
+        let base = Config::parse(text).unwrap().launcher.apps;
+        let out = edit_text(text, &[apps_op(&base, AppsOp::Swap(0, 1))]).unwrap();
+        let names: Vec<_> = Config::parse(&out)
+            .unwrap()
+            .launcher
+            .apps
+            .into_iter()
+            .map(|a| a.name)
+            .collect();
+        assert_eq!(names, ["b", "a"]);
+        let out = edit_text(text, &[apps_op(&base, AppsOp::Push(app("c", "c")))]).unwrap();
+        assert_eq!(Config::parse(&out).unwrap().launcher.apps.len(), 3);
+    }
+
+    #[test]
+    fn add_a_program_pages() {
+        let c = cx(
+            "[launcher]\napps = [{ name = \"a\", command = \"sh\" }, { name = \"b\", command = \"sh\" }]\n",
+        );
+        let m = menu(&c, Page::Category(Category::Apps), None);
+        let labels: Vec<_> = m.shown().map(|i| i.label.as_str()).collect();
+        assert_eq!(labels, [ADD_LABEL, HIDE_LABEL, "a", "b"]);
+        // Name, then command, then it is added.
+        let mut m = menu(&c, Page::AddName, None);
+        assert!(m.selected().is_none());
+        for ch in "My app".chars() {
+            m.key(&KeyEvent::from(KeyCode::Char(ch)));
+        }
+        let next = m.selected().unwrap().action.clone();
+        assert_eq!(
+            next,
+            MenuAction::Settings(Action::Open(Page::AddCommand("My app".into()), None))
+        );
+        let mut m = menu(&c, Page::AddCommand("My app".into()), None);
+        for ch in "nosuchprogram --x".chars() {
+            m.key(&KeyEvent::from(KeyCode::Char(ch)));
+        }
+        let item = m.selected().unwrap();
+        assert_eq!(item.label, "Add My app: nosuchprogram --x");
+        assert_eq!(item.detail, "not installed: hidden in the launcher");
+        let MenuAction::Settings(Action::Set { edits, then, pick }) = &item.action else {
+            panic!("{:?}", item.action);
+        };
+        assert_eq!(
+            (then, pick.as_str()),
+            (&Page::Category(Category::Apps), "My app")
+        );
+        let out = edit_text("", edits).unwrap();
+        let apps = Config::parse(&out).unwrap().launcher.apps;
+        assert_eq!(apps.len(), 3);
+        assert_eq!(apps[2], app("My app", "nosuchprogram --x"));
+        // An app's page; editing a field starts from its value.
+        let m = menu(&c, Page::App(1), None);
+        let labels: Vec<_> = m.shown().map(|i| i.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Name",
+                "Command",
+                "Description",
+                "Open floating",
+                "Move up",
+                "Remove"
+            ]
+        );
+        assert!(m.shown().last().unwrap().confirm.is_some());
+        let m = menu(&c, Page::Field(0, Field::Command), None);
+        assert_eq!(m.filter(), "sh");
+        assert_eq!(m.selected().unwrap().label, "Save: sh");
     }
 
     #[test]
