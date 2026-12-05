@@ -17,7 +17,8 @@
   `custom = [{ key = "b", command = "btop" }, { key = "Alt-l", command = "loginctl lock-session", action = "run" }]`.
   They show in the help menu, and a key another command has is an error
   as usual. In the settings menu, Shortcuts has *Add a custom shortcut*
-  (type the command, pick how it opens, press the key), and each one
+  (pick one of the launcher's apps or type a command, pick how it opens,
+  press the key), and each one
   can get a new key, command or way to open, or be removed.
 - **Colour scheme editor** in the settings menu (Appearance, *Edit
   colour schemes*): make a new scheme as a copy of the one in use (it is
