@@ -271,7 +271,9 @@ each of its modules sits, the shortcut bar), Layout (layout of new
 workspaces, the master area's share, windows and side), Mouse (on/off,
 wheel lines, TTY pointer speed), Idle and suspend (display off, suspend,
 suspend on battery), Notifications (popups on/off, position) and Console
-(font size), and Launcher apps: *Add a program* asks for a name and then
+(font size), Menu sizes (width and height of each menu: auto, a share of
+the screen or a number of cells; type your own such as `72` or `45%`),
+and Launcher apps: *Add a program* asks for a name and then
 a command and adds it to `[launcher] apps`; pick an app to change its
 name, command or description, open it floating, move it up or down, or
 remove it. Each setting shows the value in force on the right. Typing

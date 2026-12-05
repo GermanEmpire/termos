@@ -108,11 +108,12 @@ pub enum Category {
     Idle,
     Notifications,
     Console,
+    Menus,
     Apps,
 }
 
 impl Category {
-    pub const ALL: [Category; 8] = [
+    pub const ALL: [Category; 9] = [
         Category::Appearance,
         Category::Bars,
         Category::Layout,
@@ -120,6 +121,7 @@ impl Category {
         Category::Idle,
         Category::Notifications,
         Category::Console,
+        Category::Menus,
         Category::Apps,
     ];
 
@@ -132,6 +134,7 @@ impl Category {
             Category::Idle => "Idle and suspend",
             Category::Notifications => "Notifications",
             Category::Console => "Console (bare TTY)",
+            Category::Menus => "Menu sizes",
             Category::Apps => "Launcher apps",
         }
     }
@@ -146,6 +149,7 @@ impl Category {
             Category::Idle => "display off, suspend",
             Category::Notifications => "popups, position",
             Category::Console => "font size",
+            Category::Menus => "width and height of each menu",
             Category::Apps => "add, change, remove programs",
         }
     }
@@ -248,6 +252,66 @@ pub enum Setting {
     SuspendOnBattery,
     PopupPosition,
     FontSize,
+    /// A menu's width (`false`) or height (`true`).
+    Size(MenuName, bool),
+}
+
+/// A menu whose size the settings menu sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuName {
+    Launcher,
+    Windows,
+    Power,
+    Help,
+    Settings,
+}
+
+impl MenuName {
+    const ALL: [MenuName; 5] = [
+        MenuName::Launcher,
+        MenuName::Windows,
+        MenuName::Power,
+        MenuName::Help,
+        MenuName::Settings,
+    ];
+
+    fn table(self) -> &'static str {
+        match self {
+            MenuName::Launcher => "launcher",
+            MenuName::Windows => "windows",
+            MenuName::Power => "power",
+            MenuName::Help => "help",
+            MenuName::Settings => "settings",
+        }
+    }
+
+    fn size(self, c: &Config) -> (Dim, Dim) {
+        match self {
+            MenuName::Launcher => (c.launcher.width, c.launcher.height),
+            MenuName::Windows => (c.windows.width, c.windows.height),
+            MenuName::Power => (c.power.width, c.power.height),
+            MenuName::Help => (c.help.width, c.help.height),
+            MenuName::Settings => (c.settings.width, c.settings.height),
+        }
+    }
+}
+
+/// A size as the choices word it.
+fn dim_word(d: Dim) -> String {
+    match d {
+        Dim::Auto => "auto (fit)".into(),
+        Dim::Percent(p) => format!("{p}% of the screen"),
+        Dim::Cells(n) => format!("{n} cells"),
+    }
+}
+
+/// A size as written in the file.
+fn dim_value(d: Dim) -> Value {
+    match d {
+        Dim::Auto => Value::Str("auto".into()),
+        Dim::Percent(p) => Value::Str(format!("{p}%")),
+        Dim::Cells(n) => Value::Int(n.into()),
+    }
 }
 
 /// One line on the main page.
@@ -346,6 +410,7 @@ impl Setting {
             Setting::DisplayOff | Setting::Suspend | Setting::SuspendOnBattery => Category::Idle,
             Setting::PopupPosition => Category::Notifications,
             Setting::FontSize => Category::Console,
+            Setting::Size(..) => Category::Menus,
         }
     }
 
@@ -364,6 +429,18 @@ impl Setting {
             Setting::SuspendOnBattery => "Suspend on battery after",
             Setting::PopupPosition => "Popup position",
             Setting::FontSize => "Console font size (TTY)",
+            Setting::Size(m, h) => match (m, h) {
+                (MenuName::Launcher, false) => "Launcher width",
+                (MenuName::Launcher, true) => "Launcher height",
+                (MenuName::Windows, false) => "Windows menu width",
+                (MenuName::Windows, true) => "Windows menu height",
+                (MenuName::Power, false) => "Power menu width",
+                (MenuName::Power, true) => "Power menu height",
+                (MenuName::Help, false) => "Help menu width",
+                (MenuName::Help, true) => "Help menu height",
+                (MenuName::Settings, false) => "Settings menu width",
+                (MenuName::Settings, true) => "Settings menu height",
+            },
         }
     }
 
@@ -382,6 +459,7 @@ impl Setting {
             Setting::SuspendOnBattery => ("idle", "suspend_on_battery"),
             Setting::PopupPosition => ("notifications", "position"),
             Setting::FontSize => ("console", "size"),
+            Setting::Size(m, h) => (m.table(), if h { "height" } else { "width" }),
         }
     }
 
@@ -420,6 +498,10 @@ impl Setting {
                 .map_or("top-right", |(_, n)| n)
                 .into(),
             Setting::FontSize => font_size(c.console.size),
+            Setting::Size(m, h) => {
+                let (w, ht) = m.size(c);
+                dim_word(if h { ht } else { w })
+            }
         }
     }
 
@@ -447,6 +529,18 @@ impl Setting {
             Setting::SuspendOnBattery => ints(&[0, 5, 10, 15, 20, 30, 60], |n| minutes(n as u32)),
             Setting::PopupPosition => POSITIONS.iter().map(|(_, n)| s(n)).collect(),
             Setting::FontSize => ints(&[0, 16, 20, 24, 28, 32], |n| font_size(n as u8)),
+            Setting::Size(_, h) => {
+                let cells: &[u16] = if h {
+                    &[10, 15, 20, 25, 30, 40]
+                } else {
+                    &[40, 50, 60, 80, 100, 120]
+                };
+                std::iter::once(Dim::Auto)
+                    .chain([30, 40, 50, 60, 70, 80, 90, 100].map(Dim::Percent))
+                    .chain(cells.iter().map(|&n| Dim::Cells(n)))
+                    .map(|d| (dim_word(d), Some(dim_value(d))))
+                    .collect()
+            }
         }
     }
 }
@@ -502,7 +596,7 @@ fn rows(cx: &Context) -> Vec<(Category, Row)> {
         table,
         key,
     };
-    vec![
+    let mut out = vec![
         (C::Appearance, Row::Choose(Setting::Scheme)),
         (C::Appearance, Row::Choose(Setting::Corners)),
         (C::Bars, toggle("Top bar", c.bar.show, "bar", "show")),
@@ -535,7 +629,13 @@ fn rows(cx: &Context) -> Vec<(Category, Row)> {
         ),
         (C::Notifications, Row::Choose(Setting::PopupPosition)),
         (C::Console, Row::Choose(Setting::FontSize)),
-    ]
+    ];
+    for m in MenuName::ALL {
+        for h in [false, true] {
+            out.push((C::Menus, Row::Choose(Setting::Size(m, h))));
+        }
+    }
+    out
 }
 
 const MODULES_LABEL: &str = "Top bar modules";
@@ -620,6 +720,10 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
         Page::Field(i, field) => input_page(cx, *i, *field),
         Page::AddName => add_name_page(),
         Page::AddCommand(name) => add_command_page(cx, name),
+        Page::Choose(setting @ Setting::Size(..)) => {
+            let (title, items) = list_page(cx, &page);
+            (title, items, Some(size_input(cx, *setting)))
+        }
         _ => {
             let (title, items) = list_page(cx, &page);
             (title, items, None)
@@ -886,6 +990,30 @@ fn app_page(cx: &Context, i: usize) -> (String, Vec<MenuItem>) {
     remove.confirm = Some(format!("Remove {}?", app.name));
     items.push(remove);
     (format!("Settings: {}", app.name), items)
+}
+
+/// A menu size page also takes a size typed in, such as 72 or 45%.
+fn size_input(cx: &Context, setting: Setting) -> Input {
+    let (table, key) = setting.place();
+    let words: Vec<String> = setting.choices(cx).into_iter().map(|(w, _)| w).collect();
+    let typed = move |text: &str| {
+        let dim = Dim::parse(text).ok().filter(|_| !text.is_empty())?;
+        let word = dim_word(dim);
+        if words.contains(&word) {
+            // It is listed already.
+            return None;
+        }
+        Some(MenuItem::new(
+            format!("Use {word}"),
+            "Enter",
+            settings(Action::Set {
+                edits: vec![Edit::set(table, key, dim_value(dim))],
+                then: Page::Category(Category::Menus),
+                pick: setting.label().into(),
+            }),
+        ))
+    };
+    ("Size (e.g. 72 or 45%):", String::new(), Box::new(typed))
 }
 
 /// Type a new value for one field of app `i`.
@@ -1400,6 +1528,7 @@ mod tests {
                 "Idle and suspend",
                 "Notifications",
                 "Console (bare TTY)",
+                "Menu sizes",
                 "Launcher apps",
                 EDIT_LABEL,
                 RELOAD_LABEL,
@@ -1635,6 +1764,50 @@ mod tests {
         let m = menu(&c, Page::Field(0, Field::Command), None);
         assert_eq!(m.filter(), "sh");
         assert_eq!(m.selected().unwrap().label, "Save: sh");
+    }
+
+    #[test]
+    fn menu_sizes() {
+        let c = cx("[launcher]\nwidth = \"60%\"\n[help]\nheight = 20\n");
+        let m = menu(&c, Page::Category(Category::Menus), None);
+        assert_eq!(m.shown().count(), 10);
+        assert_eq!(row(&m, "Launcher width").detail, "60% of the screen");
+        assert_eq!(row(&m, "Help menu height").detail, "20 cells");
+        assert_eq!(row(&m, "Settings menu width").detail, "auto (fit)");
+        // Every choice writes a size that loads.
+        for m in MenuName::ALL {
+            for h in [false, true] {
+                let setting = Setting::Size(m, h);
+                let (table, key) = setting.place();
+                for (word, value) in setting.choices(&c) {
+                    let out =
+                        edit_text(crate::config::EXAMPLE, &[Edit { table, key, value }]).unwrap();
+                    let config = Config::parse(&out).unwrap();
+                    let (w, ht) = m.size(&config);
+                    assert_eq!(dim_word(if h { ht } else { w }), word);
+                }
+            }
+        }
+        // A size typed in.
+        let mut m = menu(
+            &c,
+            Page::Choose(Setting::Size(MenuName::Power, false)),
+            None,
+        );
+        assert_eq!(m.selected().unwrap().label, "auto (fit)");
+        for ch in "72".chars() {
+            m.key(&KeyEvent::from(KeyCode::Char(ch)));
+        }
+        let item = m.shown().last().unwrap();
+        assert_eq!(item.label, "Use 72 cells");
+        assert_eq!(
+            item.action,
+            MenuAction::Settings(Action::Set {
+                edits: vec![Edit::set("power", "width", Value::Int(72))],
+                then: Page::Category(Category::Menus),
+                pick: "Power menu width".into(),
+            })
+        );
     }
 
     #[test]
