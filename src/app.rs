@@ -127,7 +127,14 @@ pub async fn run(
 
     let mut app = App {
         windows: HashMap::new(),
-        workspaces: vec![Workspace::default(); MAX_WORKSPACES],
+        workspaces: (0..MAX_WORKSPACES)
+            .map(|i| {
+                let mut ws = Workspace::default();
+                ws.configure(&config.layout, i);
+                ws
+            })
+            .collect(),
+        layouts: config.layout.clone(),
         current: 0,
         next_id: 1,
         area: Rect::default(),
@@ -409,6 +416,8 @@ struct App {
     workspaces: Vec<Workspace>,
     /// The index of the workspace on screen.
     current: usize,
+    /// `[layout]`: what the layout keys cycle through.
+    layouts: crate::layout::LayoutConfig,
     next_id: WindowId,
     /// The part of the host screen the windows tile.
     area: Rect,
@@ -613,6 +622,14 @@ impl App {
         self.borders = Borders::pick(self.info.unicode, self.info.rounded, config.desktop.corners);
         self.top_config = config.bar;
         self.notes.set_config(config.notifications.clone());
+        if config.layout != self.layouts {
+            // A changed [layout] table sets every workspace up again.
+            for (i, ws) in self.workspaces.iter_mut().enumerate() {
+                ws.configure(&config.layout, i);
+            }
+            self.layouts = config.layout.clone();
+            self.relayout();
+        }
         self.mouse = config.mouse.clone();
         self.apply_mouse();
         self.scrollback = config.scrollback.clone();
@@ -1055,6 +1072,19 @@ impl App {
                 self.relayout();
                 true
             }
+            Command::Layout { forward } => {
+                let area = self.area;
+                let layouts = self.layouts.clone();
+                let ok = self.ws_mut().cycle_arrange(&layouts, forward, area);
+                self.relayout();
+                ok
+            }
+            Command::Masters { more } => {
+                let area = self.area;
+                let ok = self.ws_mut().change_masters(more, area);
+                self.relayout();
+                ok
+            }
             Command::Move(dir) => {
                 let area = self.area;
                 let ok = self.ws_mut().move_dir(dir, area);
@@ -1402,6 +1432,15 @@ impl App {
             }
             BarHit::Module { side, index } => self.hits.modules[side].get(index).copied(),
         };
+        if module == Some(Module::Layout) {
+            let forward = match (click, wheel) {
+                (true, _) | (_, Some(true)) => true,
+                (_, Some(false)) => false,
+                _ => return false,
+            };
+            self.command(Command::Layout { forward }, host);
+            return true;
+        }
         if module == Some(Module::Volume) {
             let change = match (click, wheel) {
                 (true, _) => crate::bar::VolumeChange::Mute,
@@ -1765,6 +1804,7 @@ impl App {
         let mode_text = render::mode_label(self.router.mode(), &self.hints.prefix)
             .or_else(|| self.focused_in_copy().then(|| "COPY".to_string()))
             .filter(|_| self.menu.is_none());
+        let layout_text = layout_label(ws);
         let mut cursor = None;
         let mut bar_hits = Vec::new();
         let mut modules: [Vec<Module>; 3] = Default::default();
@@ -1846,6 +1886,7 @@ impl App {
                         Module::Mode => mode_text
                             .as_deref()
                             .map(|t| render::Segment::Text(t, theme.mode)),
+                        Module::Layout => Some(render::Segment::Text(&layout_text, theme.layout)),
                         Module::Clock => text(module, theme.clock),
                         Module::Cpu => text(module, theme.cpu),
                         Module::Temp => text(module, theme.temp),
@@ -2109,6 +2150,26 @@ fn spawn_signal_handlers(tx: &UnboundedSender<AppEvent>) -> Result<()> {
         });
     }
     Ok(())
+}
+
+/// The layout module's text: the arrangement's name; with monocle, which
+/// window of how many is showing; with master and stack, the number of
+/// masters when it is not one.
+fn layout_label(ws: &Workspace) -> String {
+    use crate::layout::Arrange;
+    let arrange = ws.arrange();
+    let tiled = ws.tiled_windows();
+    match arrange {
+        Arrange::Monocle if tiled.len() > 1 => {
+            let at = ws
+                .tiled_focus()
+                .and_then(|f| tiled.iter().position(|&w| w == f))
+                .map_or(0, |i| i + 1);
+            format!("monocle {at}/{}", tiled.len())
+        }
+        Arrange::Master if ws.masters() != 1 => format!("master {}", ws.masters()),
+        _ => arrange.name().to_string(),
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0: layouts
+
+- Every workspace has a layout of its own: **split** (the i3-style split
+  tree, as before), **master** (one big master window with the others
+  stacked beside it, as in dwm), **grid** (equal rows and columns) and
+  **monocle** (the focused window fills the screen; the focus and move
+  keys page through the others). Going back to split finds the split
+  tree as it was.
+- `Ctrl-a e` / `Ctrl-a E`: next / previous layout. A layout the windows
+  don't fit in is skipped.
+- Master layout: resize mode and dragging the edge between master and
+  stack set the master's share; `Ctrl-a .` / `Ctrl-a ,` put one window
+  more / fewer in the master area; `Ctrl-a v` turns it to the next side
+  (left, top, right, bottom).
+- New `[layout]` table: `default`, `cycle`, `master_ratio` (55 percent),
+  `masters` (1), `master_side` (left), and `[layout.workspaces]` for a
+  layout per workspace (`2 = "master"`).
+- New top bar module `layout`, on the left by default after the
+  workspaces: the layout's name (`monocle 2/5` shows which window of how
+  many; `master 2` the number of masters). Click it or turn the wheel on
+  it to change the layout. New colour `layout` in every scheme.
+- New keys `next_layout`, `prev_layout`, `more_masters`, `fewer_masters`
+  in the help menu and the shortcut bar.
+
 ## 0.2.0-beta.10: scrollback, copy and paste
 
 - Copy mode: `Ctrl-a [` (or `Ctrl-a PageUp`) moves a cursor through the

@@ -28,6 +28,38 @@ bottom_bar = true
 # frames are +-| anyway.
 corners = "rounded"
 
+[layout]
+# How a workspace lays out its tiled windows (floating windows always
+# float on top):
+#   "split"    each new window splits the focused one, i3-style; v flips a
+#              split between side by side and stacked, resize mode and the
+#              mouse move any edge
+#   "master"   one big master window, the others stacked beside it (as in
+#              dwm); resize mode or dragging the edge between them sets its
+#              share, more_masters / fewer_masters change how many windows
+#              share the master area, v turns it to the next side
+#   "grid"     equal rows and columns
+#   "monocle"  the focused window fills the screen; focus and move keys
+#              go to the next or previous window (the layout module shows
+#              which one of how many)
+# Every workspace keeps its own layout: next_layout (Ctrl-a e) and
+# prev_layout (Ctrl-a E) change the one on screen. Going back to "split"
+# finds the split tree as you left it.
+default = "split"
+# What next_layout and prev_layout go through, in order.
+cycle = ["split", "master", "grid", "monocle"]
+# The master area's share of the screen in percent (10 to 90), how many
+# windows share it (0 stacks them all), and its side: "left", "right",
+# "top" or "bottom".
+master_ratio = 55
+masters = 1
+master_side = "left"
+
+[layout.workspaces]
+# A layout for some workspaces, by number, instead of the default, e.g.:
+#   2 = "master"
+#   9 = "monocle"
+
 [console]
 # The font on a bare Linux TTY (the console you get with Ctrl-Alt-F3).
 # In a terminal emulator the emulator owns the font, so termos leaves this
@@ -59,6 +91,8 @@ show = true
 #               (when it is not listed, the shortcut bar lists them)
 #   mode        while termos takes your keys: "Ctrl-a ...", TOGGLE MODE,
 #               RESIZE, SEND TO; empty in normal mode
+#   layout      the workspace's layout: split, master, grid, monocle
+#               (click it or use the wheel for the next one)
 #   clock       the date and time
 #   cpu         how busy the processor is
 #   temp        the processor's temperature ("cputemp" works too); not
@@ -71,10 +105,10 @@ show = true
 #               read with wpctl (PipeWire), pactl or amixer, whichever
 #               works; not shown when none does
 # Each has its own table below for its options, and a colour of the same
-# name in the colour scheme (`mode` and `clock` too). CPU, temp, RAM,
+# name in the colour scheme (`mode`, `layout` and `clock` too). CPU, temp, RAM,
 # storage and battery take the `bar_warning` colour past their `warn`
 # level.
-left = ["workspaces"]
+left = ["workspaces", "layout"]
 center = ["mode"]
 right = ["cpu", "temp", "ram", "storage", "network", "battery", "volume", "clock"]
 # Text drawn between two modules on the same side, such as " " or "|".
@@ -276,7 +310,14 @@ focus_up = ["k", "Up"]
 focus_right = ["l", "Right"]
 focus_next = ["o", "Tab"]
 focus_prev = "Shift-Tab"
-toggle_split = "v"           # side by side <-> stacked
+toggle_split = "v"           # side by side <-> stacked (master layout: turn the master's side)
+
+# Layouts (see [layout] above): go to the next or previous one on this
+# workspace, and put one window more or fewer in the master area.
+next_layout = "e"
+prev_layout = "E"
+more_masters = "."
+fewer_masters = ","
 
 # Move the focused window: a tiled one swaps places with the window that
 # way, a floating one moves a step.

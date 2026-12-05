@@ -9,7 +9,7 @@
 
 use ratatui::layout::Rect;
 
-use crate::layout::{self, Dir, Layout, MIN_HEIGHT, MIN_WIDTH, WindowId};
+use crate::layout::{self, Arrange, Dir, Layout, LayoutConfig, MIN_HEIGHT, MIN_WIDTH, WindowId};
 
 /// How far one move of a floating window goes, in columns and rows.
 pub const MOVE_STEP: (u16, u16) = (4, 2);
@@ -313,6 +313,66 @@ impl Workspace {
         self.tiled.drag_edge(id, side, target, area)
     }
 
+    /// How the tiled windows are laid out.
+    pub fn arrange(&self) -> Arrange {
+        self.tiled.arrange()
+    }
+
+    /// Set up the layout from the `[layout]` table, as workspace `index`.
+    pub fn configure(&mut self, config: &LayoutConfig, index: usize) {
+        config.apply(index, &mut self.tiled);
+    }
+
+    /// Lay the tiled windows out another way. Refused (`false`, nothing
+    /// changes) when a window would be below the minimum size.
+    pub fn set_arrange(&mut self, arrange: Arrange, area: Rect) -> bool {
+        let old = self.tiled.arrange();
+        if old == arrange {
+            return false;
+        }
+        self.tiled.set_arrange(arrange);
+        if !self.tiled.fits(area) {
+            self.tiled.set_arrange(old);
+            return false;
+        }
+        self.zoomed = false;
+        true
+    }
+
+    /// Go to the next (or previous) arrangement in the config's cycle,
+    /// skipping any the windows don't fit in.
+    pub fn cycle_arrange(&mut self, config: &LayoutConfig, forward: bool, area: Rect) -> bool {
+        let mut next = self.arrange();
+        for _ in 0..config.cycle.len() {
+            next = config.next(next, forward);
+            if self.set_arrange(next, area) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The tiled windows, in order.
+    pub fn tiled_windows(&self) -> Vec<WindowId> {
+        self.tiled.windows()
+    }
+
+    /// The tiled window that has (or last had) the focus.
+    pub fn tiled_focus(&self) -> Option<WindowId> {
+        self.tiled.focused()
+    }
+
+    /// How many windows the master area takes.
+    pub fn masters(&self) -> usize {
+        self.tiled.masters()
+    }
+
+    /// One window more or fewer in the master area.
+    pub fn change_masters(&mut self, more: bool, area: Rect) -> bool {
+        self.zoomed = false;
+        self.tiled.change_masters(more, area)
+    }
+
     /// Zoom the focused window to fill the area, or stop zooming.
     pub fn toggle_zoom(&mut self) -> bool {
         if self.focused().is_none() {
@@ -492,6 +552,43 @@ mod tests {
         assert_eq!(r, Rect::new(15, 5, 60, 20));
         let r = w.rects(small)[0].1;
         assert_eq!(r, Rect::new(0, 0, 40, 10));
+    }
+
+    #[test]
+    fn layouts_cycle_and_skip_what_does_not_fit() {
+        let config = LayoutConfig::default();
+        let mut w = ws(3);
+        w.toggle_zoom();
+        assert!(w.cycle_arrange(&config, true, AREA));
+        assert_eq!(w.arrange(), Arrange::Master);
+        assert!(!w.is_zoomed());
+        assert!(w.cycle_arrange(&config, true, AREA));
+        assert_eq!(w.arrange(), Arrange::Grid);
+        assert!(w.cycle_arrange(&config, false, AREA));
+        assert!(w.cycle_arrange(&config, false, AREA));
+        assert_eq!(w.arrange(), Arrange::Split);
+        assert!(w.cycle_arrange(&config, false, AREA));
+        assert_eq!(w.arrange(), Arrange::Monocle);
+        assert_eq!(w.rects(AREA).len(), 1);
+        // Eight windows stacked beside a master don't fit in 20 rows (at
+        // least 3 each), so the next layout is grid.
+        let mut w = ws(1);
+        for id in 2..=9 {
+            w.insert_tiled(id, Rect::new(0, 0, 200, 60));
+        }
+        assert_eq!(w.windows().len(), 9);
+        let tall = Rect::new(0, 0, 200, 20);
+        assert!(w.cycle_arrange(&config, true, tall));
+        assert_eq!(w.arrange(), Arrange::Grid);
+        // A workspace set up from the config.
+        let mut w = ws(2);
+        let config = LayoutConfig {
+            workspaces: [("4".to_string(), Arrange::Monocle)].into(),
+            ..LayoutConfig::default()
+        };
+        w.configure(&config, 3);
+        assert_eq!(w.arrange(), Arrange::Monocle);
+        assert_eq!(w.rects(AREA), vec![(2, AREA)]);
     }
 
     #[test]

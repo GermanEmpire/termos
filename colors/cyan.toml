@@ -21,6 +21,7 @@ workspace_occupied = { fg = "#ff66cc", bold = true }  # a workspace with windows
 workspace_active = { fg = "black", bg = "#5cffff", bold = true }  # the workspace on screen
 mode = { fg = "black", bg = "#ff66cc", bold = true }  # the mode indicator on the top bar
 clock = { fg = "#ff66cc", bold = true }               # the clock on the top bar
+layout = { fg = "#ff66cc", bold = true }  # the workspace's layout on the top bar
 cpu = "#e0fffe"                                       # the cpu module on the top bar
 temp = "#e0fffe"                                      # the CPU temperature module
 ram = "#e0fffe"                                       # the ram module
