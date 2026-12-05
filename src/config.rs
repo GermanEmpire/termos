@@ -220,6 +220,16 @@ impl Config {
         Some(base.join("termos").join("config.toml"))
     }
 
+    /// The settings with no config file: like `default()`, with the
+    /// colours of the default scheme.
+    pub fn defaults() -> Self {
+        let mut config = Self::default();
+        if let Ok(theme) = resolve_theme(&config.color_settings, None) {
+            config.colors = theme;
+        }
+        config
+    }
+
     /// Load the config from `path`, or from the default path when `None`.
     /// A missing file at the default path gives the defaults; a missing
     /// file that was asked for by name is an error.
@@ -228,7 +238,7 @@ impl Config {
             Some(p) => (p.to_path_buf(), true),
             None => match Self::default_path() {
                 Some(p) => (p, false),
-                None => return Ok(Self::default()),
+                None => return Ok(Self::defaults()),
             },
         };
         let dir = path.parent().map(Path::to_path_buf);
@@ -241,7 +251,7 @@ impl Config {
                 if let Some(dir) = &dir {
                     let _ = write_default_schemes(dir);
                 }
-                return Ok(Self::default());
+                return Ok(Self::defaults());
             }
             Err(err) => {
                 return Err(err).with_context(|| format!("reading {}", path.display()));
@@ -1130,19 +1140,67 @@ impl Theme {
 /// writes them to `colors/` next to the config on first run, and uses
 /// these copies when there is no file of that name.
 pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
-    ("default", include_str!("../colors/default.toml")),
-    ("black-white", include_str!("../colors/black-white.toml")),
-    ("purple", include_str!("../colors/purple.toml")),
-    ("green", include_str!("../colors/green.toml")),
-    ("blue", include_str!("../colors/blue.toml")),
+    ("classic", include_str!("../colors/classic.toml")),
+    ("magenta", include_str!("../colors/magenta.toml")),
     ("red", include_str!("../colors/red.toml")),
-    ("orange", include_str!("../colors/orange.toml")),
+    ("green", include_str!("../colors/green.toml")),
     ("yellow", include_str!("../colors/yellow.toml")),
+    ("blue", include_str!("../colors/blue.toml")),
     ("cyan", include_str!("../colors/cyan.toml")),
+    ("gray", include_str!("../colors/gray.toml")),
+];
+
+/// Schemes older termos versions came with, as `(name, start of the
+/// file's first line, scheme to use instead)`. termos moves its own
+/// copies of them out of `colors/` (to `colors/old/`), so the names
+/// red, green ... get the current schemes, and a config that still
+/// names one gets the scheme it was replaced by.
+const RETIRED_SCHEMES: &[(&str, &str, &str)] = &[
+    (
+        "default",
+        "# termos colour scheme \"default\": cyan and yellow",
+        DEFAULT_SCHEME,
+    ),
+    (
+        "black-white",
+        "# termos colour scheme \"black-white\": no colour",
+        "classic",
+    ),
+    (
+        "purple",
+        "# termos colour scheme \"purple\": violet bars",
+        "magenta",
+    ),
+    (
+        "green",
+        "# termos colour scheme \"green\": green bars",
+        "green",
+    ),
+    (
+        "blue",
+        "# termos colour scheme \"blue\": deep blue bars",
+        "blue",
+    ),
+    (
+        "red",
+        "# termos colour scheme \"red\": dark red bars",
+        "red",
+    ),
+    (
+        "orange",
+        "# termos colour scheme \"orange\": rust bars",
+        "red",
+    ),
+    (
+        "yellow",
+        "# termos colour scheme \"yellow\": gold bars",
+        "yellow",
+    ),
+    ("cyan", "# termos colour scheme \"cyan\": teal bars", "cyan"),
 ];
 
 /// The scheme `[colors]` starts from when it names none.
-pub const DEFAULT_SCHEME: &str = "default";
+pub const DEFAULT_SCHEME: &str = "blue";
 
 /// Where the scheme files live: `colors/` in the config's directory.
 pub fn schemes_dir(config_dir: &Path) -> PathBuf {
@@ -1188,6 +1246,10 @@ pub fn resolve_theme(colors: &ThemePatch, config_dir: Option<&Path>) -> Result<T
                 .with_context(|| format!("in the colour scheme file {}", path.display()))?
         }
         None => {
+            let name = RETIRED_SCHEMES
+                .iter()
+                .find(|(old, _, _)| *old == name)
+                .map_or(name, |(_, _, new)| *new);
             let Some((_, text)) = BUILTIN_SCHEMES.iter().find(|(n, _)| *n == name) else {
                 let known: Vec<_> = BUILTIN_SCHEMES.iter().map(|(n, _)| *n).collect();
                 match &file {
@@ -1218,6 +1280,7 @@ pub fn write_default_schemes(config_dir: &Path) -> std::io::Result<()> {
     use std::io::Write;
     let dir = schemes_dir(config_dir);
     if dir.exists() {
+        retire_old_schemes(&dir);
         return Ok(());
     }
     std::fs::create_dir_all(&dir)?;
@@ -1229,6 +1292,30 @@ pub fn write_default_schemes(config_dir: &Path) -> std::io::Result<()> {
         file.write_all(text.as_bytes())?;
     }
     Ok(())
+}
+
+/// Move the copies of retired schemes that older termos versions wrote
+/// to `colors/` into `colors/old/`. Only files whose first line is still
+/// termos's own; a file of the same name that the user wrote stays.
+fn retire_old_schemes(dir: &Path) {
+    for (name, first_line, _) in RETIRED_SCHEMES {
+        let path = dir.join(format!("{name}.toml"));
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if !text
+            .lines()
+            .next()
+            .is_some_and(|l| l.starts_with(first_line))
+        {
+            continue;
+        }
+        let old = dir.join("old");
+        let to = old.join(format!("{name}.toml"));
+        if std::fs::create_dir_all(&old).is_ok() && !to.exists() {
+            let _ = std::fs::rename(&path, &to);
+        }
+    }
 }
 
 /// A colour: a name (`red`, `light-blue`, `dark-gray`, `default`), a
@@ -1368,7 +1455,7 @@ mod tests {
             Some(DEFAULT_SCHEME)
         );
         config.color_settings.scheme = None;
-        assert_eq!(config, Config::default());
+        assert_eq!(config, Config::defaults());
     }
 
     #[test]
@@ -1389,26 +1476,33 @@ mod tests {
     }
 
     #[test]
-    fn black_white_scheme_has_no_colours() {
-        let config = Config::parse("[colors]\nscheme = \"black-white\"\n").unwrap();
-        let mut theme = config.colors.clone();
-        for style in theme.styles_mut() {
-            for c in [style.fg, style.bg].into_iter().flatten() {
-                assert!(
-                    matches!(
-                        c,
-                        Color::Reset | Color::Black | Color::White | Color::DarkGray
-                    ),
-                    "{c:?}"
-                );
-            }
+    fn retired_schemes_use_their_replacement() {
+        for (old, _, new) in RETIRED_SCHEMES {
+            let a = Config::parse(&format!("[colors]\nscheme = \"{old}\"\n")).unwrap();
+            let b = Config::parse(&format!("[colors]\nscheme = \"{new}\"\n")).unwrap();
+            assert_eq!(a.colors, b.colors, "{old}");
         }
-        // The workspace on screen, with windows and empty all differ.
-        let t = &config.colors;
-        assert_ne!(t.workspace_active, t.workspace_occupied);
-        assert_ne!(t.workspace_occupied, t.workspace_empty);
-        assert_ne!(t.border_focused, t.border);
-        assert_ne!(t.menu_selected, t.menu);
+    }
+
+    #[test]
+    fn old_scheme_copies_move_to_old() {
+        let dir = std::env::temp_dir().join(format!("termos-retire-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let colors = dir.join("colors");
+        std::fs::create_dir_all(&colors).unwrap();
+        let old_red =
+            "# termos colour scheme \"red\": dark red bars, bright red focus\nborder = \"red\"\n";
+        std::fs::write(colors.join("red.toml"), old_red).unwrap();
+        std::fs::write(colors.join("purple.toml"), "border = \"red\"\n").unwrap();
+        write_default_schemes(&dir).unwrap();
+        // termos's own copy moves away; the user's own purple.toml stays.
+        assert!(!colors.join("red.toml").exists());
+        assert_eq!(
+            std::fs::read_to_string(colors.join("old/red.toml")).unwrap(),
+            old_red
+        );
+        assert!(colors.join("purple.toml").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1439,12 +1533,14 @@ mod tests {
 
     #[test]
     fn colors_entries_win_over_the_scheme() {
-        let config =
-            Config::parse("[colors]\nscheme = \"black-white\"\nborder = \"red\"\n").unwrap();
+        let config = Config::parse("[colors]\nscheme = \"gray\"\nborder = \"red\"\n").unwrap();
         assert_eq!(config.colors.border, Style::new().fg(Color::Red));
         assert_eq!(
             config.colors.menu_selected,
-            Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+            Style::new()
+                .fg(Color::Black)
+                .bg(Color::Gray)
+                .add_modifier(Modifier::BOLD)
         );
     }
 
@@ -1460,21 +1556,21 @@ mod tests {
         assert!(msg.contains("mine.toml"), "{msg}");
 
         write_default_schemes(&dir).unwrap();
-        assert!(dir.join("colors/black-white.toml").exists());
+        assert!(dir.join("colors/gray.toml").exists());
         std::fs::write(dir.join("colors/mine.toml"), "bar = \"green\"\n").unwrap();
         let config = Config::load(Some(&path)).unwrap();
         assert_eq!(config.colors.bar, Style::new().fg(Color::Green));
         assert_eq!(config.colors.border, Theme::default().border);
 
         // A file wins over the built-in scheme of the same name.
-        std::fs::write(dir.join("colors/default.toml"), "border = \"red\"\n").unwrap();
+        std::fs::write(dir.join("colors/blue.toml"), "border = \"red\"\n").unwrap();
         std::fs::write(&path, "").unwrap();
         let config = Config::load(Some(&path)).unwrap();
         assert_eq!(config.colors.border, Style::new().fg(Color::Red));
         // ... and is never written over.
         write_default_schemes(&dir).unwrap();
         assert_eq!(
-            std::fs::read_to_string(dir.join("colors/default.toml")).unwrap(),
+            std::fs::read_to_string(dir.join("colors/blue.toml")).unwrap(),
             "border = \"red\"\n"
         );
 
@@ -1493,7 +1589,7 @@ mod tests {
 
     #[test]
     fn empty_file_is_the_defaults() {
-        assert_eq!(Config::parse("").unwrap(), Config::default());
+        assert_eq!(Config::parse("").unwrap(), Config::defaults());
     }
 
     #[test]
@@ -1567,7 +1663,7 @@ mod tests {
         assert_eq!(config.keys.quit, vec![key("Q"), key("F10")]);
         assert!(config.keys.close.is_empty());
         assert_eq!(config.keys.new_window, Keymap::default().new_window);
-        assert_eq!(config.colors, Theme::default());
+        assert_eq!(config.colors, Config::defaults().colors);
     }
 
     #[test]
@@ -1701,7 +1797,7 @@ mod tests {
             c.title_focused,
             Style::new().fg(Color::Black).bg(Color::Cyan)
         );
-        assert_eq!(c.badge, Theme::default().badge);
+        assert_eq!(c.badge, Config::defaults().colors.badge);
         // On a 16-colour console the orange fits to the nearest basic colour.
         let fitted = c.fit(ColorDepth::Ansi16);
         assert!(matches!(

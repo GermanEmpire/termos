@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.3: new colour schemes
+
+- New colour schemes, one design in seven colours: `blue`, `magenta`,
+  `red`, `green`, `yellow`, `cyan` and `gray`. A dark screen with grey
+  bars; the colour is on the focused frame, the workspaces, the mode
+  indicator and menu and popup titles. Only the 16 named colours, so
+  they look the same on a bare Linux console. `red` shows warnings in
+  yellow, and `yellow`, `cyan` and `gray` put black text on their
+  coloured highlights.
+- `blue` is the new default. The old default is now called `classic`.
+- The other old schemes are gone: `black-white`, `purple`, `orange` and
+  the old `red`, `green`, `blue`, `yellow` and `cyan`. termos moves its
+  copies of the old schemes (`default` included, and ones changed in the
+  settings menu) from `colors/` to `colors/old/`; a scheme file you
+  wrote yourself stays. A config that names `default` gets `blue`,
+  `purple` gets `magenta`, `orange` gets `red`, and `black-white` gets
+  `classic`.
+
 ## 0.3.2: settings menu
 
 - New settings menu, `Ctrl-a s`, in categories: **Appearance** (colour

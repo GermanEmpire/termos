@@ -2781,7 +2781,7 @@ mod tests {
         );
         let m = menu(&c, Page::Category(Category::Appearance), None);
         assert_eq!(row(&m, "Window corners").detail, "square");
-        assert_eq!(row(&m, "Colour scheme").detail, "default");
+        assert_eq!(row(&m, "Colour scheme").detail, "blue");
         assert_eq!(m.shown().count(), 3);
         assert!(m.shown().any(|i| i.label == SCHEMES_LABEL));
         let m = menu(&c, Page::Category(Category::Mouse), None);
@@ -3182,7 +3182,7 @@ mod tests {
         assert!(row(&m, "blue").detail.starts_with("in use, built in"));
 
         // The default scheme's border, as its file has it.
-        let m = menu(&c, Page::Scheme("default".into()), None);
+        let m = menu(&c, Page::Scheme("classic".into()), None);
         assert_eq!(
             row(&m, USE_LABEL).detail,
             "changes show at once while it is in use"
@@ -3191,7 +3191,7 @@ mod tests {
         assert_eq!(row(&m, "border_focused").detail, "cyan, bold");
         let m = menu(
             &c,
-            Page::Entry("default".into(), "border_focused".into()),
+            Page::Entry("classic".into(), "border_focused".into()),
             None,
         );
         assert_eq!(row(&m, "Text colour").detail, "cyan");
@@ -3201,7 +3201,7 @@ mod tests {
         // Pick a base colour: the built-in scheme is saved to colors/.
         let m = menu(
             &c,
-            Page::Color("default".into(), "border".into(), false),
+            Page::Color("classic".into(), "border".into(), false),
             None,
         );
         assert_eq!(m.selected().unwrap().label, "dark-gray");
@@ -3212,14 +3212,14 @@ mod tests {
             panic!()
         };
         write_scheme(&c, &scheme, &edits).unwrap();
-        let text = std::fs::read_to_string(dir.join("colors/default.toml")).unwrap();
+        let text = std::fs::read_to_string(dir.join("colors/classic.toml")).unwrap();
         assert!(text.contains("border = { fg = \"red\" }"), "{text}");
         assert!(text.contains("# unfocused window frames"));
-        assert!(text.starts_with("# termos colour scheme \"default\""));
+        assert!(text.starts_with("# termos colour scheme \"classic\""));
         assert_eq!(text.lines().count(), BUILTIN_SCHEMES[0].1.lines().count());
 
         // A custom colour typed in.
-        let mut m = menu(&c, Page::Color("default".into(), "bar".into(), true), None);
+        let mut m = menu(&c, Page::Color("classic".into(), "bar".into(), true), None);
         for ch in "#FF8800".chars() {
             m.key(&KeyEvent::from(KeyCode::Char(ch)));
         }
@@ -3231,11 +3231,11 @@ mod tests {
         };
         write_scheme(&c, &scheme, &edits).unwrap();
         let patch = crate::config::parse_scheme(
-            &std::fs::read_to_string(dir.join("colors/default.toml")).unwrap(),
+            &std::fs::read_to_string(dir.join("colors/classic.toml")).unwrap(),
         )
         .unwrap();
         assert!(patch.bar.is_some());
-        let mut m = menu(&c, Page::Color("default".into(), "bar".into(), true), None);
+        let mut m = menu(&c, Page::Color("classic".into(), "bar".into(), true), None);
         for ch in "#12".chars() {
             m.key(&KeyEvent::from(KeyCode::Char(ch)));
         }
@@ -3388,8 +3388,8 @@ mod tests {
                 ..Context::default()
             }
         };
-        let now = c("default");
-        copy_scheme(&now, "default", "mine").unwrap();
+        let now = c("classic");
+        copy_scheme(&now, "classic", "mine").unwrap();
         let mine = c("mine");
         let m = menu(&mine, Page::Scheme("mine".into()), None);
         assert!(row(&m, "Remove").confirm.is_some());
@@ -3439,7 +3439,7 @@ mod tests {
             scheme_file_action(
                 &mine,
                 &Action::RenameScheme {
-                    from: "default".into(),
+                    from: "classic".into(),
                     to: "x".into()
                 }
             )
@@ -3452,7 +3452,7 @@ mod tests {
             scheme_file_action(&mine2, &Action::RemoveScheme("mine2".into())).unwrap();
         assert_eq!(
             edit,
-            Some(Edit::set("colors", "scheme", Value::Str("default".into())))
+            Some(Edit::set("colors", "scheme", Value::Str("blue".into())))
         );
         assert_eq!(page, Page::Schemes);
         assert!(!dir.join("colors/mine2.toml").exists());
@@ -3559,7 +3559,7 @@ mod tests {
         std::fs::write(dir.join("colors/mine.toml"), "").unwrap();
         std::fs::write(dir.join("colors/green.toml"), "").unwrap();
         let list = schemes(Some(&dir));
-        assert_eq!(list.first().map(String::as_str), Some("default"));
+        assert_eq!(list.first().map(String::as_str), Some("classic"));
         assert_eq!(list.last().map(String::as_str), Some("mine"));
         assert_eq!(list.iter().filter(|n| *n == "green").count(), 1);
         std::fs::remove_dir_all(dir).unwrap();

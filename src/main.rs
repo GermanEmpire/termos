@@ -152,7 +152,7 @@ fn main() {
                 "config error, using the defaults: {}",
                 config::one_line(&err)
             ));
-            config::Config::default()
+            config::Config::defaults()
         }
         Err(err) => {
             eprintln!("termos: {err:#}");

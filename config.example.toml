@@ -429,19 +429,15 @@ custom = []
 [colors]
 # The colour scheme: a file in the colors/ directory next to this file,
 # named here without .toml. termos writes these there on its first run:
-#   "default"      cyan and yellow on blue bars
-#   "black-white"  no colour: black, white, grey, bold and reverse video
-#   "purple"       violet bars, pink-violet focus, gold highlights
-#   "green"        green bars with black text, bright green focus
-#   "blue"         deep blue bars, sky-blue focus, aqua highlights
-#   "red"          dark red bars, bright red focus, amber highlights
-#   "orange"       rust bars, orange focus, sky-blue highlights
-#   "yellow"       gold bars with dark text, yellow focus, rust highlights
-#   "cyan"         teal bars, aqua focus, pink highlights
+#   "blue", "magenta", "red", "green", "yellow", "cyan", "gray"
+#                  one design in seven colours: a dark screen, grey bars,
+#                  the colour on the focused frame, workspaces and titles;
+#                  "blue" is the default
+#   "classic"      cyan and yellow on blue bars (the default before 0.3.3)
 # To make your own, copy one to colors/<name>.toml, change it, and put
 # its name here. Without the file, termos uses its own copy of the
 # scheme of that name.
-scheme = "default"
+scheme = "blue"
 
 # Any colour entry from the scheme files can also go here, and wins over
 # the scheme, e.g.:
@@ -451,7 +447,7 @@ scheme = "default"
 # fg, bg, bold, reverse. Colours: black, red, green, yellow, blue, magenta,
 # cyan, gray, dark-gray, light-red ... light-cyan, white, a palette number
 # 0-255, "#rrggbb", or "default" (the terminal's own colour). The entries
-# are listed in colors/default.toml.
+# are listed in colors/classic.toml.
 
 [launcher]
 # Leave out apps that are not installed, so one list works on every machine.

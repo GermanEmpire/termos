@@ -1,4 +1,4 @@
-# termos colour scheme "default": cyan and yellow on blue bars.
+# termos colour scheme "classic": cyan and yellow on blue bars (the default before 0.3.3).
 #
 # A colour scheme sets the colours of termos's own chrome. Pick one with
 # `scheme = "<name>"` under [colors] in config.toml, where <name> is this
@@ -12,7 +12,7 @@
 # colours to what the terminal can show, so on a bare Linux console stick
 # to the 16 named colours for exact results. What a table leaves out is
 # not set, and the colour underneath shows through. An entry this file
-# leaves out keeps the "default" scheme's colour.
+# leaves out keeps the "classic" scheme's colour.
 
 border = "dark-gray"                                  # unfocused window frames
 border_focused = { fg = "cyan", bold = true }         # the focused window's frame
