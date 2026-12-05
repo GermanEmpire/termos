@@ -64,6 +64,8 @@ fn describe(name: &str) -> &'static str {
         "volume_up" => "sound volume up a step",
         "volume_down" => "sound volume down a step",
         "volume_mute" => "mute or unmute the sound",
+        "brightness_up" => "screen brighter a step",
+        "brightness_down" => "screen darker a step",
         "quit" => "quit termos",
         "send_prefix" => "send the prefix key to the app",
         _ => "",

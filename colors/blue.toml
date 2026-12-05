@@ -30,6 +30,7 @@ network = "#e6eeff"                                   # the network module
 battery = "#e6eeff"                                   # the battery module
 volume = "#e6eeff"                                    # the volume module
 volume_muted = "#7a8296"                              # the volume module while muted
+brightness = "#e6eeff"                                # the screen brightness module
 bar_warning = { fg = "white", bg = "#d7263d", bold = true }  # a module past its warn level, or offline
 wallpaper = "#4d8eff"                                 # the desktop's picture
 

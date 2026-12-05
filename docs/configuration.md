@@ -46,7 +46,8 @@ front. The commands are `new_window`, `close`, `focus_left`,
 `resize`, `zoom`, `toggle_floating`, `send_to_workspace`,
 `command_mode`, `launcher`, `power`, `windows`, `help`, `copy_mode`,
 `paste`, `redraw`,
-`reload_config`, `volume_up`, `volume_down`, `volume_mute`, `quit` and
+`reload_config`, `volume_up`, `volume_down`, `volume_mute`,
+`brightness_up`, `brightness_down`, `quit` and
 `send_prefix`; each takes a key or a list. `workspaces` is a list of up
 to nine keys, the first for workspace 1. Resize mode uses the focus keys
 for its directions.
@@ -99,7 +100,7 @@ it overrides any scheme: delete those lines to use one.)
 Colour entries are `border`, `border_focused`, `title`, `title_focused`,
 `badge`, `bar`, `bar_key`, `bar_armed`, `top_bar`, `workspace_empty`,
 `workspace_occupied`, `workspace_active`, `mode`, `clock`, `cpu`, `temp`, `ram`,
-`storage`, `network`, `battery`, `volume`, `volume_muted`, `bar_warning`, `wallpaper`, and for menus
+`storage`, `network`, `battery`, `volume`, `volume_muted`, `brightness`, `bar_warning`, `wallpaper`, and for menus
 `menu`, `menu_border`, `menu_title`, `menu_selected`, `menu_detail`,
 `menu_error` and `menu_icon`, and for notification popups `notification`,
 `notification_border`, `notification_title`, `notification_warning` and
@@ -169,7 +170,7 @@ three colours: the one on screen, the ones with windows, the empty
 ones), `layout` (the workspace's layout; click it or turn the wheel on
 it to change it), `mode` (`TOGGLE MODE`, `RESIZE`, `SEND TO` or `Ctrl-a ...` while
 termos takes your keys), `clock`, `cpu`, `temp`, `ram`, `storage`, `network`,
-`battery` and `volume`. `[bar]` lists them on the `left`, `center` and `right`; each
+`battery`, `volume` and `brightness`. `[bar]` lists them on the `left`, `center` and `right`; each
 side shows its modules left to right in the order written, and a module
 in no list is off:
 
@@ -205,7 +206,48 @@ and is left off the bar when none does. This works on a bare TTY too:
 PipeWire starts as a user service when you log in. `Ctrl-a +` (or `=`)
 and `Ctrl-a -` turn it up and down by `[bar.volume] step` (5%) up to
 `max` (100%), and `Ctrl-a M` mutes or unmutes; in toggle mode you can
-press them in a row. `show = false`
+press them in a row.
+
+The `brightness` module shows the screen's backlight (`BRI 60%`) from
+`/sys/class/backlight`, and is left off the bar on a machine without
+one, such as a desktop PC. `Ctrl-a >` and `Ctrl-a <` make the screen
+brighter and darker by `[bar.brightness] step` (5%), never below `min`
+(1%, so the screen does not go black by mistake; 0 allows it), with a
+popup showing the level; the wheel on the module does the same.
+`device` picks one backlight by name (`intel_backlight`, `amdgpu_bl0`);
+empty takes the first firmware, platform or raw one, as the kernel
+advises. `{device}` in `format` shows its name.
+
+Changing the brightness needs permission, and termos tries three ways in
+turn:
+
+1. `brightnessctl` (`sudo apt install brightnessctl`), which brings its
+   own permission rules. This is the easy way.
+2. Writing `/sys/class/backlight/<device>/brightness` itself, which
+   works for members of the `video` group on most distributions
+   (`sudo usermod -aG video $USER`, then log in again). Where it does
+   not, a udev rule gives that group the file:
+
+   ```
+   # /etc/udev/rules.d/90-backlight.rules
+   ACTION=="add", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness"
+   ```
+3. systemd-logind (systemd 243 or later), which lets the user of the
+   session on screen set its backlight without any group. termos's
+   login and autologin both start such a session.
+
+When none works the popup says so, and nothing else happens.
+
+On a bare TTY the laptop's own brightness keys (Fn+F5/F6 on a ThinkPad)
+work too: termos reads them from `/dev/input`, which needs the `input`
+group (`sudo usermod -aG input $USER`, then log in again). Without it,
+or with `[bar.brightness] hardware_keys = false`, termos leaves the keys
+alone. On machines whose firmware or kernel already changes the
+brightness on those keys, termos sees the change and only shows the
+popup, so one press is never counted twice. Inside a terminal emulator
+the desktop handles these keys, and termos does not read them.
+
+`show = false`
 hides the bar; the shortcut bar then lists the workspaces in use on its
 right. Every module and option is in
 [config.example.toml](../config.example.toml). `bottom_bar = false` hides the shortcut bar completely and
@@ -348,6 +390,7 @@ happens, and takes it down after a few seconds:
 - **Config** reloaded with `Ctrl-a R`, or why it was not, with the line.
 - **Volume** up, down or muted, as a level bar. Pressing the key again
   updates the same popup rather than stacking new ones.
+- **Brightness** brighter or darker, as a level bar, the same way.
 
 Warnings (battery low, disconnected, a config error, a battery taken
 out) have a red title and stay until you press a key. Up to four popups
@@ -364,6 +407,7 @@ charger = true
 network = true
 config = true               # false: "config reloaded" on the bottom bar instead
 volume = true
+brightness = true
 ```
 
 termos reads the battery and network once a second for this, from the
@@ -393,7 +437,8 @@ The mouse works out of the box. What it does:
   in any terminal. The frame stays termos's, so its edges still resize.
 - **The top bar**: click a workspace to show it, or use the wheel on the
   workspaces to go through them. Click the volume to mute, wheel on it
-  to turn it up and down.
+  to turn it up and down; the wheel on the brightness makes the screen
+  brighter or darker.
 - **Menus**: click an item to run it (the power menu asks first: click
   it again to confirm), the wheel moves the pick, a click outside
   closes the menu.

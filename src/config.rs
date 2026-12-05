@@ -591,6 +591,10 @@ pub struct Keymap {
     #[serde(deserialize_with = "one_or_many")]
     pub volume_mute: Vec<Key>,
     #[serde(deserialize_with = "one_or_many")]
+    pub brightness_up: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
+    pub brightness_down: Vec<Key>,
+    #[serde(deserialize_with = "one_or_many")]
     pub quit: Vec<Key>,
 }
 
@@ -640,6 +644,8 @@ impl Default for Keymap {
             volume_up: vec![c('+'), c('=')],
             volume_down: vec![c('-')],
             volume_mute: vec![c('M')],
+            brightness_up: vec![c('>')],
+            brightness_down: vec![c('<')],
             quit: vec![c('Q')],
         }
     }
@@ -748,6 +754,16 @@ impl Keymap {
                 "volume_mute",
                 cmd(C::Volume(VolumeChange::Mute)),
                 &self.volume_mute,
+            ),
+            (
+                "brightness_up",
+                cmd(C::Brightness { up: true }),
+                &self.brightness_up,
+            ),
+            (
+                "brightness_down",
+                cmd(C::Brightness { up: false }),
+                &self.brightness_down,
             ),
             ("quit", cmd(C::Quit), &self.quit),
             ("send_prefix", Binding::SendPrefix, &self.send_prefix),
@@ -900,6 +916,7 @@ theme_entries!(
     battery,
     volume,
     volume_muted,
+    brightness,
     bar_warning,
     wallpaper,
     menu,
@@ -958,6 +975,7 @@ impl Default for Theme {
             battery: Style::new(),
             volume: Style::new(),
             volume_muted: Style::new().fg(Color::Black),
+            brightness: Style::new(),
             bar_warning: Style::new()
                 .fg(Color::White)
                 .bg(Color::Red)
