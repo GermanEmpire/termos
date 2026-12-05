@@ -1,8 +1,8 @@
-# termos colour scheme "dark-magenta": magenta frames, bars and highlights on a dark screen.
+# termos colour scheme "magenta": magenta frames, bars and highlights on a dark screen.
 #
-# Pick it with `scheme = "dark-magenta"` under [colors] in config.toml. It uses
+# Pick it with `scheme = "magenta"` under [colors] in config.toml. It uses
 # only the 16 named colours, so it looks the same on a bare Linux console.
-# The dark-* schemes are one design ("dark-magenta") in different colours.
+# The dark-* schemes are one design ("magenta") in different colours.
 #
 # Each entry is a colour for the text, or a table with any of fg, bg,
 # bold, reverse; see colors/default.toml for the full description.

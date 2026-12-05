@@ -34,7 +34,7 @@ quit = "Q"
 close = []                  # no key closes windows
 
 [colors]
-scheme = "black-white"      # no colours, see Colour schemes below
+scheme = "gray"             # no bright colours, see Colour schemes below
 border_focused = { bold = true, reverse = true }
 ```
 
@@ -75,45 +75,31 @@ The colours of termos's own chrome come from a colour scheme: a file in
 
 ```toml
 [colors]
-scheme = "black-white"      # colors/black-white.toml
+scheme = "magenta"          # colors/magenta.toml
 ```
 
 termos writes its schemes there the first time it runs (or when the
 `colors/` directory is missing), and never replaces them:
 
 - `default`: cyan and yellow on blue bars.
-- `black-white`: no colour at all. Only the terminal's own text colour,
-  black, white, grey, bold and reverse video, so it looks the same on a
-  bare Linux console, a monochrome screen and light or dark terminal
-  themes. The focused window's title, the workspace on screen and the
-  picked menu line are in reverse video; workspaces with windows are
-  bold, empty ones grey.
-- `purple`: violet bars, pink-violet focus and gold highlights.
-- `green`: green bars with black text, bright green focus and lime
-  highlights.
-- `blue`: deep blue bars, sky-blue focus and aqua highlights.
-- `red`: dark red bars, bright red focus and amber highlights.
-- `orange`: rust bars, orange focus and sky-blue highlights.
-- `yellow`: gold bars with dark text, yellow focus and rust highlights.
-- `cyan`: teal bars, aqua focus and pink highlights.
-- `dark-magenta`, `dark-red`, `dark-green`, `dark-yellow`, `dark-blue`,
-  `dark-cyan`, `dark-gray`: one design in seven colours. A dark screen
-  with plain grey bars; the colour is on the focused frame, the
-  workspaces, the mode indicator and menu and popup titles. They use
-  only the 16 named colours, so they look the same on a bare Linux
-  console. (On the console `dark-yellow` is brown.)
+- `magenta`, `red`, `green`, `yellow`, `blue`, `cyan`, `gray`: one
+  design in seven colours. A dark screen with plain grey bars; the
+  colour is on the focused frame, the workspaces, the mode indicator and
+  menu and popup titles. They use only the 16 named colours, so they
+  look the same on a bare Linux console (where `yellow` is brown).
 
-The colour schemes are written in `#rrggbb`. On a bare Linux console
-(16 colours) termos uses the nearest of those, picked so each scheme
-keeps its hue there; `orange` turns into red bars with yellow focus,
-since the console has no orange.
+The schemes before 0.3.3 (`black-white`, `purple`, `orange`, and the
+old `red`, `green`, `blue`, `yellow`, `cyan`) are gone. termos moves its
+own copies of them from `colors/` to `colors/old/`, so you can still
+copy one back. A config that names `purple` gets `magenta`, `orange`
+gets `red`, and `black-white` gets `default`.
 
 To make your own, copy one to `colors/<name>.toml`, change it, and set
 `scheme = "<name>"`. Switching is one line, so you can keep as many as
 you like. A scheme file only needs the entries it changes; the rest come
 from `default`. When there is no file of that name, termos uses its own
-copy of the scheme of that name, so `scheme = "purple"` works even
-when `colors/` was written by an older termos and has no purple.toml.
+copy of the scheme of that name, so `scheme = "magenta"` works even
+when `colors/` was written by an older termos and has no magenta.toml.
 Entries under `[colors]` in
 config.toml win over the scheme, for a quick change on top of it. (A
 config.toml from before 0.0.9 lists every colour under `[colors]`, so

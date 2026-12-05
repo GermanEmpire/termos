@@ -430,14 +430,9 @@ custom = []
 # The colour scheme: a file in the colors/ directory next to this file,
 # named here without .toml. termos writes these there on its first run:
 #   "default"      cyan and yellow on blue bars
-#   "black-white"  no colour: black, white, grey, bold and reverse video
-#   "purple"       violet bars, pink-violet focus, gold highlights
-#   "green"        green bars with black text, bright green focus
-#   "blue"         deep blue bars, sky-blue focus, aqua highlights
-#   "red"          dark red bars, bright red focus, amber highlights
-#   "orange"       rust bars, orange focus, sky-blue highlights
-#   "yellow"       gold bars with dark text, yellow focus, rust highlights
-#   "cyan"         teal bars, aqua focus, pink highlights
+#   "magenta", "red", "green", "yellow", "blue", "cyan", "gray"
+#                  one design in seven colours: a dark screen, grey bars,
+#                  the colour on the focused frame, workspaces and titles
 # To make your own, copy one to colors/<name>.toml, change it, and put
 # its name here. Without the file, termos uses its own copy of the
 # scheme of that name.
