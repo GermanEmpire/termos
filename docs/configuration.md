@@ -81,23 +81,25 @@ scheme = "magenta"          # colors/magenta.toml
 termos writes its schemes there the first time it runs (or when the
 `colors/` directory is missing), and never replaces them:
 
-- `default`: cyan and yellow on blue bars.
-- `magenta`, `red`, `green`, `yellow`, `blue`, `cyan`, `gray`: one
-  design in seven colours. A dark screen with plain grey bars; the
-  colour is on the focused frame, the workspaces, the mode indicator and
-  menu and popup titles. They use only the 16 named colours, so they
-  look the same on a bare Linux console (where `yellow` is brown).
+- `blue` (the default), `magenta`, `red`, `green`, `yellow`, `cyan`,
+  `gray`: one design in seven colours. A dark screen with plain grey
+  bars; the colour is on the focused frame, the workspaces, the mode
+  indicator and menu and popup titles. They use only the 16 named
+  colours, so they look the same on a bare Linux console (where
+  `yellow` is brown).
+- `classic`: cyan and yellow on blue bars, the default before 0.3.3.
 
-The schemes before 0.3.3 (`black-white`, `purple`, `orange`, and the
-old `red`, `green`, `blue`, `yellow`, `cyan`) are gone. termos moves its
-own copies of them from `colors/` to `colors/old/`, so you can still
-copy one back. A config that names `purple` gets `magenta`, `orange`
-gets `red`, and `black-white` gets `default`.
+The schemes before 0.3.3 (`default`, `black-white`, `purple`, `orange`,
+and the old `red`, `green`, `blue`, `yellow`, `cyan`) are gone. termos
+moves its copies of them from `colors/` to `colors/old/` (also ones you
+changed in the settings menu), so you can still copy one back. A config
+that names `default` gets `blue`, `purple` gets `magenta`, `orange` gets
+`red`, and `black-white` gets `classic`.
 
 To make your own, copy one to `colors/<name>.toml`, change it, and set
 `scheme = "<name>"`. Switching is one line, so you can keep as many as
 you like. A scheme file only needs the entries it changes; the rest come
-from `default`. When there is no file of that name, termos uses its own
+from `classic`. When there is no file of that name, termos uses its own
 copy of the scheme of that name, so `scheme = "magenta"` works even
 when `colors/` was written by an older termos and has no magenta.toml.
 Entries under `[colors]` in
@@ -117,7 +119,7 @@ or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
 (`black` ... `white`, `light-red`, `dark-gray`, `default`), palette
 numbers 0-255, or `#rrggbb`; termos fits them to the terminal, so a bare
 Linux console gets the nearest of its 16 colours.
-[colors/default.toml](../colors/default.toml) describes each entry.
+[colors/classic.toml](../colors/classic.toml) describes each entry.
 [config.example.toml](../config.example.toml) lists every setting with its
 default.
 

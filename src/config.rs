@@ -220,6 +220,16 @@ impl Config {
         Some(base.join("termos").join("config.toml"))
     }
 
+    /// The settings with no config file: like `default()`, with the
+    /// colours of the default scheme.
+    pub fn defaults() -> Self {
+        let mut config = Self::default();
+        if let Ok(theme) = resolve_theme(&config.color_settings, None) {
+            config.colors = theme;
+        }
+        config
+    }
+
     /// Load the config from `path`, or from the default path when `None`.
     /// A missing file at the default path gives the defaults; a missing
     /// file that was asked for by name is an error.
@@ -228,7 +238,7 @@ impl Config {
             Some(p) => (p.to_path_buf(), true),
             None => match Self::default_path() {
                 Some(p) => (p, false),
-                None => return Ok(Self::default()),
+                None => return Ok(Self::defaults()),
             },
         };
         let dir = path.parent().map(Path::to_path_buf);
@@ -241,7 +251,7 @@ impl Config {
                 if let Some(dir) = &dir {
                     let _ = write_default_schemes(dir);
                 }
-                return Ok(Self::default());
+                return Ok(Self::defaults());
             }
             Err(err) => {
                 return Err(err).with_context(|| format!("reading {}", path.display()));
@@ -1130,7 +1140,7 @@ impl Theme {
 /// writes them to `colors/` next to the config on first run, and uses
 /// these copies when there is no file of that name.
 pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
-    ("default", include_str!("../colors/default.toml")),
+    ("classic", include_str!("../colors/classic.toml")),
     ("magenta", include_str!("../colors/magenta.toml")),
     ("red", include_str!("../colors/red.toml")),
     ("green", include_str!("../colors/green.toml")),
@@ -1147,9 +1157,14 @@ pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
 /// names one gets the scheme it was replaced by.
 const RETIRED_SCHEMES: &[(&str, &str, &str)] = &[
     (
+        "default",
+        "# termos colour scheme \"default\": cyan and yellow",
+        DEFAULT_SCHEME,
+    ),
+    (
         "black-white",
         "# termos colour scheme \"black-white\": no colour",
-        "default",
+        "classic",
     ),
     (
         "purple",
@@ -1185,7 +1200,7 @@ const RETIRED_SCHEMES: &[(&str, &str, &str)] = &[
 ];
 
 /// The scheme `[colors]` starts from when it names none.
-pub const DEFAULT_SCHEME: &str = "default";
+pub const DEFAULT_SCHEME: &str = "blue";
 
 /// Where the scheme files live: `colors/` in the config's directory.
 pub fn schemes_dir(config_dir: &Path) -> PathBuf {
@@ -1440,7 +1455,7 @@ mod tests {
             Some(DEFAULT_SCHEME)
         );
         config.color_settings.scheme = None;
-        assert_eq!(config, Config::default());
+        assert_eq!(config, Config::defaults());
     }
 
     #[test]
@@ -1548,14 +1563,14 @@ mod tests {
         assert_eq!(config.colors.border, Theme::default().border);
 
         // A file wins over the built-in scheme of the same name.
-        std::fs::write(dir.join("colors/default.toml"), "border = \"red\"\n").unwrap();
+        std::fs::write(dir.join("colors/blue.toml"), "border = \"red\"\n").unwrap();
         std::fs::write(&path, "").unwrap();
         let config = Config::load(Some(&path)).unwrap();
         assert_eq!(config.colors.border, Style::new().fg(Color::Red));
         // ... and is never written over.
         write_default_schemes(&dir).unwrap();
         assert_eq!(
-            std::fs::read_to_string(dir.join("colors/default.toml")).unwrap(),
+            std::fs::read_to_string(dir.join("colors/blue.toml")).unwrap(),
             "border = \"red\"\n"
         );
 
@@ -1574,7 +1589,7 @@ mod tests {
 
     #[test]
     fn empty_file_is_the_defaults() {
-        assert_eq!(Config::parse("").unwrap(), Config::default());
+        assert_eq!(Config::parse("").unwrap(), Config::defaults());
     }
 
     #[test]
@@ -1648,7 +1663,7 @@ mod tests {
         assert_eq!(config.keys.quit, vec![key("Q"), key("F10")]);
         assert!(config.keys.close.is_empty());
         assert_eq!(config.keys.new_window, Keymap::default().new_window);
-        assert_eq!(config.colors, Theme::default());
+        assert_eq!(config.colors, Config::defaults().colors);
     }
 
     #[test]
@@ -1782,7 +1797,7 @@ mod tests {
             c.title_focused,
             Style::new().fg(Color::Black).bg(Color::Cyan)
         );
-        assert_eq!(c.badge, Theme::default().badge);
+        assert_eq!(c.badge, Config::defaults().colors.badge);
         // On a 16-colour console the orange fits to the nearest basic colour.
         let fitted = c.fit(ColorDepth::Ansi16);
         assert!(matches!(

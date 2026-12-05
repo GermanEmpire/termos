@@ -118,7 +118,7 @@ then press `Ctrl-a R` to apply it without closing a window.
 prefix = "Ctrl-b"           # tmux-style prefix instead of Ctrl-a
 
 [colors]
-scheme = "magenta"          # default, magenta, red, green, yellow, blue, cyan, gray
+scheme = "magenta"          # blue (default), magenta, red, green, yellow, cyan, gray, classic
 
 [bar]
 left = ["workspaces", "mode"]

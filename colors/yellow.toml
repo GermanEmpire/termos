@@ -5,7 +5,7 @@
 # The colour schemes other than default are one design in different colours.
 #
 # Each entry is a colour for the text, or a table with any of fg, bg,
-# bold, reverse; see colors/default.toml for the full description.
+# bold, reverse; see colors/classic.toml for the full description.
 
 border = "dark-gray"                                  # unfocused window frames
 border_focused = { fg = "yellow", bold = true }         # the focused window's frame
