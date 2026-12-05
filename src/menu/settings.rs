@@ -340,6 +340,8 @@ pub enum Page {
     Color(String, String, bool),
     /// Type the name of a new colour scheme.
     NewScheme,
+    /// Type a new name for a colour scheme.
+    RenameScheme(String),
     /// One shortcut (`[keys]` entry by name): set, add, remove keys.
     Key(&'static str),
     /// Waiting for a key press for this shortcut; `true` adds it to the
@@ -383,6 +385,7 @@ impl Page {
             Page::AddCustomKey(cmd, _) => Some(Page::AddCustomHow(cmd.clone())),
             Page::Schemes => Some(Page::Category(Category::Appearance)),
             Page::Scheme(_) | Page::NewScheme => Some(Page::Schemes),
+            Page::RenameScheme(s) => Some(Page::Scheme(s.clone())),
             Page::Entry(s, _) => Some(Page::Scheme(s.clone())),
             Page::Color(s, e, _) => Some(Page::Entry(s.clone(), e.clone())),
             Page::PressKey(name, _) => Some(Page::Key(name)),
@@ -417,6 +420,10 @@ pub enum Action {
     },
     /// Make colour scheme `to` as a copy of `from`, use it, and show it.
     CopyScheme { from: String, to: String },
+    /// Delete a scheme's file (a built-in one goes back to termos's copy).
+    RemoveScheme(String),
+    /// Give a scheme's file another name.
+    RenameScheme { from: String, to: String },
     /// Read the config file again (after editing it by hand).
     Reload,
     /// Show this message in the menu (a key that can't be a shortcut).
@@ -949,6 +956,7 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
         Page::AddName => add_name_page(),
         Page::AddCommand(name) => add_command_page(cx, name),
         Page::NewScheme => new_scheme_page(cx),
+        Page::RenameScheme(name) => rename_scheme_page(cx, name),
         Page::Color(scheme, entry, bg) => {
             let (title, items) = list_page(cx, &page);
             (title, items, Some(color_input(cx, scheme, entry, *bg)))
@@ -1022,6 +1030,7 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             Page::Entry(_, e) => Some(e.clone()),
             Page::Color(_, _, bg) => Some(color_label(*bg).to_string()),
             Page::NewScheme => Some(NEW_SCHEME_LABEL.to_string()),
+            Page::RenameScheme(_) => Some("Rename".to_string()),
             Page::AddCommand(_) | Page::PressKey(..) | Page::Main => None,
         };
         menu = menu.with_back(settings(Action::Open(back, label)));
@@ -1070,7 +1079,7 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
         Page::Scheme(ref name) => scheme_page(cx, name),
         Page::Entry(ref scheme, ref entry) => entry_page(cx, scheme, entry),
         Page::Color(ref scheme, ref entry, bg) => color_page(cx, scheme, entry, bg),
-        Page::NewScheme => (String::new(), Vec::new()),
+        Page::NewScheme | Page::RenameScheme(_) => (String::new(), Vec::new()),
         Page::PressKey(..) => (String::new(), Vec::new()),
         Page::Field(..) | Page::AddName | Page::AddCommand(_) => (String::new(), Vec::new()),
         Page::Category(cat) => (
@@ -1271,6 +1280,33 @@ fn scheme_page(cx: &Context, name: &str) -> (String, Vec<MenuItem>) {
                 pick: USE_LABEL.into(),
             }),
         ));
+    }
+    let own = scheme_path(cx, name).is_some_and(|p| p.exists());
+    if own && builtin_scheme(name).is_none() {
+        items.push(MenuItem::new(
+            "Rename",
+            "",
+            settings(Action::Open(Page::RenameScheme(name.into()), None)),
+        ));
+        let mut remove = MenuItem::new(
+            "Remove",
+            if in_use(cx) == name {
+                "the default scheme is used then"
+            } else {
+                ""
+            },
+            settings(Action::RemoveScheme(name.into())),
+        );
+        remove.confirm = Some(format!("Remove the colour scheme {name}?"));
+        items.push(remove);
+    } else if own {
+        let mut reset = MenuItem::new(
+            "Reset to the built-in colours",
+            "undoes your changes",
+            settings(Action::RemoveScheme(name.into())),
+        );
+        reset.confirm = Some(format!("Undo every change to {name}?"));
+        items.push(reset);
     }
     if cx.dir.is_some() {
         for (entry, spec) in scheme_specs(cx, name) {
@@ -1477,6 +1513,89 @@ fn new_scheme_page(cx: &Context) -> (String, Vec<MenuItem>, Option<Input>) {
         Vec::new(),
         Some(("Name:", String::new(), Box::new(typed))),
     )
+}
+
+/// A new name for scheme `from`.
+fn rename_scheme_page(cx: &Context, from: &str) -> (String, Vec<MenuItem>, Option<Input>) {
+    let taken = schemes(cx.dir.as_deref());
+    let from = from.to_string();
+    let title = format!("Settings: rename {from}");
+    let now = from.clone();
+    let typed = move |text: &str| {
+        let name = text.trim();
+        if name.is_empty() || name == from {
+            return None;
+        }
+        if let Some(why) = bad_scheme_name(name, &taken) {
+            return Some(MenuItem::new(why.clone(), "", settings(Action::Fail(why))));
+        }
+        Some(MenuItem::new(
+            format!("Rename {from} to {name}"),
+            "Enter",
+            settings(Action::RenameScheme {
+                from: from.clone(),
+                to: name.into(),
+            }),
+        ))
+    };
+    (title, Vec::new(), Some(("New name:", now, Box::new(typed))))
+}
+
+/// Why `name` can't be a new scheme's name, if it can't.
+fn bad_scheme_name(name: &str, taken: &[String]) -> Option<String> {
+    if name.contains(['/', '\\']) || name.starts_with('.') {
+        return Some(format!(
+            "`{name}` can't be a scheme name (no / or leading dot)"
+        ));
+    }
+    if taken.iter().any(|n| n == name) {
+        return Some(format!("there is a scheme called {name} already"));
+    }
+    None
+}
+
+/// Remove or rename a scheme's file. The config edit to make when it was
+/// the scheme in use, and the page to show after.
+pub fn scheme_file_action(
+    cx: &Context,
+    action: &Action,
+) -> Result<(Option<Edit>, Page, Option<String>), String> {
+    let active = in_use(cx);
+    let set = |name: &str| Some(Edit::set("colors", "scheme", Value::Str(name.into())));
+    match action {
+        Action::RemoveScheme(name) => {
+            let path = scheme_path(cx, name).ok_or("no config directory for colour schemes")?;
+            std::fs::remove_file(&path)
+                .map_err(|e| format!("cannot remove {}: {e}", path.display()))?;
+            if builtin_scheme(name).is_some() {
+                // Back to termos's own copy; the name still works.
+                return Ok((None, Page::Scheme(name.clone()), None));
+            }
+            let edit = if active == *name {
+                set(DEFAULT_SCHEME)
+            } else {
+                None
+            };
+            Ok((edit, Page::Schemes, Some(NEW_SCHEME_LABEL.into())))
+        }
+        Action::RenameScheme { from, to } => {
+            if builtin_scheme(from).is_some() {
+                return Err(format!(
+                    "{from} is built in: make a new scheme from it instead"
+                ));
+            }
+            if let Some(why) = bad_scheme_name(to, &schemes(cx.dir.as_deref())) {
+                return Err(why);
+            }
+            let old = scheme_path(cx, from).ok_or("no config directory for colour schemes")?;
+            let new = scheme_path(cx, to).ok_or("no config directory for colour schemes")?;
+            std::fs::rename(&old, &new)
+                .map_err(|e| format!("cannot rename {}: {e}", old.display()))?;
+            let edit = if active == *from { set(to) } else { None };
+            Ok((edit, Page::Scheme(to.clone()), None))
+        }
+        _ => Err("not a scheme file change".into()),
+    }
 }
 
 /// Write `edits` into scheme `name`'s file, made from the built-in scheme
@@ -3203,6 +3322,103 @@ mod tests {
             help.shown()
                 .any(|i| i.label == "btop (in a new window)" && i.detail == "b")
         );
+    }
+
+    #[test]
+    fn remove_rename_and_reset_schemes() {
+        let dir = temp_dir("scheme-files");
+        let c = |scheme: &str| {
+            let mut config = Config::parse("").unwrap();
+            config.color_settings.scheme = Some(scheme.into());
+            Context {
+                config,
+                file: Some(dir.join("config.toml")),
+                dir: Some(dir.clone()),
+                ..Context::default()
+            }
+        };
+        let now = c("default");
+        copy_scheme(&now, "default", "mine").unwrap();
+        let mine = c("mine");
+        let m = menu(&mine, Page::Scheme("mine".into()), None);
+        assert!(row(&m, "Remove").confirm.is_some());
+        assert_eq!(row(&m, "Remove").detail, "the default scheme is used then");
+        // A built-in one without a file has neither.
+        let m = menu(&mine, Page::Scheme("blue".into()), None);
+        assert!(
+            !m.shown()
+                .any(|i| i.label == "Remove" || i.label == "Rename")
+        );
+
+        // Rename the scheme in use: the config follows.
+        let mut m = menu(&mine, Page::RenameScheme("mine".into()), None);
+        assert_eq!(m.filter(), "mine");
+        m.key(&KeyEvent::from(KeyCode::Char('2')));
+        let action = m.selected().unwrap().action.clone();
+        let MenuAction::Settings(action) = action else {
+            panic!()
+        };
+        assert_eq!(
+            action,
+            Action::RenameScheme {
+                from: "mine".into(),
+                to: "mine2".into()
+            }
+        );
+        let (edit, page, _) = scheme_file_action(&mine, &action).unwrap();
+        assert_eq!(
+            edit,
+            Some(Edit::set("colors", "scheme", Value::Str("mine2".into())))
+        );
+        assert_eq!(page, Page::Scheme("mine2".into()));
+        assert!(dir.join("colors/mine2.toml").exists() && !dir.join("colors/mine.toml").exists());
+        // Taken names and built-ins are refused.
+        let mut m = menu(&mine, Page::RenameScheme("mine2".into()), None);
+        for _ in 0..5 {
+            m.key(&KeyEvent::from(KeyCode::Backspace));
+        }
+        for ch in "blue".chars() {
+            m.key(&KeyEvent::from(KeyCode::Char(ch)));
+        }
+        assert_eq!(
+            m.selected().unwrap().label,
+            "there is a scheme called blue already"
+        );
+        assert!(
+            scheme_file_action(
+                &mine,
+                &Action::RenameScheme {
+                    from: "default".into(),
+                    to: "x".into()
+                }
+            )
+            .is_err()
+        );
+
+        // Remove the scheme in use: back to default.
+        let mine2 = c("mine2");
+        let (edit, page, _) =
+            scheme_file_action(&mine2, &Action::RemoveScheme("mine2".into())).unwrap();
+        assert_eq!(
+            edit,
+            Some(Edit::set("colors", "scheme", Value::Str("default".into())))
+        );
+        assert_eq!(page, Page::Schemes);
+        assert!(!dir.join("colors/mine2.toml").exists());
+
+        // A changed built-in scheme can be reset.
+        write_scheme(
+            &now,
+            "red",
+            &[Edit::set("", "border", Value::Style(Spec::default()))],
+        )
+        .unwrap();
+        let m = menu(&now, Page::Scheme("red".into()), None);
+        assert!(row(&m, "Reset to the built-in colours").confirm.is_some());
+        let (edit, _, _) = scheme_file_action(&now, &Action::RemoveScheme("red".into())).unwrap();
+        assert_eq!(edit, None);
+        assert!(!dir.join("colors/red.toml").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

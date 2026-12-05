@@ -28,6 +28,10 @@
   bold and reversed. Changes to the scheme in use show at once. A
   built-in scheme is saved to `colors/` the first time it is changed;
   the file keeps its comments.
+  Your own schemes can be renamed and removed (asks first); renaming or
+  removing the scheme in use updates `scheme` in the config (removing it
+  goes back to `default`). A changed built-in scheme can be reset to
+  termos's colours.
 - **Shortcuts** in the settings menu: the prefix, whether it turns
   toggle mode on and off, and every command's keys (the help menu's
   list). Pick one to press a new key for it, add another key, remove

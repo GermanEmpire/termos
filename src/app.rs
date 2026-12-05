@@ -1335,6 +1335,33 @@ impl App {
                     None,
                 ));
             }
+            ref action @ (settings::Action::RemoveScheme(_)
+            | settings::Action::RenameScheme { .. }) => {
+                let done = settings::scheme_file_action(&self.menus.settings, action).and_then(
+                    |(edit, page, pick)| {
+                        if let Some(edit) = edit {
+                            match &self.menus.settings.file {
+                                Some(file) => settings::write(file, &[edit])?,
+                                None => return Err("no config file".to_string()),
+                            }
+                        }
+                        Ok((page, pick))
+                    },
+                );
+                match done {
+                    Ok((page, pick)) => {
+                        self.reload(true);
+                        self.menu =
+                            Some(settings::menu(&self.menus.settings, page, pick.as_deref()));
+                    }
+                    Err(err) => {
+                        if let Some(menu) = self.menu.as_mut() {
+                            menu.set_error(err);
+                        }
+                        let _ = host.backend_mut().write_all(b"\x07");
+                    }
+                }
+            }
             settings::Action::Fail(err) => {
                 if let Some(menu) = self.menu.as_mut() {
                     menu.set_error(err);
