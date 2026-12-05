@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.4: bar click actions
+
+- **Click actions on the top bar**: every module has a `click` table
+  saying what `left`, `middle`, `right`, `wheel_up` and `wheel_down` do
+  on it: a termos command by its `[keys]` name (`"launcher"`,
+  `"settings"`, `"next_layout"`, `"volume_mute"` ..., plus
+  `"next_workspace"` / `"prev_workspace"`), `"none"`, or a program as
+  custom shortcuts have it, `{ command = "htop", action = "float" }`
+  (`window`, `float` or `run`). For example `[bar.clock.click]
+  right = "settings"`. `workspaces`, `mode` and `layout` get
+  `[bar.workspaces.click]`, `[bar.mode.click]` and `[bar.layout.click]`.
+  Buttons left out keep today's behaviour. A name that is not a command
+  is a config error with its line.
+- Middle and right clicks on the bar now do something when set (they
+  did nothing before).
+- Settings menu: *Bars* → *Top bar modules* → a module now also lists
+  its five buttons with what each does, and sets each to the default,
+  nothing, any termos command, or a launcher app / typed command opened
+  in a window, floating, or in the background.
+
 ## 0.3.3: new colour schemes
 
 - New colour schemes, one design in seven colours: `blue`, `magenta`,

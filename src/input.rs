@@ -50,6 +50,8 @@ pub enum Command {
     ToggleFloating,
     /// Show workspace 1 to 9.
     Workspace(u8),
+    /// Show the next (or previous) workspace, stopping at the ends.
+    WorkspaceStep { next: bool },
     /// Send the focused window to workspace 1 to 9.
     SendToWorkspace(u8),
     /// Open a menu, such as the app launcher.

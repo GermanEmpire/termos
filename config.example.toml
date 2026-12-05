@@ -120,6 +120,31 @@ separator = ""
 # battery, volume and brightness (their keys show the new level at once).
 interval = 2
 
+# Clicks: every module can have a `click` table saying what the left,
+# middle and right buttons and the wheel do on it. Keys: left, middle,
+# right, wheel_up, wheel_down. A value is one of
+#   "launcher"   a termos command, by its name under [keys]: launcher,
+#                power, windows, help, settings, next_layout, prev_layout,
+#                volume_up, volume_mute, brightness_up, new_window, quit,
+#                ..., and next_workspace / prev_workspace
+#   "none"       nothing, not even the module's own default
+#   { command = "htop", action = "float" }
+#                open a program; action is "window" (the default),
+#                "float" (a floating window) or "run" (in the background)
+# A button you leave out keeps the module's default: on workspaces a
+# click shows that workspace and the wheel goes through them; layout
+# cycles on a click and the wheel; volume mutes on a click and turns up
+# and down with the wheel; brightness follows the wheel. The modules with
+# no options of their own take a table too: [bar.workspaces.click],
+# [bar.mode.click], [bar.layout.click]. For example:
+#   [bar.clock.click]
+#   left = { command = "calcurse", action = "float" }
+#   middle = { command = ["sh", "-c", "notify-send hi"], action = "run" }
+#   right = "settings"
+#   [bar.mode.click]
+#   left = "launcher"
+#   right = "power"
+
 # In each `format`, {name} is filled in; {{ and }} are a literal brace.
 [bar.clock]
 # How the clock reads, as in `man strftime`: %H:%M is 24-hour time,

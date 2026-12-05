@@ -16,7 +16,7 @@ use super::common::MenuColors;
 use super::launcher::App;
 use super::size::Dim;
 use super::{Menu, MenuAction, MenuItem, MenuSize};
-use crate::bar::Module;
+use crate::bar::{Button, ClickAction, Module};
 use crate::config::{
     BUILTIN_SCHEMES, Config, Corners, CustomAction, CustomKey, DEFAULT_SCHEME, Key,
 };
@@ -74,6 +74,9 @@ pub enum Value {
         base: Vec<Entry>,
         op: AppsOp,
     },
+    /// A bar click that opens or runs a program:
+    /// `{ command = "htop", action = "float" }`.
+    Exec(Vec<String>, CustomAction),
 }
 
 /// A colour entry in a scheme file, as written.
@@ -364,8 +367,15 @@ pub enum Page {
     Choose(Setting),
     /// The top bar's modules, each with where it sits.
     Modules,
-    /// Where one module sits: left, center, right or off.
+    /// Where one module sits: left, center, right or off; and what
+    /// clicking it does.
     Module(Module),
+    /// What one button or wheel turn on a module does.
+    Click(Module, Button),
+    /// Pick an app or type a command for a module's click.
+    ClickCommand(Module, Button),
+    /// How a module's click opens this command.
+    ClickHow(Module, Button, String),
 }
 
 impl Page {
@@ -394,6 +404,9 @@ impl Page {
             Page::Choose(s) => Some(Page::Category(s.category())),
             Page::Modules => Some(Page::Category(Category::Bars)),
             Page::Module(_) => Some(Page::Modules),
+            Page::Click(m, _) => Some(Page::Module(*m)),
+            Page::ClickCommand(m, b) => Some(Page::Click(*m, *b)),
+            Page::ClickHow(m, b, _) => Some(Page::ClickCommand(*m, *b)),
         }
     }
 }
@@ -963,6 +976,7 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             (title, items, Some(color_input(cx, scheme, entry, *bg)))
         }
         Page::CustomCommand(n) => custom_command_page(cx, *n),
+        Page::ClickCommand(m, b) => click_command_page(cx, *m, *b),
         Page::PressCustom(i) => {
             return base_menu(cx, "Settings: key for a custom shortcut".into(), Vec::new())
                 .with_capture(
@@ -1015,6 +1029,9 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             Page::Choose(s) => Some(s.label().to_string()),
             Page::Modules => Some(MODULES_LABEL.to_string()),
             Page::Module(m) => Some(module_label(*m)),
+            Page::Click(_, b) => Some(b.label().to_string()),
+            Page::ClickCommand(..) => Some(CLICK_EXEC_LABEL.to_string()),
+            Page::ClickHow(..) => None,
             Page::Category(c) => Some(c.label().to_string()),
             Page::App(i) => app_name(cx, *i),
             Page::Field(_, f) => Some(f.label().to_string()),
@@ -1075,9 +1092,12 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
         Page::AddCustomHow(ref cmd, ref name) => {
             custom_how_page(cx, None, cmd.clone(), name.clone())
         }
-        Page::CustomCommand(_) | Page::PressCustom(_) | Page::AddCustomKey(..) => {
-            (String::new(), Vec::new())
-        }
+        Page::Click(m, b) => click_page(cx, m, b),
+        Page::ClickHow(m, b, ref cmd) => click_how_page(m, b, cmd),
+        Page::CustomCommand(_)
+        | Page::PressCustom(_)
+        | Page::AddCustomKey(..)
+        | Page::ClickCommand(..) => (String::new(), Vec::new()),
         Page::Schemes => schemes_page(cx),
         Page::Scheme(ref name) => scheme_page(cx, name),
         Page::Entry(ref scheme, ref entry) => entry_page(cx, scheme, entry),
@@ -1145,6 +1165,13 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
                         }),
                     )
                 })
+                .chain(Button::ALL.iter().map(|&b| {
+                    MenuItem::new(
+                        b.label(),
+                        click_about(cx, m, b),
+                        settings(Action::Open(Page::Click(m, b), None)),
+                    )
+                }))
                 .collect();
             (format!("Settings: {} module", module_label(m)), items)
         }
@@ -1716,6 +1743,140 @@ fn keys_items(cx: &Context) -> Vec<MenuItem> {
 }
 
 const ADD_CUSTOM_LABEL: &str = "Add a custom shortcut";
+
+const CLICK_EXEC_LABEL: &str = "Open an app or run a command";
+const CLICK_NOTHING: &str = "Nothing";
+
+/// What `b` on module `m` does now, in words.
+fn click_about(cx: &Context, m: Module, b: Button) -> String {
+    match cx.config.bar.clicks(m).get(b) {
+        Some(action) => action.about(),
+        None => format!("default: {}", crate::bar::default_about(m, b)),
+    }
+}
+
+/// Write what `b` on `m` does; `None` puts back the default.
+fn set_click(m: Module, b: Button, value: Option<Value>) -> MenuAction {
+    settings(Action::Set {
+        edits: vec![Edit {
+            table: m.click_table(),
+            key: b.key(),
+            value,
+        }],
+        then: Page::Module(m),
+        pick: b.label().into(),
+    })
+}
+
+/// The choices for one button on one module: the default, nothing, a
+/// program, or any termos command.
+fn click_page(cx: &Context, m: Module, b: Button) -> (String, Vec<MenuItem>) {
+    let now = cx.config.bar.clicks(m).get(b);
+    let in_use = |yes: bool| if yes { "in use" } else { "" };
+    let mut items = vec![
+        MenuItem::new(
+            format!("Default: {}", crate::bar::default_about(m, b)),
+            in_use(now.is_none()),
+            set_click(m, b, None),
+        ),
+        MenuItem::new(
+            CLICK_NOTHING,
+            in_use(now == Some(&ClickAction::Nothing)),
+            set_click(m, b, Some(Value::Str("none".into()))),
+        ),
+        MenuItem::new(
+            CLICK_EXEC_LABEL,
+            match now {
+                Some(exec @ ClickAction::Exec { .. }) => exec.about(),
+                _ => "in a window, floating, or in the background".into(),
+            },
+            settings(Action::Open(Page::ClickCommand(m, b), None)),
+        ),
+    ];
+    for (name, _) in crate::config::click_commands() {
+        let using = matches!(now, Some(ClickAction::Command(n)) if n == name);
+        let label = ClickAction::Command(name.into()).about();
+        items.push(MenuItem::new(
+            label,
+            if using { "in use" } else { name },
+            set_click(m, b, Some(Value::Str(name.into()))),
+        ));
+    }
+    (
+        format!("Settings: {} on the {} module", b.label(), m.name()),
+        items,
+    )
+}
+
+/// Pick a launcher app, or type a command, for `b` on `m`.
+fn click_command_page(
+    cx: &Context,
+    m: Module,
+    b: Button,
+) -> (String, Vec<MenuItem>, Option<Input>) {
+    let now = match cx.config.bar.clicks(m).get(b) {
+        Some(ClickAction::Exec { command, .. }) => command.join(" "),
+        _ => String::new(),
+    };
+    let typed = move |text: &str| {
+        let argv = super::common::split(text);
+        let what = if argv.is_empty() {
+            "a new shell".to_string()
+        } else {
+            text.to_string()
+        };
+        let mut item = MenuItem::new(
+            format!("Next: how to open {what}"),
+            "Enter",
+            settings(Action::Open(Page::ClickHow(m, b, text.to_string()), None)),
+        );
+        if !is_installed(&argv) {
+            item.detail = "not installed".into();
+        }
+        Some(item)
+    };
+    let hide = cx.config.launcher.hide_missing;
+    let items = apps(cx)
+        .iter()
+        .filter(|app| !hide || is_installed(&app.command))
+        .map(|app| {
+            let cmd = command_line(app);
+            MenuItem::new(
+                app.name.clone(),
+                if cmd.is_empty() {
+                    "your shell".to_string()
+                } else {
+                    cmd.clone()
+                },
+                settings(Action::Open(Page::ClickHow(m, b, cmd), None)),
+            )
+        })
+        .collect();
+    (
+        format!("Settings: {} on the {} module", b.label(), m.name()),
+        items,
+        Some(("Search apps, or type a command:", now, Box::new(typed))),
+    )
+}
+
+/// How the click opens `cmd`: in a window, floating, or in the
+/// background.
+fn click_how_page(m: Module, b: Button, cmd: &str) -> (String, Vec<MenuItem>) {
+    let argv = super::common::split(cmd);
+    let items = CustomAction::ALL
+        .iter()
+        .filter(|how| !(argv.is_empty() && **how == CustomAction::Run))
+        .map(|&how| {
+            MenuItem::new(
+                how.about(),
+                "",
+                set_click(m, b, Some(Value::Exec(argv.clone(), how))),
+            )
+        })
+        .collect();
+    let what = if argv.is_empty() { "a shell" } else { cmd };
+    (format!("Settings: open {what} how?"), items)
+}
 
 fn custom_label(c: &CustomKey) -> String {
     format!("Custom: {}", c.label())
@@ -2442,6 +2603,15 @@ fn to_toml(value: &Value) -> TomlValue {
             }
             TomlValue::Array(a)
         }
+        Value::Exec(command, action) => {
+            let mut t = toml_edit::InlineTable::new();
+            t.insert("command", command_value(command));
+            if *action != CustomAction::Window {
+                t.insert("action", action.name().into());
+            }
+            t.fmt();
+            TomlValue::InlineTable(t)
+        }
         Value::Apps { base, .. } => {
             // The whole list, one app per line, as the example file has it.
             let mut a = Array::new();
@@ -2806,6 +2976,77 @@ mod tests {
         {
             assert!(all.iter().any(|(c, _)| *c == cat), "{cat:?} is empty");
         }
+    }
+
+    #[test]
+    fn bar_clicks_are_set_from_the_module_page() {
+        let c = cx("[bar.volume.click]\nright = \"settings\"\n");
+        let m = menu(&c, Page::Module(Module::Volume), None);
+        assert_eq!(
+            row(&m, "Left click").detail,
+            "default: mute or unmute the sound"
+        );
+        assert_eq!(row(&m, "Right click").detail, "settings menu");
+        assert_eq!(row(&m, "Middle click").detail, "default: nothing");
+        let m = menu(&c, Page::Click(Module::Volume, Button::Right), None);
+        assert_eq!(row(&m, "settings menu").detail, "in use");
+        let nothing = row(&m, CLICK_NOTHING).action.clone();
+        let MenuAction::Settings(Action::Set { edits, .. }) = nothing else {
+            panic!("{nothing:?}");
+        };
+        let out = edit_text(crate::config::EXAMPLE, &edits).unwrap();
+        let config = Config::parse(&out).unwrap();
+        assert_eq!(
+            config.bar.clicks(Module::Volume).right,
+            Some(ClickAction::Nothing)
+        );
+        // A program, floating, on a module with no options of its own.
+        let m = menu(
+            &c,
+            Page::ClickHow(Module::Mode, Button::Left, "htop -d 5".into()),
+            None,
+        );
+        let MenuAction::Settings(Action::Set { edits, then, .. }) =
+            row(&m, CustomAction::Float.about()).action.clone()
+        else {
+            panic!();
+        };
+        assert_eq!(then, Page::Module(Module::Mode));
+        let out = edit_text(crate::config::EXAMPLE, &edits).unwrap();
+        assert!(
+            out.contains(
+                "[bar.mode.click]\nleft = { command = \"htop -d 5\", action = \"float\" }"
+            ),
+            "{out}"
+        );
+        let config = Config::parse(&out).unwrap();
+        assert_eq!(
+            config.bar.click(Module::Mode, Button::Left),
+            Some(ClickAction::Exec {
+                command: vec!["htop".into(), "-d".into(), "5".into()],
+                action: CustomAction::Float,
+            })
+        );
+        // Default takes the key out again.
+        let c = cx(&out);
+        let m = menu(&c, Page::Click(Module::Mode, Button::Left), None);
+        let MenuAction::Settings(Action::Set { edits, .. }) =
+            m.shown().next().unwrap().action.clone()
+        else {
+            panic!();
+        };
+        let out = edit_text(&out, &edits).unwrap();
+        assert_eq!(
+            Config::parse(&out)
+                .unwrap()
+                .bar
+                .click(Module::Mode, Button::Left),
+            None
+        );
+        assert_eq!(
+            Page::ClickHow(Module::Mode, Button::Left, String::new()).back(),
+            Some(Page::ClickCommand(Module::Mode, Button::Left))
+        );
     }
 
     #[test]

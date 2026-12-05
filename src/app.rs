@@ -1138,20 +1138,20 @@ impl App {
                 true
             }
             Command::SendToWorkspace(n) => self.send_to_workspace(n),
+            Command::WorkspaceStep { next } => {
+                // Through the workspaces, without wrapping around.
+                self.current = if next {
+                    (self.current + 1).min(MAX_WORKSPACES - 1)
+                } else {
+                    self.current.saturating_sub(1)
+                };
+                true
+            }
             Command::Custom(i) => {
                 let Some(custom) = self.menus.keys.custom.get(usize::from(i)).cloned() else {
                     return;
                 };
-                let action = match custom.action {
-                    crate::config::CustomAction::Run => MenuAction::Run {
-                        argv: custom.command.clone(),
-                    },
-                    how => MenuAction::Open {
-                        argv: custom.command.clone(),
-                        float: how == crate::config::CustomAction::Float,
-                    },
-                };
-                match self.menu_action(&action) {
+                match self.exec(custom.command.clone(), custom.action) {
                     Ok(()) => true,
                     Err(err) => {
                         self.flash =
@@ -1605,7 +1605,7 @@ impl App {
         }
 
         if self.top.is_some_and(|top| top.contains(at)) {
-            return (self.bar_mouse(&ev, host), false);
+            return self.bar_mouse(&ev, host);
         }
         if self.area.contains(at) {
             return (self.window_mouse(&ev), false);
@@ -1613,65 +1613,71 @@ impl App {
         (false, false)
     }
 
-    /// A click or the wheel on the top bar: workspaces switch, the volume
-    /// mutes and turns up and down.
-    fn bar_mouse(&mut self, ev: &MouseEvent, host: &mut HostTerminal) -> bool {
+    /// A click or the wheel on the top bar: what the module's `click`
+    /// table says, else its default (workspaces switch, the layout
+    /// cycles, the volume mutes and turns up and down ...). Returns
+    /// whether to redraw, and whether to quit.
+    fn bar_mouse(&mut self, ev: &MouseEvent, host: &mut HostTerminal) -> (bool, bool) {
+        use crate::bar::{Button, ClickAction};
         let at = Position::new(ev.column, ev.row);
         let Some(&(_, hit)) = self.hits.bar.iter().find(|(r, _)| r.contains(at)) else {
-            return false;
+            return (false, false);
         };
-        let wheel = match ev.kind {
-            MouseEventKind::ScrollUp | MouseEventKind::ScrollLeft => Some(false),
-            MouseEventKind::ScrollDown | MouseEventKind::ScrollRight => Some(true),
-            _ => None,
+        let button = match ev.kind {
+            MouseEventKind::Down(MouseButton::Left) => Button::Left,
+            MouseEventKind::Down(MouseButton::Middle) => Button::Middle,
+            MouseEventKind::Down(MouseButton::Right) => Button::Right,
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollLeft => Button::WheelUp,
+            MouseEventKind::ScrollDown | MouseEventKind::ScrollRight => Button::WheelDown,
+            _ => return (false, false),
         };
-        let click = ev.kind == MouseEventKind::Down(MouseButton::Left);
         let module = match hit {
-            BarHit::Workspace(n) => {
-                if click {
-                    self.command(Command::Workspace(n), host);
-                    return true;
-                }
-                if let Some(next) = wheel {
-                    // The wheel goes through the workspaces, without
-                    // wrapping around.
-                    let n = if next {
-                        (self.current + 1).min(MAX_WORKSPACES - 1)
-                    } else {
-                        self.current.saturating_sub(1)
-                    };
-                    self.current = n;
-                    return true;
-                }
-                return false;
-            }
-            BarHit::Module { side, index } => self.hits.modules[side].get(index).copied(),
+            BarHit::Workspace(_) => Module::Workspaces,
+            BarHit::Module { side, index } => match self.hits.modules[side].get(index) {
+                Some(&m) => m,
+                None => return (false, false),
+            },
         };
-        if module == Some(Module::Layout) {
-            let forward = match (click, wheel) {
-                (true, _) | (_, Some(true)) => true,
-                (_, Some(false)) => false,
-                _ => return false,
-            };
-            self.command(Command::Layout { forward }, host);
-            return true;
+        let action = match self.top_config.click(module, button) {
+            Some(action) => action,
+            None => match hit {
+                BarHit::Workspace(n) if button == Button::Left => {
+                    self.command(Command::Workspace(n), host);
+                    return (true, false);
+                }
+                _ => return (false, false),
+            },
+        };
+        match action {
+            ClickAction::Nothing => (false, false),
+            ClickAction::Command(name) => match crate::config::click_command(&name) {
+                Some(Command::Quit) => (true, true),
+                Some(cmd) => {
+                    self.command(cmd, host);
+                    (true, false)
+                }
+                None => (false, false),
+            },
+            ClickAction::Exec { command, action } => {
+                if let Err(err) = self.exec(command, action) {
+                    self.flash = Some((format!("{module} click: {err}"), Instant::now() + FLASH));
+                }
+                (true, false)
+            }
         }
-        if module == Some(Module::Brightness) {
-            let Some(down) = wheel else { return false };
-            self.command(Command::Brightness { up: !down }, host);
-            return true;
-        }
-        if module == Some(Module::Volume) {
-            let change = match (click, wheel) {
-                (true, _) => crate::bar::VolumeChange::Mute,
-                (_, Some(false)) => crate::bar::VolumeChange::Up,
-                (_, Some(true)) => crate::bar::VolumeChange::Down,
-                _ => return false,
-            };
-            self.command(Command::Volume(change), host);
-            return true;
-        }
-        false
+    }
+
+    /// Open `argv` in a new window or floating window, or run it in the
+    /// background, as a custom shortcut or a bar click says.
+    fn exec(&mut self, argv: Vec<String>, how: crate::config::CustomAction) -> Result<(), String> {
+        let action = match how {
+            crate::config::CustomAction::Run => MenuAction::Run { argv },
+            how => MenuAction::Open {
+                argv,
+                float: how == crate::config::CustomAction::Float,
+            },
+        };
+        self.menu_action(&action).map_err(|err| err.to_string())
     }
 
     /// The bytes for `ev` that window `id`'s app asked for, at the place

@@ -80,6 +80,24 @@ impl Module {
         }
     }
 
+    /// Its click table in the config file (`bar.<name>.click`).
+    pub fn click_table(self) -> &'static str {
+        match self {
+            Module::Workspaces => "bar.workspaces.click",
+            Module::Mode => "bar.mode.click",
+            Module::Layout => "bar.layout.click",
+            Module::Clock => "bar.clock.click",
+            Module::Cpu => "bar.cpu.click",
+            Module::Temp => "bar.temp.click",
+            Module::Ram => "bar.ram.click",
+            Module::Storage => "bar.storage.click",
+            Module::Network => "bar.network.click",
+            Module::Battery => "bar.battery.click",
+            Module::Volume => "bar.volume.click",
+            Module::Brightness => "bar.brightness.click",
+        }
+    }
+
     /// Whether the module reads the system, every `interval` seconds.
     pub fn is_system(self) -> bool {
         matches!(
@@ -115,6 +133,10 @@ pub struct BarConfig {
     pub separator: String,
     /// Seconds between two readings of the system modules.
     pub interval: u64,
+    /// `[bar.workspaces]`, `[bar.mode]`, `[bar.layout]`: only `click`.
+    pub workspaces: ModuleOptions,
+    pub mode: ModuleOptions,
+    pub layout: ModuleOptions,
     pub clock: ClockOptions,
     pub cpu: CpuOptions,
     pub temp: TempOptions,
@@ -145,6 +167,9 @@ impl Default for BarConfig {
             ],
             separator: String::new(),
             interval: 2,
+            workspaces: ModuleOptions::default(),
+            mode: ModuleOptions::default(),
+            layout: ModuleOptions::default(),
             clock: ClockOptions::default(),
             cpu: CpuOptions::default(),
             temp: TempOptions::default(),
@@ -158,6 +183,215 @@ impl Default for BarConfig {
     }
 }
 
+/// A mouse button or wheel turn on a top bar module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Button {
+    Left,
+    Middle,
+    Right,
+    WheelUp,
+    WheelDown,
+}
+
+impl Button {
+    pub const ALL: [Button; 5] = [
+        Button::Left,
+        Button::Middle,
+        Button::Right,
+        Button::WheelUp,
+        Button::WheelDown,
+    ];
+
+    /// Its key in a module's `click` table.
+    pub fn key(self) -> &'static str {
+        match self {
+            Button::Left => "left",
+            Button::Middle => "middle",
+            Button::Right => "right",
+            Button::WheelUp => "wheel_up",
+            Button::WheelDown => "wheel_down",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Button::Left => "Left click",
+            Button::Middle => "Middle click",
+            Button::Right => "Right click",
+            Button::WheelUp => "Wheel up",
+            Button::WheelDown => "Wheel down",
+        }
+    }
+}
+
+/// What a click on a module does, when the config says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClickAction {
+    /// `"none"`: nothing, not even the module's own default.
+    Nothing,
+    /// A termos command by its `[keys]` name, such as `"launcher"` or
+    /// `"next_layout"` (see `config::click_commands`).
+    Command(String),
+    /// `{ command = "htop", action = "float" }`: open a program in a new
+    /// window or floating window, or run it in the background, as a
+    /// custom shortcut does.
+    Exec {
+        command: Vec<String>,
+        action: crate::config::CustomAction,
+    },
+}
+
+impl ClickAction {
+    /// In words, for the settings menu.
+    pub fn about(&self) -> String {
+        use crate::config::CustomAction;
+        match self {
+            ClickAction::Nothing => "nothing".into(),
+            ClickAction::Command(name) => {
+                let what = crate::menu::help::describe(name);
+                if what.is_empty() {
+                    name.clone()
+                } else {
+                    what.into()
+                }
+            }
+            ClickAction::Exec { command, action } => {
+                let what = if command.is_empty() {
+                    "a shell".to_string()
+                } else {
+                    command.join(" ")
+                };
+                match action {
+                    CustomAction::Window => format!("open {what}"),
+                    CustomAction::Float => format!("open {what} floating"),
+                    CustomAction::Run => format!("run {what}"),
+                }
+            }
+        }
+    }
+}
+
+/// The table form of a click: a program to open or run.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExecSpec {
+    #[serde(default, deserialize_with = "crate::menu::common::argv")]
+    command: Vec<String>,
+    #[serde(default)]
+    action: crate::config::CustomAction,
+}
+
+impl<'de> Deserialize<'de> for ClickAction {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> de::Visitor<'de> for V {
+            type Value = ClickAction;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str(
+                    "a termos command such as \"launcher\", \"none\", or a table \
+                     like { command = \"htop\", action = \"float\" }",
+                )
+            }
+
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<ClickAction, E> {
+                let name = v.trim();
+                if name == "none" || name == "nothing" {
+                    return Ok(ClickAction::Nothing);
+                }
+                if crate::config::click_command(name).is_some() {
+                    return Ok(ClickAction::Command(name.to_string()));
+                }
+                let names: Vec<&str> = crate::config::click_commands()
+                    .iter()
+                    .map(|(n, _)| *n)
+                    .collect();
+                Err(E::custom(format!(
+                    "`{name}` is not a termos command; use \"none\", one of {}, \
+                     or {{ command = \"...\" }} to run a program",
+                    names.join(", ")
+                )))
+            }
+
+            fn visit_map<A: de::MapAccess<'de>>(self, map: A) -> Result<ClickAction, A::Error> {
+                let spec = ExecSpec::deserialize(de::value::MapAccessDeserializer::new(map))?;
+                if spec.action == crate::config::CustomAction::Run && spec.command.is_empty() {
+                    return Err(de::Error::custom(
+                        "action = \"run\" runs nothing: give it a command",
+                    ));
+                }
+                Ok(ClickAction::Exec {
+                    command: spec.command,
+                    action: spec.action,
+                })
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+/// A module's `click` table: what each button and wheel turn does. One
+/// left out keeps the module's own default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Clicks {
+    pub left: Option<ClickAction>,
+    pub middle: Option<ClickAction>,
+    pub right: Option<ClickAction>,
+    pub wheel_up: Option<ClickAction>,
+    pub wheel_down: Option<ClickAction>,
+}
+
+impl Clicks {
+    pub fn get(&self, button: Button) -> Option<&ClickAction> {
+        match button {
+            Button::Left => self.left.as_ref(),
+            Button::Middle => self.middle.as_ref(),
+            Button::Right => self.right.as_ref(),
+            Button::WheelUp => self.wheel_up.as_ref(),
+            Button::WheelDown => self.wheel_down.as_ref(),
+        }
+    }
+}
+
+/// `[bar.workspaces]`, `[bar.mode]` and `[bar.layout]`: modules with no
+/// options but their clicks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ModuleOptions {
+    pub click: Clicks,
+}
+
+/// What a button does on a module the config says nothing about. Left
+/// on a workspace number shows that workspace (not a named command, so
+/// it is not here); every other `None` does nothing.
+pub fn default_click(module: Module, button: Button) -> Option<&'static str> {
+    use Button::*;
+    match (module, button) {
+        (Module::Workspaces, WheelUp) => Some("prev_workspace"),
+        (Module::Workspaces, WheelDown) => Some("next_workspace"),
+        (Module::Layout, Left | WheelDown) => Some("next_layout"),
+        (Module::Layout, WheelUp) => Some("prev_layout"),
+        (Module::Volume, Left) => Some("volume_mute"),
+        (Module::Volume, WheelUp) => Some("volume_up"),
+        (Module::Volume, WheelDown) => Some("volume_down"),
+        (Module::Brightness, WheelUp) => Some("brightness_up"),
+        (Module::Brightness, WheelDown) => Some("brightness_down"),
+        _ => None,
+    }
+}
+
+/// The default in words, for the settings menu.
+pub fn default_about(module: Module, button: Button) -> String {
+    if module == Module::Workspaces && button == Button::Left {
+        return "show the clicked workspace".into();
+    }
+    match default_click(module, button) {
+        Some(name) => ClickAction::Command(name.into()).about(),
+        None => "nothing".into(),
+    }
+}
+
 /// `[bar.clock]`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -165,6 +399,8 @@ pub struct ClockOptions {
     /// How the clock reads, in strftime style (`%H:%M`).
     #[serde(deserialize_with = "clock_format")]
     pub format: String,
+    /// What clicking or turning the wheel on the module does.
+    pub click: Clicks,
 }
 
 /// The clock's format when the config does not set one.
@@ -174,6 +410,7 @@ impl Default for ClockOptions {
     fn default() -> Self {
         Self {
             format: DEFAULT_CLOCK_FORMAT.into(),
+            click: Clicks::default(),
         }
     }
 }
@@ -238,6 +475,8 @@ pub struct CpuOptions {
     /// From this percent up the module takes the `bar_warning` colour; 0
     /// never.
     pub warn: u8,
+    /// What clicking or turning the wheel on the module does.
+    pub click: Clicks,
 }
 
 impl Default for CpuOptions {
@@ -245,6 +484,7 @@ impl Default for CpuOptions {
         Self {
             format: "CPU {percent}%".into(),
             warn: 90,
+            click: Clicks::default(),
         }
     }
 }
@@ -267,6 +507,8 @@ pub struct TempOptions {
     /// From this many degrees Celsius up the module takes the
     /// `bar_warning` colour; 0 never.
     pub warn: u8,
+    /// What clicking or turning the wheel on the module does.
+    pub click: Clicks,
 }
 
 impl Default for TempOptions {
@@ -276,6 +518,7 @@ impl Default for TempOptions {
             format: "TEMP {temp}°C".into(),
             fahrenheit: false,
             warn: 85,
+            click: Clicks::default(),
         }
     }
 }
@@ -288,6 +531,8 @@ pub struct RamOptions {
     #[serde(deserialize_with = "size_format")]
     pub format: String,
     pub warn: u8,
+    /// What clicking or turning the wheel on the module does.
+    pub click: Clicks,
 }
 
 impl Default for RamOptions {
@@ -295,6 +540,7 @@ impl Default for RamOptions {
         Self {
             format: "RAM {used}/{total}".into(),
             warn: 90,
+            click: Clicks::default(),
         }
     }
 }
@@ -309,6 +555,8 @@ pub struct StorageOptions {
     #[serde(deserialize_with = "storage_format")]
     pub format: String,
     pub warn: u8,
+    /// What clicking or turning the wheel on the module does.
+    pub click: Clicks,
 }
 
 impl Default for StorageOptions {
@@ -317,6 +565,7 @@ impl Default for StorageOptions {
             path: "/".into(),
             format: "DISK {used}/{total}".into(),
             warn: 90,
+            click: Clicks::default(),
         }
     }
 }
@@ -334,6 +583,8 @@ pub struct NetworkOptions {
     /// What the module says with no connection, in the `bar_warning`
     /// colour. Empty hides the module then.
     pub offline: String,
+    /// What clicking or turning the wheel on the module does.
+    pub click: Clicks,
 }
 
 impl Default for NetworkOptions {
@@ -342,6 +593,7 @@ impl Default for NetworkOptions {
             interface: String::new(),
             format: "NET {ip}".into(),
             offline: "NET offline".into(),
+            click: Clicks::default(),
         }
     }
 }
@@ -359,6 +611,8 @@ pub struct BatteryOptions {
     /// At or below this percent, while not charging, the module takes the
     /// `bar_warning` colour; 0 never.
     pub warn: u8,
+    /// What clicking or turning the wheel on the module does.
+    pub click: Clicks,
 }
 
 impl Default for BatteryOptions {
@@ -367,6 +621,7 @@ impl Default for BatteryOptions {
             name: String::new(),
             format: "BAT {percent}%{status}".into(),
             warn: 15,
+            click: Clicks::default(),
         }
     }
 }
@@ -386,6 +641,8 @@ pub struct VolumeOptions {
     pub step: u8,
     /// `volume_up` stops here, in percent (over 100 amplifies).
     pub max: u8,
+    /// What clicking or turning the wheel on the module does.
+    pub click: Clicks,
 }
 
 impl Default for VolumeOptions {
@@ -395,6 +652,7 @@ impl Default for VolumeOptions {
             muted: "VOL muted".into(),
             step: 5,
             max: 100,
+            click: Clicks::default(),
         }
     }
 }
@@ -418,6 +676,8 @@ pub struct BrightnessOptions {
     /// On a bare TTY, act on the laptop's own brightness keys too (needs
     /// read access to `/dev/input`, the `input` group).
     pub hardware_keys: bool,
+    /// What clicking or turning the wheel on the module does.
+    pub click: Clicks,
 }
 
 impl Default for BrightnessOptions {
@@ -428,11 +688,40 @@ impl Default for BrightnessOptions {
             step: 5,
             min: 1,
             hardware_keys: true,
+            click: Clicks::default(),
         }
     }
 }
 
 impl BarConfig {
+    /// A module's `click` table.
+    pub fn clicks(&self, module: Module) -> &Clicks {
+        match module {
+            Module::Workspaces => &self.workspaces.click,
+            Module::Mode => &self.mode.click,
+            Module::Layout => &self.layout.click,
+            Module::Clock => &self.clock.click,
+            Module::Cpu => &self.cpu.click,
+            Module::Temp => &self.temp.click,
+            Module::Ram => &self.ram.click,
+            Module::Storage => &self.storage.click,
+            Module::Network => &self.network.click,
+            Module::Battery => &self.battery.click,
+            Module::Volume => &self.volume.click,
+            Module::Brightness => &self.brightness.click,
+        }
+    }
+
+    /// What `button` on `module` does: the config's action, else the
+    /// module's default command. `None`: the built-in default (only left
+    /// on a workspace number), or nothing.
+    pub fn click(&self, module: Module, button: Button) -> Option<ClickAction> {
+        self.clicks(module)
+            .get(button)
+            .cloned()
+            .or_else(|| default_click(module, button).map(|n| ClickAction::Command(n.into())))
+    }
+
     /// The three sides, left to right.
     pub fn sides(&self) -> [&[Module]; 3] {
         [&self.left, &self.center, &self.right]

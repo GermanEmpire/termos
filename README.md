@@ -27,7 +27,7 @@ bare Linux TTY, with no X11 or Wayland.
 
 - **Tiling and floating windows** you move, resize, zoom and float from the keyboard
 - **Layouts per workspace**: i3-style split tree, master and stack (dwm-style, resizable master area), grid and monocle; `Ctrl-a e` cycles them
-- **Mouse support**: click to focus, drag to move and resize windows (tiled too), wheel scrollback, clickable bar and menus; apps like vim and htop get the mouse too; on a bare TTY through gpm
+- **Mouse support**: click to focus, drag to move and resize windows (tiled too), wheel scrollback, clickable bar (each module's clicks and wheel configurable) and menus; apps like vim and htop get the mouse too; on a bare TTY through gpm
 - **Scrollback, copy and paste**: a vi-style copy mode with search, mouse selection (double click: word, triple: line), middle-click paste, bracketed paste; copies to the desktop clipboard or over OSC 52, and works on a bare TTY too
 - **Nine workspaces**, with a key to send a window to any of them
 - **Menus**: app launcher, window switcher, power menu, a help menu with every key, and a settings menu that saves to the config file

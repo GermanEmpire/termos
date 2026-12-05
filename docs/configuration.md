@@ -257,6 +257,50 @@ brightness on those keys, termos sees the change and only shows the
 popup, so one press is never counted twice. Inside a terminal emulator
 the desktop handles these keys, and termos does not read them.
 
+### Clicking the bar's modules
+
+Every module can say what the left, middle and right buttons and the
+wheel do on it, in a `click` table under its own:
+
+```toml
+[bar.clock.click]
+left = { command = "calcurse", action = "float" }
+right = "settings"
+
+[bar.mode.click]
+left = "launcher"
+right = "power"
+middle = "none"
+```
+
+The keys are `left`, `middle`, `right`, `wheel_up` and `wheel_down`.
+A value is one of:
+
+- a **termos command**, by its name under `[keys]`: `launcher`,
+  `power`, `windows`, `help`, `settings`, `new_window`, `close`,
+  `next_layout`, `prev_layout`, `zoom`, `toggle_floating`, `copy_mode`,
+  `paste`, `reload_config`, `volume_up`, `volume_mute`,
+  `brightness_up`, `quit` and the others, plus `next_workspace` and
+  `prev_workspace`;
+- `"none"`: nothing, not even the module's own default;
+- a **program**, as a custom shortcut has it:
+  `{ command = "htop", action = "float" }`, where `action` is `window`
+  (a new tiled window, the default), `float` (a floating window) or
+  `run` (in the background, no window). An empty command opens your
+  shell. A command with spaces inside one argument is a list:
+  `command = ["sh", "-c", "notify-send hi"]`.
+
+A button left out keeps the module's default: a click on a workspace
+shows it and the wheel goes through them, the layout changes on a click
+and the wheel, the volume mutes on a click and follows the wheel, and the
+brightness follows the wheel. `workspaces`, `mode` and `layout` have no
+other options, but take `[bar.workspaces.click]`, `[bar.mode.click]` and
+`[bar.layout.click]` the same way. On `workspaces`, an action of yours
+replaces the switch for every number. In the settings menu, *Bars* →
+*Top bar modules* → a module lists the five buttons, each with what it
+does now; pick one to set the default, nothing, any termos command, or
+an app or command (from the launcher's apps or typed) and how it opens.
+
 `show = false`
 hides the bar; the shortcut bar then lists the workspaces in use on its
 right. Every module and option is in
@@ -477,7 +521,8 @@ The mouse works out of the box. What it does:
 - **The top bar**: click a workspace to show it, or use the wheel on the
   workspaces to go through them. Click the volume to mute, wheel on it
   to turn it up and down; the wheel on the brightness makes the screen
-  brighter or darker.
+  brighter or darker. Each module's buttons and wheel can do something
+  else: see [Clicking the bar's modules](#clicking-the-bars-modules).
 - **Menus**: click an item to run it (the power menu asks first: click
   it again to confirm), the wheel moves the pick, a click outside
   closes the menu.
