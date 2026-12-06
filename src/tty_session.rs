@@ -56,7 +56,10 @@ pub fn prepare() -> anyhow::Result<()> {
     let tty = open_vt(vtnr.as_deref())?;
     let fd = tty.as_raw_fd();
     let number = vt_number(fd);
-    let name = number.map_or_else(|| "the console".into(), |n| format!("/dev/tty{n}"));
+    let name = match number {
+        Some(n) => format!("/dev/tty{n}"),
+        None => "a terminal that is not a VT (such as kmscon)".into(),
+    };
     eprintln!("termos: TTY session on {name}");
 
     // SAFETY: plain ioctls on a file descriptor we own, with arguments of
@@ -123,7 +126,7 @@ pub fn prepare() -> anyhow::Result<()> {
 
     // SAFETY: called from main before any thread starts.
     unsafe {
-        for (var, value) in environment() {
+        for (var, value) in environment(number.is_some()) {
             match value {
                 Some(v) => std::env::set_var(var, v),
                 None => std::env::remove_var(var),
@@ -134,7 +137,7 @@ pub fn prepare() -> anyhow::Result<()> {
 }
 
 /// The VT: the controlling terminal the display manager gave the session
-/// (GDM, SDDM), else `/dev/ttyN` from `XDG_VTNR`, made the controlling
+/// (GDM, SDDM, ly), else `/dev/ttyN` from `XDG_VTNR`, made the controlling
 /// terminal (as much as the permissions allow).
 fn open_vt(vtnr: Option<&str>) -> anyhow::Result<std::fs::File> {
     let rw = || {
@@ -142,9 +145,9 @@ fn open_vt(vtnr: Option<&str>) -> anyhow::Result<std::fs::File> {
         o.read(true).write(true);
         o
     };
-    if let Ok(tty) = rw().open("/dev/tty")
-        && is_vt(tty.as_raw_fd())
-    {
+    // The controlling terminal: the VT, or (ly on kmscon) the terminal ly
+    // runs on, which is not a VT but works as well.
+    if let Ok(tty) = rw().open("/dev/tty") {
         return Ok(tty);
     }
     let Some(path) = vt_path(vtnr) else {
@@ -228,17 +231,21 @@ fn warn(ret: libc::c_int, what: &str) {
 
 /// The environment changes for a console session: the Linux console's
 /// terminal type, and nothing that points at a display server.
-fn environment() -> Vec<(&'static str, Option<&'static OsStr>)> {
-    vec![
-        ("TERM", Some(OsStr::new("linux"))),
-        ("COLORTERM", None),
+/// On another terminal (kmscon) its own `TERM` stays.
+fn environment(vt: bool) -> Vec<(&'static str, Option<&'static OsStr>)> {
+    let mut env = vec![
         ("WAYLAND_DISPLAY", None),
         ("WAYLAND_SOCKET", None),
         ("DISPLAY", None),
         ("XAUTHORITY", None),
         ("TERMOS_GRAPHICAL", None),
         ("XDG_CURRENT_DESKTOP", Some(OsStr::new("termos"))),
-    ]
+    ];
+    if vt {
+        env.push(("TERM", Some(OsStr::new("linux"))));
+        env.push(("COLORTERM", None));
+    }
+    env
 }
 
 #[cfg(test)]
@@ -274,8 +281,9 @@ mod tests {
 
     #[test]
     fn environment_is_the_linux_console() {
-        let env = environment();
+        let env = environment(true);
         assert!(env.contains(&("TERM", Some(OsStr::new("linux")))));
+        assert!(!environment(false).iter().any(|(var, _)| *var == "TERM"));
         for gone in ["WAYLAND_DISPLAY", "DISPLAY", "TERMOS_GRAPHICAL"] {
             assert!(env.contains(&(gone, None)), "{gone} stays set");
         }

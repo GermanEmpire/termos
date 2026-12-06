@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.14: termos (TTY) with ly
+
+- **termos (TTY) works with the ly display manager**, which lists it
+  from `/usr/share/wayland-sessions/` like GDM and SDDM. When ly runs on
+  kmscon instead of the plain console, `termos --tty-session` now runs on
+  the terminal ly gives it (not a VT) instead of failing, and keeps that
+  terminal's `TERM`.
+- The login docs say how to check that the entry is installed (it needs
+  termos 0.3.12 or later).
+
 ## 0.3.13: install script
 
 - **`install.sh`**, one command to install termos:

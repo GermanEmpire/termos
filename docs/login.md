@@ -238,13 +238,18 @@ nothing extra to install. Pick it the same way as the termos session.
   display off when idle, idle suspend.
 - Quitting termos (`Ctrl-a Q`, or Log out in the power menu) ends the
   session and the login screen comes back.
-- Works with GDM and SDDM, which hand the session its TTY. LightDM
+- Works with GDM, SDDM and ly (where it is listed as termos (TTY) with
+  a wayland tag, because that is the folder ly reads it from; it runs on
+  the console all the same, and on kmscon too when ly uses it). LightDM
   doesn't, and a user can't open a TTY by itself, so there termos (TTY)
   goes straight back to the login screen; use a TTY login instead
   (`sudo termos-service enable tty3`).
 - It is a Wayland session entry (that is where login screens look for
   sessions without X), so GDM shows it only when Wayland isn't turned off
   (`WaylandEnable=false` in `/etc/gdm3/custom.conf`).
+- Not listed? Check that `/usr/share/wayland-sessions/termos-tty.desktop`
+  exists: it comes with termos 0.3.12 and later (`termos --version`).
+  ly reads the folder set by `waylandsessions` in `/etc/ly/config.ini`.
 - It didn't start? `journalctl --user -b | grep termos` shows why. From a
   TTY, `termos --tty-session` runs it the same way.
 
