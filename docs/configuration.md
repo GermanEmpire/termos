@@ -87,6 +87,8 @@ termos writes its schemes there the first time it runs (or when the
   indicator and menu and popup titles. They use only the 16 named
   colours, so they look the same on a bare Linux console (where
   `yellow` is brown).
+- `lilac`: the same design in light lilac, with a palette that turns
+  grey and black violet too (on a bare console as well).
 - `classic`: cyan and yellow on blue bars, the default before 0.3.3.
 
 The schemes before 0.3.3 (`default`, `black-white`, `purple`, `orange`,

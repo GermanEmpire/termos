@@ -20,6 +20,9 @@
   emulator with only 16 colours keeps its own colours.
 - Apps that ask the terminal for its colours (OSC 4/10/11/12, e.g. vim
   deciding between a light and dark background) get the palette's.
+- **New scheme `lilac`**: light lilac frames and highlights on a violet
+  screen; its palette makes grey and black violet too, which on a bare
+  console turns the whole screen lilac.
 - Settings menu: *Appearance* → *Terminal palette in windows* (on/off)
   and *Edit the terminal palette* of the scheme in use; every scheme in
   the scheme editor has a *Terminal palette* page to set each colour (a

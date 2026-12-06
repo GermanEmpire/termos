@@ -1305,6 +1305,7 @@ pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
     ("blue", include_str!("../colors/blue.toml")),
     ("cyan", include_str!("../colors/cyan.toml")),
     ("gray", include_str!("../colors/gray.toml")),
+    ("lilac", include_str!("../colors/lilac.toml")),
 ];
 
 /// Schemes older termos versions came with, as `(name, start of the

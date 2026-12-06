@@ -34,7 +34,7 @@ bare Linux TTY, with no X11 or Wayland.
 - **A modular top bar**: workspaces, mode, clock, CPU, CPU temperature, RAM, storage, network, battery, volume and screen brightness
 - **Display off and suspend when idle**, with a countdown popup, on battery sooner
 - **Notification popups** for battery low, charger, network, volume, brightness and config reloads
-- **One config file** with live reload, and eight built-in colour schemes, each with a terminal palette so apps in the windows match
+- **One config file** with live reload, and nine built-in colour schemes, each with a terminal palette so apps in the windows match
 - **Console friendly**: 16-colour fallback, ASCII borders, a configurable TTY font and size.
 
 ## Install
@@ -118,7 +118,7 @@ then press `Ctrl-a R` to apply it without closing a window.
 prefix = "Ctrl-b"           # tmux-style prefix instead of Ctrl-a
 
 [colors]
-scheme = "magenta"          # blue (default), magenta, red, green, yellow, cyan, gray, classic
+scheme = "magenta"          # blue (default), magenta, red, green, yellow, cyan, gray, lilac, classic
 
 [bar]
 left = ["workspaces", "mode"]
