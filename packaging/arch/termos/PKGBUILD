@@ -5,7 +5,7 @@
 # See docs/packaging.md for publishing it to the AUR.
 
 pkgname=termos
-pkgver=0.3.9
+pkgver=0.3.10
 pkgrel=1
 pkgdesc='A keyboard-first window manager for terminal apps'
 arch=('x86_64' 'aarch64')
@@ -18,6 +18,7 @@ optdepends=(
     'gpm: mouse on a bare TTY'
     'cage: termos as a session on the graphical login screen'
     'foot: terminal for the login screen session'
+    'wlr-randr: screen resolution and scale in the login screen session'
     'ttf-nerd-fonts-symbols-mono: icons on the top bar'
     'brightnessctl: screen brightness keys and bar module'
     'wireplumber: volume keys and bar module (wpctl)'

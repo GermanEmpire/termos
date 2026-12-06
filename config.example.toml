@@ -85,7 +85,7 @@ restore_font = true
 # pick "termos" there instead of Ubuntu or GNOME. It runs termos
 # fullscreen in a terminal emulator inside the cage kiosk compositor;
 # quitting termos goes back to the login screen. Changes here count from
-# the next login.
+# the next login, except the screen settings at the end.
 # The terminal: "auto" (the first installed of foot, alacritty, kitty,
 # wezterm, xterm), one of those, or another terminal's command line
 # (termos adds `-e termos --session` to it).
@@ -104,6 +104,16 @@ compositor = "cage -s -d"
 # /etc/default/keyboard, as `sudo dpkg-reconfigure keyboard-configuration`
 # sets it).
 keyboard_layout = ""
+# The screen resolution: "auto" (the screen's own, preferred one), a size
+# such as "1920x1080" or "1280x720", or a size with a refresh rate such as
+# "1920x1080@60". scale draws everything bigger, such as 1.5 or 2 on a
+# HiDPI screen. output limits both to one screen, such as "eDP-1"; empty
+# means every screen. These take effect at once, from the settings menu
+# or Ctrl-a R, and need wlr-randr (sudo apt install wlr-randr);
+# `wlr-randr` inside the session lists the screens and their modes.
+resolution = "auto"
+scale = 1.0
+output = ""
 
 [bar]
 # The bar along the top of the screen. false hides it and gives its line

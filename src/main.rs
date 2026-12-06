@@ -14,6 +14,7 @@ mod color;
 mod config;
 mod console;
 mod copy;
+mod display;
 mod gpm;
 mod graphical;
 mod host;

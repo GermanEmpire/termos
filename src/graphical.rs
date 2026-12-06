@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 /// `[graphical]`: the compositor and the terminal of the login-screen
 /// session.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GraphicalConfig {
     /// The terminal termos runs in: `auto`, one of [`TERMINALS`], or a
@@ -27,6 +27,26 @@ pub struct GraphicalConfig {
     /// The keyboard layout, such as `de` or `us,de`. Empty: the
     /// system's, from `/etc/default/keyboard` or `/etc/vconsole.conf`.
     pub keyboard_layout: String,
+    /// The screen resolution: `auto` (the screen's preferred mode) or
+    /// `WIDTHxHEIGHT[@HZ]`, set with wlr-randr (see [`crate::display`]).
+    pub resolution: crate::display::Resolution,
+    /// How much bigger everything is drawn, such as 1.5 or 2.
+    pub scale: f32,
+    /// The screen `resolution` and `scale` are for, such as `eDP-1`.
+    /// Empty: every screen.
+    pub output: String,
+}
+
+impl GraphicalConfig {
+    /// The screen settings, which termos puts in force from inside the
+    /// session.
+    pub fn display(&self) -> crate::display::Wanted {
+        crate::display::Wanted {
+            resolution: self.resolution,
+            scale: self.scale,
+            output: self.output.clone(),
+        }
+    }
 }
 
 impl Default for GraphicalConfig {
@@ -37,6 +57,9 @@ impl Default for GraphicalConfig {
             font_size: 0,
             compositor: "cage -s -d".into(),
             keyboard_layout: String::new(),
+            resolution: crate::display::Resolution::Auto,
+            scale: 1.0,
+            output: String::new(),
         }
     }
 }
@@ -514,6 +537,24 @@ mod tests {
                 ("XKB_DEFAULT_VARIANT", "nodeadkeys".to_string()),
                 ("XKB_DEFAULT_MODEL", "pc105".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn reads_the_screen_settings() {
+        let c = crate::config::Config::parse(
+            "[graphical]\nresolution = \"1280x720@60\"\nscale = 2\noutput = \"eDP-1\"\n",
+        )
+        .unwrap();
+        assert_eq!(c.graphical.resolution.to_string(), "1280x720@60");
+        assert_eq!(c.graphical.scale, 2.0);
+        assert_eq!(c.graphical.display().output, "eDP-1");
+        let err = crate::config::Config::parse("[graphical]\nresolution = \"huge\"\n").unwrap_err();
+        assert!(format!("{err:#}").contains("WIDTHxHEIGHT"), "{err:#}");
+        let c = crate::config::Config::parse("").unwrap();
+        assert_eq!(
+            c.graphical.display().resolution,
+            crate::display::Resolution::Auto
         );
     }
 }

@@ -810,6 +810,9 @@ font = "JetBrains Mono"     # empty: a Nerd Font if installed, else the terminal
 font_size = 13              # in points; 0: the terminal's default
 compositor = "cage -s -d"
 keyboard_layout = ""        # such as "de"; empty: the system's
+resolution = "auto"         # or "1920x1080", "1280x720@60"
+scale = 1.0                 # 1.5 or 2 draws everything bigger
+output = ""                 # one screen, such as "eDP-1"; empty: every screen
 ```
 
 - `terminal = "auto"` takes the first installed of foot, alacritty,
@@ -829,4 +832,20 @@ keyboard_layout = ""        # such as "de"; empty: the system's
 - `keyboard_layout` empty uses the system layout (on Ubuntu
   `/etc/default/keyboard`, set by `sudo dpkg-reconfigure
   keyboard-configuration`); cage would otherwise start with the US layout.
-- Changes count from the next login, not on reload.
+- `resolution` is the screen's mode: `auto` (the screen's own,
+  preferred one), `WIDTHxHEIGHT` (such as `1280x720`), or
+  `WIDTHxHEIGHT@HZ` (such as `1920x1080@60`). A size the screen doesn't
+  list is tried as a custom mode. `scale` draws everything bigger (or
+  smaller below 1), such as `1.5` or `2` on a HiDPI screen; with a big
+  scale the terminal has fewer, larger cells, like a bigger font.
+  `output` limits both to one screen (`wlr-randr` in the session lists
+  them, with their modes); empty sets every screen.
+- The screen settings need `wlr-randr` (`sudo apt install wlr-randr`,
+  `dnf install wlr-randr`, `pacman -S wlr-randr`), and take effect at
+  once: at login, on `Ctrl-a R`, and from the settings menu (`Ctrl-a s`,
+  Login screen session), which lists the screen's own modes and takes a
+  size typed in. With cage older than 0.2 (Ubuntu 24.04 has 0.1.5) the
+  screen goes dark for a moment while it switches, since that cage only
+  takes a new mode on a screen turned off first. If a mode doesn't work,
+  a popup says so and the screen goes back to its own mode.
+- The other settings count from the next login, not on reload.

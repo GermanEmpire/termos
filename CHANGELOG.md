@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.10: screen resolution in the login screen session
+
+- **Screen resolution and scale** for the termos session on the
+  graphical login screen: `[graphical] resolution = "auto"` (the
+  screen's own) or a size such as `"1280x720"` or `"1920x1080@60"`,
+  `scale = 1.0` (such as 1.5 or 2 on a HiDPI screen), and `output` to set
+  one screen only (empty: every screen).
+- They take effect at once, at login, on `Ctrl-a R` and from the
+  settings menu (`Ctrl-a s`, Login screen session: Screen resolution,
+  Screen scale, Screen to set). The resolution page lists the screen's
+  own modes and takes one typed in, such as `1600x900`.
+- termos sets them with `wlr-randr`, now an optional dependency (deb
+  Suggests, rpm suggests, Arch optdepends). With cage before 0.2 (Ubuntu
+  24.04), which aborts when a screen it shows gets a new mode, termos
+  turns the screen off and on with the new mode instead, so it goes dark
+  for a moment. A mode that doesn't work shows a popup and the screen
+  keeps its own mode.
+
 ## 0.3.9: Arch Linux package
 
 - **Arch Linux package**: `packaging/arch/termos/PKGBUILD` builds a
