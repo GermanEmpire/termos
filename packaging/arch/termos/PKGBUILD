@@ -1,0 +1,70 @@
+# Maintainer: GermanEmpire
+#
+# Arch Linux package for a termos release. Build and install it with
+#   makepkg -si
+# See docs/packaging.md for publishing it to the AUR.
+
+pkgname=termos
+pkgver=0.3.9
+pkgrel=1
+pkgdesc='A keyboard-first window manager for terminal apps'
+arch=('x86_64' 'aarch64')
+url='https://github.com/GermanEmpire/termos'
+license=('GPL-3.0-or-later')
+depends=('gcc-libs' 'glibc' 'systemd')
+makedepends=('cargo')
+optdepends=(
+    'kbd: console fonts on a bare TTY (setfont)'
+    'gpm: mouse on a bare TTY'
+    'cage: termos as a session on the graphical login screen'
+    'foot: terminal for the login screen session'
+    'ttf-nerd-fonts-symbols-mono: icons on the top bar'
+    'brightnessctl: screen brightness keys and bar module'
+    'wireplumber: volume keys and bar module (wpctl)'
+    'libpulse: volume keys and bar module (pactl)'
+    'alsa-utils: volume keys and bar module (amixer)'
+    'wl-clipboard: system clipboard on Wayland'
+    'xclip: system clipboard on X11'
+    'btop: default CPU/RAM bar click action'
+    'networkmanager: default network bar click action (nmtui)'
+)
+install=termos.install
+# Betas are tagged v0.2.0-beta.1; pacman versions cannot hold '-', so they
+# are written 0.2.0_beta.1 here.
+_tag="${pkgver/_/-}"
+source=("$pkgname-$_tag.tar.gz::$url/archive/v$_tag.tar.gz")
+# Run `updpkgsums` after changing pkgver.
+sha256sums=('SKIP')
+
+prepare() {
+    cd "$pkgname-$_tag"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "$pkgname-$_tag"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release
+}
+
+check() {
+    cd "$pkgname-$_tag"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo test --frozen --release
+}
+
+package() {
+    cd "$pkgname-$_tag"
+    install -Dm755 target/release/termos -t "$pkgdir/usr/bin/"
+    install -Dm755 packaging/termos-service -t "$pkgdir/usr/bin/"
+    install -Dm644 packaging/systemd/termos@.service -t "$pkgdir/usr/lib/systemd/system/"
+    install -Dm644 packaging/profile.d/termos.sh -t "$pkgdir/etc/profile.d/"
+    install -Dm644 packaging/fish/termos.fish -t "$pkgdir/usr/share/fish/vendor_conf.d/"
+    install -Dm644 packaging/wayland-sessions/termos.desktop -t "$pkgdir/usr/share/wayland-sessions/"
+    install -Dm644 README.md CHANGELOG.md config.example.toml -t "$pkgdir/usr/share/doc/$pkgname/"
+    install -Dm644 docs/*.md -t "$pkgdir/usr/share/doc/$pkgname/docs/"
+    install -Dm644 colors/*.toml -t "$pkgdir/usr/share/doc/$pkgname/colors/"
+    install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

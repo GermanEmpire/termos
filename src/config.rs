@@ -2167,7 +2167,12 @@ mod tests {
                 action: CustomAction::Run,
             })
         );
-        assert_eq!(config.bar.click(Clock, Button::Left), None);
+        // Unset: the default, which depends on whether calcurse or cal is
+        // installed on the machine running the tests.
+        assert_eq!(
+            config.bar.click(Clock, Button::Left),
+            crate::bar::default_click(Clock, Button::Left).map(|(action, _)| action)
+        );
         assert_eq!(
             Config::default().bar.click(Volume, Button::Left),
             Some(ClickAction::Command("volume_mute".into()))

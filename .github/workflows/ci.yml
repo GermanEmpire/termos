@@ -63,3 +63,34 @@ jobs:
         with:
           name: termos-rpm
           path: target/generate-rpm/*.rpm
+
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git cargo namcap
+      - uses: actions/checkout@v4
+      - name: Build packaging/arch/termos/PKGBUILD from this checkout
+        run: |
+          git config --global --add safe.directory "$PWD"
+          useradd -m builder
+          mkdir -p /tmp/pkg
+          cp packaging/arch/termos/PKGBUILD packaging/arch/termos/termos.install /tmp/pkg/
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
+          tag=$version
+          pkgver=$(echo "$version" | tr - _)
+          sed -i "s/^pkgver=.*/pkgver=$pkgver/" /tmp/pkg/PKGBUILD
+          # makepkg uses this file instead of downloading the tag's tarball.
+          git archive --prefix="termos-$tag/" -o "/tmp/pkg/termos-$tag.tar.gz" HEAD
+          chown -R builder /tmp/pkg
+          cd /tmp/pkg
+          su builder -c 'makepkg --noconfirm'
+          namcap PKGBUILD ./*.pkg.tar.zst || true
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          termos --version
+          grep -x /usr/bin/termos /etc/shells
+          sh -n /etc/profile.d/termos.sh /usr/bin/termos-service
+          test -f /usr/share/wayland-sessions/termos.desktop
+          pacman -R --noconfirm termos
+          ! grep -x /usr/bin/termos /etc/shells
+      - run: bash -n packaging/arch/termos-git/PKGBUILD

@@ -1,7 +1,7 @@
 name: Release
 
-# Pushing a tag such as v0.2.0-beta.1 builds the .deb and a static x86_64
-# binary and creates a draft GitHub release with them. A tag with a `-`
+# Pushing a tag such as v0.2.0-beta.1 builds the .deb, .rpm, Arch package
+# and a static x86_64 binary and creates a draft GitHub release with them. A tag with a `-`
 # (beta, rc) is marked as a pre-release. Notes come from
 # .github/release-notes/<tag>.md. Publish the draft by hand after a check.
 
@@ -18,7 +18,41 @@ permissions:
   contents: write
 
 jobs:
+  # The Arch package, built with makepkg from packaging/arch/termos/PKGBUILD
+  # on GitHub's source tarball of the tag. The PKGBUILD with that tarball's
+  # checksum is attached too, ready for the AUR.
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - run: pacman -Syu --noconfirm --needed git cargo namcap pacman-contrib
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Build the package
+        run: |
+          useradd -m builder
+          mkdir -p /tmp/pkg dist
+          cp packaging/arch/termos/PKGBUILD packaging/arch/termos/termos.install /tmp/pkg/
+          cd /tmp/pkg
+          # pacman versions cannot hold `-`: 0.2.0-beta.1 becomes 0.2.0_beta.1.
+          sed -i "s/^pkgver=.*/pkgver=${TAG#v}/; s/^pkgver=\(.*\)-/pkgver=\1_/" PKGBUILD
+          chown -R builder /tmp/pkg
+          su builder -c 'updpkgsums && makepkg --noconfirm'
+          namcap PKGBUILD ./*.pkg.tar.zst || true
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          termos --version
+          grep -x /usr/bin/termos /etc/shells
+          cp ./*.pkg.tar.zst PKGBUILD "$GITHUB_WORKSPACE/dist/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: dist/*
+
   release:
+    needs: arch
     runs-on: ubuntu-latest
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
@@ -85,6 +119,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends "./dist/termos_${VERSION}_amd64.deb"
           termos --version
           systemd-analyze verify --man=no termos@tty3.service
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: arch
+          path: dist
 
       - run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
 
