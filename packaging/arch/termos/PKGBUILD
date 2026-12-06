@@ -5,7 +5,7 @@
 # See docs/packaging.md for publishing it to the AUR.
 
 pkgname=termos
-pkgver=0.3.10
+pkgver=0.3.11
 pkgrel=1
 pkgdesc='A keyboard-first window manager for terminal apps'
 arch=('x86_64' 'aarch64')

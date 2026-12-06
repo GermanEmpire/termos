@@ -166,13 +166,17 @@ fn main() {
             eprintln!("termos: {err:#}");
             config::Config::defaults()
         });
-        let err = graphical::run(
+        match graphical::run(
             &config.graphical,
             &config.colors.console,
             config_path.as_deref(),
-        );
-        eprintln!("termos: {err:#}");
-        std::process::exit(1);
+        ) {
+            Ok(code) => std::process::exit(code),
+            Err(err) => {
+                eprintln!("termos: {err:#}");
+                std::process::exit(1);
+            }
+        }
     }
 
     // The login screen's TTY session: take the session's VT back from
@@ -228,6 +232,7 @@ fn main() {
     }
 
     // Before any thread starts: the environment is still ours alone.
+    graphical::mark_ready();
     session::prepare(&config.session, session);
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()

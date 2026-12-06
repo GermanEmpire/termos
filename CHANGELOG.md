@@ -16,6 +16,20 @@
   hand a session its TTY, so there termos (TTY) returns to the login
   screen; use `termos-service enable` instead.
 
+## 0.3.11: software rendering when 3D is missing
+
+- **The login screen session starts without 3D acceleration**, such as
+  in a VirtualBox or VMware machine with 3D turned off, where cage
+  stopped with "Unable to create the wlroots renderer". termos now starts
+  cage again with software rendering (`WLR_RENDERER=pixman`, and
+  `LIBGL_ALWAYS_SOFTWARE=1` for terminals that draw with OpenGL) when it
+  can't come up with the graphics card.
+- New `[graphical] renderer = "auto"` (the graphics card, then software)
+  or `"gles2"`, `"vulkan"`, `"pixman"` to use only that one; in the
+  settings menu under Login screen session, Renderer.
+- `termos --graphical-session` now waits for cage instead of replacing
+  itself with it, and passes on the signals that end the session.
+
 ## 0.3.10: screen resolution in the login screen session
 
 - **Screen resolution and scale** for the termos session on the
