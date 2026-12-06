@@ -316,7 +316,7 @@ session_status() {
         fi
     fi
     if [ -f /usr/share/wayland-sessions/termos-tty.desktop ]; then
-        echo "login screen TTY session: ready, pick termos (TTY) on the login screen (GDM, SDDM)"
+        echo "login screen TTY session: ready, pick termos (TTY) on the login screen (GDM, SDDM, ly)"
     else
         echo "login screen TTY session: not installed (/usr/share/wayland-sessions/termos-tty.desktop is missing)"
     fi

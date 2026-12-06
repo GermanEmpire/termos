@@ -1,4 +1,4 @@
-//! The "termos (TTY)" entry on the graphical login screen (GDM, SDDM):
+//! The "termos (TTY)" entry on the login screen (GDM, SDDM, ly):
 //! termos straight on the session's virtual console, without cage or a
 //! terminal emulator, the same as after a TTY login.
 //!

@@ -18,7 +18,7 @@ termos runs each terminal (TUI) program in its own PTY and shows it in a
 tiled or floating window. It works inside any terminal emulator and on a
 bare Linux TTY, with no X11 or Wayland.
 
-> **Beta:** termos is in public beta (0.3.13). It is used daily on
+> **Beta:** termos is in public beta (0.3.14). It is used daily on
 > Ubuntu, but expect rough edges, and the config format may still change
 > before 1.0. Please report bugs in
 > [Issues](https://github.com/GermanEmpire/termos/issues).
@@ -174,11 +174,11 @@ It never runs as root, and after repeated crashes the login prompt comes
 back, so you are never locked out.
 
 On a desktop, termos can also be a session on the graphical login screen
-(GDM, SDDM, LightDM), next to Ubuntu or GNOME. That one needs two extra
+(GDM, SDDM, LightDM, ly), next to Ubuntu or GNOME. That one needs two extra
 programs the package doesn't pull in: `sudo apt install cage foot` (or
 `sudo dnf install cage foot`, `sudo pacman -S cage foot`). Then log out and pick **termos** in the
 session list; it runs fullscreen in the terminal. Or pick **termos (TTY)**
-(GDM, SDDM): termos on the console itself, as after a TTY login, with
+(GDM, SDDM, ly): termos on the console itself, as after a TTY login, with
 nothing extra to install. On a TTY you need nothing extra.
 
 Other ways (login shell, shell profile) and the details are in
