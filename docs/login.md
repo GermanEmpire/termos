@@ -159,7 +159,9 @@ The package installs `/usr/share/wayland-sessions/termos.desktop`, so
 termos shows up as a session on the login screen, like GNOME or Sway. A
 login screen starts graphical sessions, so termos runs fullscreen in a
 terminal emulator inside [cage](https://github.com/cage-kiosk/cage), a
-compositor that shows one program and nothing else. It needs:
+compositor that shows one program and nothing else. termos itself, and
+every TTY setup above, need nothing extra; only this session needs cage
+and a terminal, which the package suggests but doesn't install:
 
 ```sh
 sudo apt install cage foot          # Debian, Ubuntu

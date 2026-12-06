@@ -7,8 +7,9 @@
   fullscreen in a terminal emulator (foot, alacritty, kitty, wezterm or
   xterm) inside the cage kiosk compositor; quitting termos goes back to
   the login screen. The packages install
-  `/usr/share/wayland-sessions/termos.desktop` and recommend `cage` and
-  `foot`; the session is listed once cage is installed.
+  `/usr/share/wayland-sessions/termos.desktop` and only suggest `cage`
+  and `foot` (install them yourself for this session; TTY use needs
+  neither); the session is listed once cage is installed.
 - `termos --graphical-session` starts it (that is what the login screen
   runs).
 - New `[graphical]` table: `terminal`, `font`, `font_size`, `compositor`,

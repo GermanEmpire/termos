@@ -26,7 +26,8 @@ maintainer = "GermanEmpire"
 section = "utils"
 priority = "optional"
 depends = "$auto, systemd"
-recommends = "kbd, cage, foot"
+recommends = "kbd"
+suggests = "cage, foot"
 extended-description = """\
 termos shows each terminal program in its own tiled or floating window, \
 on nine workspaces, with an app launcher and power menu. It runs inside a \
@@ -82,6 +83,6 @@ assets = [
 [package.metadata.generate-rpm.requires]
 systemd = "*"
 
-[package.metadata.generate-rpm.recommends]
+[package.metadata.generate-rpm.suggests]
 cage = "*"
 foot = "*"
