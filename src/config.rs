@@ -1283,6 +1283,7 @@ pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
     ("blue", include_str!("../colors/blue.toml")),
     ("cyan", include_str!("../colors/cyan.toml")),
     ("gray", include_str!("../colors/gray.toml")),
+    ("onedark", include_str!("../colors/onedark.toml")),
 ];
 
 /// Schemes older termos versions came with, as `(name, start of the
@@ -1669,7 +1670,10 @@ mod tests {
 
     #[test]
     fn console_colours_from_the_scheme_and_colors() {
-        for (name, _) in BUILTIN_SCHEMES.iter().filter(|(n, _)| *n != "classic") {
+        for (name, _) in BUILTIN_SCHEMES
+            .iter()
+            .filter(|(n, _)| !matches!(*n, "classic" | "onedark"))
+        {
             let config = Config::parse(&format!("[colors]\nscheme = \"{name}\"\n")).unwrap();
             let c = &config.colors.console;
             // Black, red, gray, white and their light versions stay.
@@ -1681,6 +1685,8 @@ mod tests {
             }
             assert_eq!(c.ansi[2], c.ansi[4], "{name}");
         }
+        let config = Config::parse("[colors]\nscheme = \"onedark\"\n").unwrap();
+        assert!(config.colors.console.ansi.iter().all(Option::is_some));
         let config = Config::parse("[colors]\nscheme = \"classic\"\n").unwrap();
         assert!(config.colors.console.ansi.iter().all(Option::is_none));
         let config = Config::parse(

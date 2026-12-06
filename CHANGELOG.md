@@ -16,6 +16,8 @@
 - The built-in schemes except `classic` turn green, yellow, blue,
   magenta and cyan (normal and light) into their own colour on the
   console; black, red, gray and white stay the console's.
+- **New scheme `onedark`**: blue highlights; on a bare console all 16
+  colours become the One Dark palette.
 - Settings menu: *Console (bare TTY)* → *Load the scheme's console
   colours* (on/off) and *Edit the console colours* of the scheme in use;
   every scheme in the scheme editor has a *Console colours (TTY)* page to

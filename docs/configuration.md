@@ -87,6 +87,8 @@ termos writes its schemes there the first time it runs (or when the
   indicator and menu and popup titles. They use only the 16 named
   colours, so they look the same on a bare Linux console (where
   `yellow` is brown).
+- `onedark`: blue highlights, and on a bare console all 16 colours
+  set to the One Dark palette.
 - `classic`: cyan and yellow on blue bars, the default before 0.3.3.
 
 The schemes before 0.3.3 (`default`, `black-white`, `purple`, `orange`,
@@ -131,9 +133,9 @@ can change. A scheme's `[console]` table gives RGB values for them:
 the scheme's "blue", and blue in every app in the windows, is that blue.
 Only termos's own TTY changes, and the console's colours come back when
 termos quits. Terminal emulators keep their own colours. The built-in
-schemes except `classic` set green, yellow, blue, magenta and cyan (and
+schemes except `classic` and `onedark` set green, yellow, blue, magenta and cyan (and
 their light versions) to the scheme's own colour, and leave black, red,
-gray and white alone.
+gray and white alone; `onedark` sets all 16 to One Dark's.
 
 ```toml
 [colors.console]
