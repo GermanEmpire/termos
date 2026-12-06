@@ -287,6 +287,57 @@ brightness on those keys, termos sees the change and only shows the
 popup, so one press is never counted twice. Inside a terminal emulator
 the desktop handles these keys, and termos does not read them.
 
+### Icons
+
+Each module's `format` starts with `{icon}`: a [Nerd Font](https://www.nerdfonts.com)
+icon where the terminal can show one, else the text label it always had
+(`CPU`, `TEMP`, `RAM`, `DISK`, `NET`, `BAT`, `VOL`, `BRI`; the clock and
+the layout have none, and the space next to an empty `{icon}` goes too).
+Some icons change with the reading: the battery's shows its charge and
+when it charges (so `{status}` stays empty), the volume's its level and
+mute, the network's wifi, wired or offline, the temperature's how hot,
+and the layout's which layout.
+
+Icons are characters in a range only Nerd Fonts fill, so whether they
+show depends on the font, not on termos. `[bar] icons` decides:
+
+- `"auto"` (the default): icons in a terminal on this machine when a
+  Nerd Font is installed (`fc-list` lists one), else text. Always text
+  on the Linux console, whose fonts hold 512 characters at most, and
+  over SSH, where the fonts are on the other end. Terminals such as
+  foot, kitty, Alacritty and GNOME Terminal take a character their own
+  font lacks from any installed font, so the Nerd Font needn't be the
+  terminal's font.
+- `"nerd"`: always icons (boxes where the font has none).
+- `"text"`: always the text labels.
+
+`TERMOS_ICONS=nerd` or `text` in the environment wins over the config.
+
+Ubuntu ships no Nerd Font. To install one, download for example
+`JetBrainsMono.zip` from the Nerd Fonts releases, then
+
+```sh
+mkdir -p ~/.local/share/fonts
+unzip JetBrainsMono.zip -d ~/.local/share/fonts/JetBrainsMono
+fc-cache -f
+```
+
+and restart termos (or press `Ctrl-a R`).
+
+Each module's table takes `icon`, your own icon instead of termos's
+(one for every state), and `label`, your own text label. Both are in the
+settings menu too (Bars > Top bar modules > a module), and `icons` is
+under Bars > Top bar icons.
+
+```toml
+[bar]
+icons = "auto"
+
+[bar.cpu]
+icon = "\U000F0EE0"   # or paste the icon
+label = "C"
+```
+
 ### Clicking the bar's modules
 
 Every module can say what the left, middle and right buttons and the
@@ -755,7 +806,7 @@ distributions `FONT=` in `/etc/vconsole.conf`.
 ```toml
 [graphical]
 terminal = "auto"           # foot, alacritty, kitty, wezterm, xterm, or a command
-font = "JetBrains Mono"     # empty: the terminal's default
+font = "JetBrains Mono"     # empty: a Nerd Font if installed, else the terminal's default
 font_size = 13              # in points; 0: the terminal's default
 compositor = "cage -s -d"
 keyboard_layout = ""        # such as "de"; empty: the system's

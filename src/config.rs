@@ -288,7 +288,7 @@ impl Config {
 
     /// Read a config's text, leaving `colors` at the defaults.
     fn parse_settings(text: &str) -> Result<Self> {
-        let config: Self = toml::from_str(text).map_err(|err| {
+        let mut config: Self = toml::from_str(text).map_err(|err| {
             let mut msg = err.to_string().trim_end().to_string();
             // Configs from before 0.1.0 set the top bar under [desktop].
             let moved = [
@@ -314,6 +314,7 @@ impl Config {
         config.console.check()?;
         config.layout.check()?;
         config.bar.check()?;
+        config.bar.upgrade_old_formats();
         config.notifications.check()?;
         config.mouse.check()?;
         config.idle.check()?;
@@ -1642,6 +1643,33 @@ mod tests {
     }
 
     #[test]
+    fn config_files_from_before_icons_get_them() {
+        // The file termos wrote on first run before 0.3.8 pins each
+        // format with its text label; those read as today's defaults.
+        let old = std::process::Command::new("git")
+            .args(["show", "cee052d:config.example.toml"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8(o.stdout).unwrap());
+        let text = old.unwrap_or_else(|| {
+            "[bar.clock]\nformat = \"%a %d %b  %H:%M\"\n[bar.cpu]\nformat = \"CPU {percent}%\"\n\
+             [bar.temp]\nformat = \"TEMP {temp}°C\"\n[bar.ram]\nformat = \"RAM {used}/{total}\"\n\
+             [bar.storage]\nformat = \"DISK {used}/{total}\"\n\
+             [bar.network]\nformat = \"NET {ip}\"\noffline = \"NET offline\"\n\
+             [bar.battery]\nformat = \"BAT {percent}%{status}\"\n\
+             [bar.volume]\nformat = \"VOL {percent}%\"\nmuted = \"VOL muted\"\n\
+             [bar.brightness]\nformat = \"BRI {percent}%\"\n"
+                .to_string()
+        });
+        let config = Config::parse(&text).unwrap();
+        assert_eq!(config.bar, crate::bar::BarConfig::default());
+        // A format of your own stays as written.
+        let config = Config::parse("[bar.cpu]\nformat = \"CPU: {percent}%\"\n").unwrap();
+        assert_eq!(config.bar.cpu.format, "CPU: {percent}%");
+    }
+
+    #[test]
     fn builtin_default_scheme_is_the_default_theme() {
         let mut theme = Theme::default();
         parse_scheme(BUILTIN_SCHEMES[0].1)
@@ -2103,11 +2131,16 @@ mod tests {
             .and_hms_opt(9, 5, 7)
             .unwrap()
             .and_utc();
-        assert_eq!(config.bar.clock.text(&when), "09:05:07");
-        assert_eq!(
-            crate::bar::ClockOptions::default().text(&when),
-            "Thu 03 Dec  09:05"
-        );
+        assert_eq!(config.bar.clock.text(&when, false), "09:05:07");
+        assert_eq!(config.bar.clock.text(&when, true), "09:05:07");
+        let clock = crate::bar::ClockOptions::default();
+        assert_eq!(clock.text(&when, false), "Thu 03 Dec  09:05");
+        assert_eq!(clock.text(&when, true), "\u{f0150} Thu 03 Dec  09:05");
+        let clock = crate::bar::ClockOptions {
+            label: "100%".into(),
+            ..clock
+        };
+        assert_eq!(clock.text(&when, false), "100% Thu 03 Dec  09:05");
 
         use crate::bar::{Button, ClickAction};
         let config = Config::parse(

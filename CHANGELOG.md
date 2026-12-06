@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.3.8: icons on the top bar
+
+- **Nerd Font icons** replace the text labels of the top bar's modules
+  (`CPU`, `RAM`, `VOL` ...) where the terminal can show them. Each
+  module's `format` now starts with `{icon}`; the clock and the layout
+  got one too. The battery icon shows the charge and charging, the
+  volume icon its level and mute, the network icon wifi, wired or
+  offline, the temperature icon how hot, the layout icon which layout.
+- `[bar] icons = "auto" | "nerd" | "text"`. `auto` (the default) uses
+  icons only in a terminal on this machine with a Nerd Font installed
+  (`fc-list`), and the old text labels on the Linux console (its fonts
+  can't hold the icons), over SSH and without a Nerd Font, so the bar
+  never shows boxes. `TERMOS_ICONS=nerd|text` overrides it.
+- `icon` and `label` in each module's table set your own icon and text
+  label; `{icon}` also works in `[bar.network] offline` and
+  `[bar.volume] muted`. New `[bar.layout] format` (`{icon} {layout}`).
+- Settings menu: Bars > Top bar icons, and Nerd Font icon / Text label
+  on each module's page.
+- The login-screen session with no `[graphical] font` set starts its
+  terminal with an installed Nerd Font (a "... Nerd Font Mono" first),
+  so the icons fit their cell.
+- Config files written by older versions hold every module's old
+  default `format` (`"CPU {percent}%"` ...); termos reads those as the new
+  defaults, so the icons show without editing the file. With text labels
+  the bar reads exactly as before. A `format` of your own without
+  `{icon}` keeps its text.
 ## 0.3.7: termos on the graphical login screen
 
 - **Login screen session**: termos is now a session on the graphical

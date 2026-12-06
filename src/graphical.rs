@@ -17,7 +17,8 @@ pub struct GraphicalConfig {
     /// The terminal termos runs in: `auto`, one of [`TERMINALS`], or a
     /// command line of another terminal (which gets `-e termos ...`).
     pub terminal: String,
-    /// The terminal's font family. Empty: the terminal's own default.
+    /// The terminal's font family. Empty: an installed Nerd Font (so the
+    /// top bar's icons show), else the terminal's own default.
     pub font: String,
     /// The font size in points. 0: the terminal's own default.
     pub font_size: u8,
@@ -84,12 +85,22 @@ pub fn run(
     }
     inner.push("--session".into());
 
+    // No font set: a Nerd Font when one is installed, so the top bar's
+    // icons show in the font's own style (they show with any font via
+    // fallback, but a Nerd Font Mono keeps them one cell wide).
+    let font = if config.font.trim().is_empty() {
+        crate::bar::run("fc-list", &[":spacing=mono", "family"])
+            .and_then(|list| nerd_mono_font(&list))
+            .unwrap_or_default()
+    } else {
+        config.font.clone()
+    };
     let mut argv = compositor.clone();
     argv.push("--".into());
     argv.extend(terminal_argv(
         &terminal,
         kind,
-        &config.font,
+        &font,
         config.font_size,
         &palette(colors),
         &inner,
@@ -117,6 +128,21 @@ pub fn run(
     use std::os::unix::process::CommandExt;
     let err = std::process::Command::new(&argv[0]).args(&argv[1..]).exec();
     anyhow::anyhow!("could not start {}: {err}", argv[0])
+}
+
+/// The Nerd Font to use from `fc-list :spacing=mono family`: a
+/// "... Nerd Font Mono" first (its icons are one cell wide), else another
+/// "... Nerd Font"; never the symbols-only one, which has no letters.
+/// Among equals, the first by name.
+fn nerd_mono_font(fc_list: &str) -> Option<String> {
+    let mut fonts: Vec<String> = fc_list
+        .lines()
+        .flat_map(|l| l.split(','))
+        .map(|f| f.trim().replace("\\-", "-"))
+        .filter(|f| f.contains("Nerd Font") && !f.starts_with("Symbols"))
+        .collect();
+    fonts.sort_by_key(|f| (!f.ends_with("Nerd Font Mono"), f.to_lowercase()));
+    fonts.into_iter().next()
 }
 
 /// Whether termos runs in the login-screen session (set by `run` for
@@ -439,6 +465,22 @@ mod tests {
                 "color12=#81a1c1",
                 "termos"
             ])
+        );
+    }
+
+    #[test]
+    fn picks_an_installed_nerd_font() {
+        let list = "DejaVu Sans Mono,DejaVu Sans Mono Book\n\
+                    Symbols Nerd Font Mono\n\
+                    JetBrainsMono Nerd Font,JetBrainsMono NF\n\
+                    JetBrainsMono Nerd Font Mono,JetBrainsMono NFM\n\
+                    Hack Nerd Font Mono\n";
+        assert_eq!(nerd_mono_font(list).as_deref(), Some("Hack Nerd Font Mono"));
+        let list = "Symbols Nerd Font Mono\nFiraCode Nerd Font\n";
+        assert_eq!(nerd_mono_font(list).as_deref(), Some("FiraCode Nerd Font"));
+        assert_eq!(
+            nerd_mono_font("DejaVu Sans Mono\nSymbols Nerd Font\n"),
+            None
         );
     }
 

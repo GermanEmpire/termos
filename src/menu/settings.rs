@@ -16,7 +16,7 @@ use super::common::MenuColors;
 use super::launcher::App;
 use super::size::Dim;
 use super::{Menu, MenuAction, MenuItem, MenuSize};
-use crate::bar::{Button, ClickAction, Module};
+use crate::bar::{Button, ClickAction, Icons, Module};
 use crate::config::{
     BUILTIN_SCHEMES, CONSOLE_ENTRIES, Config, Corners, CustomAction, CustomKey, DEFAULT_SCHEME, Key,
 };
@@ -380,6 +380,8 @@ pub enum Page {
     Module(Module),
     /// What one button or wheel turn on a module does.
     Click(Module, Button),
+    /// Type a module's Nerd Font icon (`false`) or text label (`true`).
+    ModuleIcon(Module, bool),
     /// Pick an app or type a command for a module's click.
     ClickCommand(Module, Button),
     /// How a module's click opens this command.
@@ -414,7 +416,7 @@ impl Page {
             Page::Choose(s) => Some(Page::Category(s.category())),
             Page::Modules => Some(Page::Category(Category::Bars)),
             Page::Module(_) => Some(Page::Modules),
-            Page::Click(m, _) => Some(Page::Module(*m)),
+            Page::Click(m, _) | Page::ModuleIcon(m, _) => Some(Page::Module(*m)),
             Page::ClickCommand(m, b) => Some(Page::Click(*m, *b)),
             Page::ClickHow(m, b, _) => Some(Page::ClickCommand(*m, *b)),
         }
@@ -470,6 +472,8 @@ pub enum Setting {
     SuspendOnBattery,
     PopupPosition,
     FontSize,
+    /// `[bar] icons`.
+    BarIcons,
     /// `[graphical]`: the terminal, its font and size.
     Terminal,
     TerminalFont,
@@ -639,6 +643,7 @@ impl Setting {
             Setting::DisplayOff | Setting::Suspend | Setting::SuspendOnBattery => Category::Idle,
             Setting::PopupPosition => Category::Notifications,
             Setting::FontSize => Category::Console,
+            Setting::BarIcons => Category::Bars,
             Setting::Terminal | Setting::TerminalFont | Setting::TerminalFontSize => {
                 Category::Graphical
             }
@@ -661,6 +666,7 @@ impl Setting {
             Setting::SuspendOnBattery => "Suspend on battery after",
             Setting::PopupPosition => "Popup position",
             Setting::FontSize => "Console font size (TTY)",
+            Setting::BarIcons => "Top bar icons",
             Setting::Terminal => "Terminal",
             Setting::TerminalFont => "Font",
             Setting::TerminalFontSize => "Font size",
@@ -696,6 +702,7 @@ impl Setting {
             Setting::SuspendOnBattery => ("idle", "suspend_on_battery"),
             Setting::PopupPosition => ("notifications", "position"),
             Setting::FontSize => ("console", "size"),
+            Setting::BarIcons => ("bar", "icons"),
             Setting::Terminal => ("graphical", "terminal"),
             Setting::TerminalFont => ("graphical", "font"),
             Setting::TerminalFontSize => ("graphical", "font_size"),
@@ -760,6 +767,7 @@ impl Setting {
                 .map_or("top-right", |(_, n)| n)
                 .into(),
             Setting::FontSize => font_size(c.console.size),
+            Setting::BarIcons => c.bar.icons.name().into(),
             Setting::Terminal => c.graphical.terminal.clone(),
             Setting::TerminalFont => match c.graphical.font.as_str() {
                 "" => TERMINAL_DEFAULT.into(),
@@ -808,6 +816,7 @@ impl Setting {
             Setting::SuspendOnBattery => ints(&[0, 5, 10, 15, 20, 30, 60], |n| minutes(n as u32)),
             Setting::PopupPosition => POSITIONS.iter().map(|(_, n)| s(n)).collect(),
             Setting::FontSize => ints(&[0, 16, 20, 24, 28, 32], |n| font_size(n as u8)),
+            Setting::BarIcons => Icons::ALL.iter().map(|i| s(i.name())).collect(),
             Setting::Terminal => std::iter::once("auto")
                 .chain(crate::graphical::TERMINALS)
                 .map(s)
@@ -836,7 +845,7 @@ impl Setting {
 
 const SAME: &str = "as when plugged in";
 
-const TERMINAL_DEFAULT: &str = "the terminal's default";
+const TERMINAL_DEFAULT: &str = "a Nerd Font if installed, else the terminal's default";
 
 fn points(n: i64) -> String {
     if n == 0 {
@@ -922,6 +931,7 @@ fn rows(cx: &Context) -> Vec<(Category, Row)> {
         (C::Appearance, Row::Choose(Setting::Corners)),
         (C::Bars, toggle("Top bar", c.bar.show, "bar", "show")),
         (C::Bars, Row::Modules),
+        (C::Bars, Row::Choose(Setting::BarIcons)),
         (
             C::Bars,
             toggle(
@@ -1066,6 +1076,7 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
         }
         Page::CustomCommand(n) => custom_command_page(cx, *n),
         Page::ClickCommand(m, b) => click_command_page(cx, *m, *b),
+        Page::ModuleIcon(m, label) => module_icon_page(cx, *m, *label),
         Page::PressCustom(i) => {
             return base_menu(cx, "Settings: key for a custom shortcut".into(), Vec::new())
                 .with_capture(
@@ -1122,6 +1133,7 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             Page::Modules => Some(MODULES_LABEL.to_string()),
             Page::Module(m) => Some(module_label(*m)),
             Page::Click(_, b) => Some(b.label().to_string()),
+            Page::ModuleIcon(_, label) => Some(icon_row_label(*label).to_string()),
             Page::ClickCommand(..) => Some(CLICK_EXEC_LABEL.to_string()),
             Page::ClickHow(..) => None,
             Page::Category(c) => Some(c.label().to_string()),
@@ -1191,7 +1203,8 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
         Page::CustomCommand(_)
         | Page::PressCustom(_)
         | Page::AddCustomKey(..)
-        | Page::ClickCommand(..) => (String::new(), Vec::new()),
+        | Page::ClickCommand(..)
+        | Page::ModuleIcon(..) => (String::new(), Vec::new()),
         Page::Schemes => schemes_page(cx),
         Page::Scheme(ref name) => scheme_page(cx, name),
         Page::Entry(ref scheme, ref entry) => entry_page(cx, scheme, entry),
@@ -1261,6 +1274,7 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
                         }),
                     )
                 })
+                .chain(icon_rows(cx, m))
                 .chain(Button::ALL.iter().map(|&b| {
                     MenuItem::new(
                         b.label(),
@@ -1272,6 +1286,91 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
             (format!("Settings: {} module", module_label(m)), items)
         }
     }
+}
+
+fn icon_row_label(label: bool) -> &'static str {
+    if label {
+        "Text label"
+    } else {
+        "Nerd Font icon"
+    }
+}
+
+/// A module's icon and text label rows; none for a module without an
+/// icon.
+fn icon_rows(cx: &Context, m: Module) -> Vec<MenuItem> {
+    let (Some((icon, label)), Some(text)) = (cx.config.bar.icon_label(m), m.text_label()) else {
+        return Vec::new();
+    };
+    let icon = if icon.is_empty() {
+        "termos's".to_string()
+    } else {
+        icon.to_string()
+    };
+    let label = match (label.is_empty(), text.is_empty()) {
+        (false, _) => label.to_string(),
+        (true, true) => "none".to_string(),
+        (true, false) => text.to_string(),
+    };
+    [(false, icon), (true, label)]
+        .into_iter()
+        .map(|(is_label, now)| {
+            MenuItem::new(
+                icon_row_label(is_label),
+                now,
+                settings(Action::Open(Page::ModuleIcon(m, is_label), None)),
+            )
+        })
+        .collect()
+}
+
+/// Type a module's Nerd Font icon or its text label. Empty goes back to
+/// termos's own.
+fn module_icon_page(
+    cx: &Context,
+    m: Module,
+    label: bool,
+) -> (String, Vec<MenuItem>, Option<Input>) {
+    let Some((icon, text)) = cx.config.bar.icon_label(m) else {
+        return ("Settings: this module has no icon".into(), Vec::new(), None);
+    };
+    let now = if label { text } else { icon }.to_string();
+    let key = if label { "label" } else { "icon" };
+    let table = m.table();
+    let typed = move |typed: &str| {
+        let (shown, value) = if typed.is_empty() {
+            ("Save: termos's own".to_string(), None)
+        } else {
+            (
+                format!("Save: {typed}"),
+                Some(Value::Str(typed.to_string())),
+            )
+        };
+        Some(MenuItem::new(
+            shown,
+            "Enter",
+            settings(Action::Set {
+                edits: vec![Edit { table, key, value }],
+                then: Page::Module(m),
+                pick: icon_row_label(label).into(),
+            }),
+        ))
+    };
+    let (title, prompt) = if label {
+        (
+            format!(
+                "Settings: {} label without Nerd Font icons",
+                module_label(m)
+            ),
+            "Label:",
+        )
+    } else {
+        (
+            format!("Settings: {} Nerd Font icon (paste one)", module_label(m)),
+            "Icon:",
+        )
+    };
+    (title, Vec::new(), Some((prompt, now, Box::new(typed))))
 }
 
 const SCHEMES_LABEL: &str = "Edit colour schemes";
