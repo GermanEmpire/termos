@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.9: Arch Linux package
+
+- **Arch Linux package**: `packaging/arch/termos/PKGBUILD` builds a
+  release with `makepkg -si`, `packaging/arch/termos-git/PKGBUILD` the
+  latest main. They install the same files as the `.deb` and `.rpm`, add
+  termos to `/etc/shells`, and list cage, foot, gpm, kbd, brightnessctl,
+  the volume tools, the clipboard tools, a Nerd Font, btop and
+  NetworkManager as optional dependencies.
+- Each release now has `termos-<version>-1-x86_64.pkg.tar.zst`
+  (`sudo pacman -U` it) and a `PKGBUILD` with its checksum, ready for the
+  AUR. CI builds, installs and removes the Arch package on every pull
+  request.
+- New [docs/packaging.md](docs/packaging.md): building with makepkg and
+  publishing `termos` and `termos-git` to the AUR.
+- A test no longer fails on machines with `cal` installed (all Arch
+  systems), where the clock's default left click opens the calendar.
+
 ## 0.3.8: icons on the top bar
 
 - **Nerd Font icons** replace the text labels of the top bar's modules

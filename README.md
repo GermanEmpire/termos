@@ -54,6 +54,15 @@ sudo apt install ./termos_<version>_amd64.deb
 sudo dnf install ./termos-<version>.x86_64.rpm
 ```
 
+**Arch Linux (x86_64):**
+
+```sh
+sudo pacman -U ./termos-<version>-1-x86_64.pkg.tar.zst
+```
+
+or build it with `makepkg -si` in `packaging/arch/termos` (or
+`termos-git` for the latest main); see [docs/packaging.md](docs/packaging.md).
+
 **Any x86_64 Linux:** unpack `termos-<version>-x86_64-linux-musl.tar.gz`, a
 static binary with no dependencies, and run `./termos`.
 
@@ -134,7 +143,7 @@ full reference is in [docs/configuration.md](docs/configuration.md).
 
 ## Start termos at login
 
-With the `.deb` or `.rpm` installed, pick a TTY:
+With the `.deb`, `.rpm` or Arch package installed, pick a TTY:
 
 ```sh
 sudo termos-service enable tty3 --now                    # normal login prompt, then termos (--now: go there now)
@@ -148,7 +157,7 @@ back, so you are never locked out.
 On a desktop, termos can also be a session on the graphical login screen
 (GDM, SDDM, LightDM), next to Ubuntu or GNOME. That one needs two extra
 programs the package doesn't pull in: `sudo apt install cage foot` (or
-`sudo dnf install cage foot`). Then log out and pick **termos** in the
+`sudo dnf install cage foot`, `sudo pacman -S cage foot`). Then log out and pick **termos** in the
 session list; it runs fullscreen in the terminal. On a TTY you need
 nothing extra.
 
@@ -160,6 +169,7 @@ Other ways (login shell, shell profile) and the details are in
 - [Keys](docs/keys.md): every key binding, toggle mode, floating and zoom
 - [Configuration](docs/configuration.md): config file, colour schemes, top bar, menus, launcher, wallpaper, TTY font
 - [Starting at login](docs/login.md): the systemd service, login shell and profile setups
+- [Packaging](docs/packaging.md): the Arch Linux PKGBUILDs, makepkg and the AUR
 - [Architecture](docs/architecture.md): how the code fits together, and tests
 - [Changelog](CHANGELOG.md)
 

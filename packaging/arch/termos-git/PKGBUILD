@@ -1,0 +1,79 @@
+# Maintainer: GermanEmpire
+#
+# Arch Linux package built from the latest termos main branch. Build and
+# install it with
+#   makepkg -si
+# See docs/packaging.md for publishing it to the AUR.
+
+pkgname=termos-git
+_pkgname=termos
+pkgver=0.3.9.r0.g0000000
+pkgrel=1
+pkgdesc='A keyboard-first window manager for terminal apps (latest main branch)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/GermanEmpire/termos'
+license=('GPL-3.0-or-later')
+depends=('gcc-libs' 'glibc' 'systemd')
+makedepends=('cargo' 'git')
+optdepends=(
+    'kbd: console fonts on a bare TTY (setfont)'
+    'gpm: mouse on a bare TTY'
+    'cage: termos as a session on the graphical login screen'
+    'foot: terminal for the login screen session'
+    'ttf-nerd-fonts-symbols-mono: icons on the top bar'
+    'brightnessctl: screen brightness keys and bar module'
+    'wireplumber: volume keys and bar module (wpctl)'
+    'libpulse: volume keys and bar module (pactl)'
+    'alsa-utils: volume keys and bar module (amixer)'
+    'wl-clipboard: system clipboard on Wayland'
+    'xclip: system clipboard on X11'
+    'btop: default CPU/RAM bar click action'
+    'networkmanager: default network bar click action (nmtui)'
+)
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+install=termos.install
+source=("$_pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+    cd "$_pkgname"
+    # Cargo.toml version, commits, hash: 0.3.9.r412.gabc1234 (betas:
+    # 0.2.0_beta.1.r...). Not from tags, so it is right before a tag is pushed.
+    local version
+    version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n1)
+    printf '%s.r%s.g%s' "${version//-/_}" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+    cd "$_pkgname"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "$_pkgname"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release
+}
+
+check() {
+    cd "$_pkgname"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo test --frozen --release
+}
+
+package() {
+    cd "$_pkgname"
+    install -Dm755 target/release/termos -t "$pkgdir/usr/bin/"
+    install -Dm755 packaging/termos-service -t "$pkgdir/usr/bin/"
+    install -Dm644 packaging/systemd/termos@.service -t "$pkgdir/usr/lib/systemd/system/"
+    install -Dm644 packaging/profile.d/termos.sh -t "$pkgdir/etc/profile.d/"
+    install -Dm644 packaging/fish/termos.fish -t "$pkgdir/usr/share/fish/vendor_conf.d/"
+    install -Dm644 packaging/wayland-sessions/termos.desktop -t "$pkgdir/usr/share/wayland-sessions/"
+    install -Dm644 README.md CHANGELOG.md config.example.toml -t "$pkgdir/usr/share/doc/$_pkgname/"
+    install -Dm644 docs/*.md -t "$pkgdir/usr/share/doc/$_pkgname/docs/"
+    install -Dm644 colors/*.toml -t "$pkgdir/usr/share/doc/$_pkgname/colors/"
+    install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$_pkgname/"
+}

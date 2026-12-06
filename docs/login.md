@@ -7,7 +7,7 @@ Ubuntu or GNOME.
 
 ## Install
 
-Install the `.deb` or `.rpm` from the
+Install the `.deb`, `.rpm` or Arch package from the
 [releases page](https://github.com/GermanEmpire/termos/releases). Each
 holds `termos`, `termos-service`, the systemd unit and the login hook
 `/etc/profile.d/termos.sh`. To build the package yourself on Ubuntu or
@@ -26,6 +26,14 @@ cargo install cargo-generate-rpm      # once
 cargo build --release
 cargo generate-rpm -s 'version = "0.2.0~beta.1"'   # RPM versions use ~ for -
 sudo dnf install ./target/generate-rpm/termos-*.rpm
+```
+
+On Arch Linux, build and install the package with `makepkg` (details in
+[packaging.md](packaging.md)):
+
+```sh
+cd packaging/arch/termos      # or termos-git for the latest main
+makepkg -si
 ```
 
 Elsewhere, copy the files by hand:
@@ -166,6 +174,7 @@ and a terminal, which the package suggests but doesn't install:
 ```sh
 sudo apt install cage foot          # Debian, Ubuntu
 sudo dnf install cage foot          # Fedora
+sudo pacman -S cage foot            # Arch
 ```
 
 Then log out. On the login screen, click your name, then the gear (GDM,
