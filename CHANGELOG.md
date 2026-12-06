@@ -21,8 +21,11 @@
 - The login-screen session with no `[graphical] font` set starts its
   terminal with an installed Nerd Font (a "... Nerd Font Mono" first),
   so the icons fit their cell.
-- With text labels the bar reads exactly as before. A config that sets
-  its own `format` without `{icon}` keeps its text.
+- Config files written by older versions hold every module's old
+  default `format` (`"CPU {percent}%"` ...); termos reads those as the new
+  defaults, so the icons show without editing the file. With text labels
+  the bar reads exactly as before. A `format` of your own without
+  `{icon}` keeps its text.
 ## 0.3.7: termos on the graphical login screen
 
 - **Login screen session**: termos is now a session on the graphical

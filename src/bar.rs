@@ -1176,6 +1176,54 @@ impl BarConfig {
                 .any(|m| (*m == Module::Clock || m.is_system()) && self.has(*m))
     }
 
+    /// Before 0.3.8 the config file termos writes on first run held each
+    /// module's `format` with its text label (`"CPU {percent}%"`), so
+    /// every existing config pins it and the icons never show. A format
+    /// that is exactly an old default becomes the new one: the same text
+    /// with text labels, an icon with Nerd Font icons.
+    pub fn upgrade_old_formats(&mut self) {
+        fn up(field: &mut String, old: &str, new: &str) {
+            if field == old {
+                *field = new.to_string();
+            }
+        }
+        up(
+            &mut self.clock.format,
+            "%a %d %b  %H:%M",
+            DEFAULT_CLOCK_FORMAT,
+        );
+        up(&mut self.cpu.format, "CPU {percent}%", "{icon} {percent}%");
+        up(&mut self.temp.format, "TEMP {temp}°C", "{icon} {temp}°C");
+        up(
+            &mut self.ram.format,
+            "RAM {used}/{total}",
+            "{icon} {used}/{total}",
+        );
+        up(
+            &mut self.storage.format,
+            "DISK {used}/{total}",
+            "{icon} {used}/{total}",
+        );
+        up(&mut self.network.format, "NET {ip}", "{icon} {ip}");
+        up(&mut self.network.offline, "NET offline", "{icon} offline");
+        up(
+            &mut self.battery.format,
+            "BAT {percent}%{status}",
+            "{icon} {percent}%{status}",
+        );
+        up(
+            &mut self.volume.format,
+            "VOL {percent}%",
+            "{icon} {percent}%",
+        );
+        up(&mut self.volume.muted, "VOL muted", "{icon} muted");
+        up(
+            &mut self.brightness.format,
+            "BRI {percent}%",
+            "{icon} {percent}%",
+        );
+    }
+
     /// Settings serde cannot check: a module listed twice, a zero
     /// interval, a warning level over 100.
     pub fn check(&self) -> anyhow::Result<()> {
