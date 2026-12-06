@@ -35,7 +35,70 @@ pub struct GraphicalConfig {
     /// The screen `resolution` and `scale` are for, such as `eDP-1`.
     /// Empty: every screen.
     pub output: String,
+    /// How the compositor draws: on the graphics card, or in software
+    /// when the card has no 3D acceleration (see [`Renderer`]).
+    pub renderer: Renderer,
 }
+
+/// `[graphical] renderer`: the wlroots renderer cage draws with
+/// (`WLR_RENDERER`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Renderer {
+    /// The graphics card (wlroots' own pick, OpenGL ES then Vulkan), and
+    /// software rendering when that can't start, such as in a virtual
+    /// machine without 3D acceleration.
+    #[default]
+    Auto,
+    /// OpenGL ES on the graphics card, nothing else.
+    Gles2,
+    /// Vulkan on the graphics card (experimental in wlroots).
+    Vulkan,
+    /// Software rendering on the processor (pixman): works everywhere,
+    /// and is plenty for terminal windows.
+    Pixman,
+}
+
+impl Renderer {
+    pub const ALL: [Renderer; 4] = [
+        Renderer::Auto,
+        Renderer::Gles2,
+        Renderer::Vulkan,
+        Renderer::Pixman,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Renderer::Auto => "auto",
+            Renderer::Gles2 => "gles2",
+            Renderer::Vulkan => "vulkan",
+            Renderer::Pixman => "pixman",
+        }
+    }
+
+    /// The `WLR_RENDERER` values to start the compositor with, in order,
+    /// until one comes up (`None`: leave it to wlroots). `env` is a
+    /// `WLR_RENDERER` already set, which `auto` tries first.
+    fn attempts(self, env: Option<&str>) -> Vec<Option<String>> {
+        let env = env.map(str::trim).filter(|e| !e.is_empty());
+        match self {
+            Renderer::Auto => {
+                let mut out = vec![env.map(str::to_string)];
+                if env != Some(PIXMAN) {
+                    out.push(Some(PIXMAN.to_string()));
+                }
+                out
+            }
+            r => vec![Some(r.name().to_string())],
+        }
+    }
+}
+
+const PIXMAN: &str = "pixman";
+
+/// Set for termos inside the session: the file it creates once it runs,
+/// which tells [`run`] that the compositor and terminal came up.
+const READY_VAR: &str = "TERMOS_GRAPHICAL_READY";
 
 impl GraphicalConfig {
     /// The screen settings, which termos puts in force from inside the
@@ -60,6 +123,7 @@ impl Default for GraphicalConfig {
             resolution: crate::display::Resolution::Auto,
             scale: 1.0,
             output: String::new(),
+            renderer: Renderer::Auto,
         }
     }
 }
@@ -68,30 +132,31 @@ impl Default for GraphicalConfig {
 /// them.
 pub const TERMINALS: [&str; 5] = ["foot", "alacritty", "kitty", "wezterm", "xterm"];
 
-/// Start the session: replace this process with the compositor, which
-/// runs the terminal, which runs `termos --session`. Returns only on an
-/// error.
+/// Start the session: the compositor, which runs the terminal, which runs
+/// `termos --session`. When the compositor can't start with the graphics
+/// card (no 3D acceleration, as in a virtual machine), start it again
+/// with software rendering. Returns the exit code for the session.
 pub fn run(
     config: &GraphicalConfig,
     colors: &crate::color::ConsoleColors,
     config_path: Option<&Path>,
-) -> anyhow::Error {
+) -> anyhow::Result<i32> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let find = |name: &str| find_in(name, &path);
 
     let compositor = crate::menu::common::split(&config.compositor);
     let Some(program) = compositor.first() else {
-        return anyhow::anyhow!("[graphical] compositor is empty");
+        anyhow::bail!("[graphical] compositor is empty");
     };
     if find(program).is_none() {
-        return anyhow::anyhow!(
+        anyhow::bail!(
             "{program} is not installed: termos needs it to run on the login screen \
              (sudo apt install cage, or dnf install cage)"
         );
     }
 
     let Some((terminal, kind)) = pick_terminal(&config.terminal, |n| find(n).is_some()) else {
-        return anyhow::anyhow!(
+        anyhow::bail!(
             "no terminal emulator found for the termos session; install foot \
              (sudo apt install foot), or set [graphical] terminal"
         );
@@ -147,10 +212,121 @@ pub fn run(
         let _ = std::env::set_current_dir(home);
     }
 
-    eprintln!("termos: starting {}", argv.join(" "));
-    use std::os::unix::process::CommandExt;
-    let err = std::process::Command::new(&argv[0]).args(&argv[1..]).exec();
-    anyhow::anyhow!("could not start {}: {err}", argv[0])
+    let attempts = config
+        .renderer
+        .attempts(std::env::var("WLR_RENDERER").ok().as_deref());
+    let ready = ready_path();
+    // SAFETY: as above.
+    unsafe { std::env::set_var(READY_VAR, &ready) };
+    let mut code = 1;
+    for (n, renderer) in attempts.iter().enumerate() {
+        let last = n + 1 == attempts.len();
+        let _ = std::fs::remove_file(&ready);
+        let mut cmd = std::process::Command::new(&argv[0]);
+        cmd.args(&argv[1..]);
+        match renderer.as_deref() {
+            Some(r) => {
+                cmd.env("WLR_RENDERER", r);
+                if r == PIXMAN && std::env::var_os("LIBGL_ALWAYS_SOFTWARE").is_none() {
+                    // Terminals that draw with OpenGL (alacritty, kitty,
+                    // wezterm) then use Mesa's software driver too.
+                    cmd.env("LIBGL_ALWAYS_SOFTWARE", "1");
+                }
+            }
+            None => {
+                cmd.env_remove("WLR_RENDERER");
+            }
+        }
+        let how = renderer
+            .as_deref()
+            .map_or(String::new(), |r| format!("WLR_RENDERER={r} "));
+        eprintln!("termos: starting {how}{}", argv.join(" "));
+        code = match spawn_and_wait(&mut cmd) {
+            Ok(code) => code,
+            Err(err) => {
+                let _ = std::fs::remove_file(&ready);
+                return Err(anyhow::anyhow!("could not start {}: {err}", argv[0]));
+            }
+        };
+        let came_up = ready.exists();
+        let _ = std::fs::remove_file(&ready);
+        if came_up || last {
+            break;
+        }
+        let next = attempts[n + 1].as_deref().unwrap_or("default");
+        eprintln!(
+            "termos: {} could not start (exit code {code}); no 3D acceleration? \
+             Trying the {next} renderer{}",
+            argv[0],
+            if next == PIXMAN {
+                " (software rendering)"
+            } else {
+                ""
+            }
+        );
+        // Let the compositor give the screen back before the next try.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    Ok(code)
+}
+
+/// The compositor's process id, for the signal handler.
+static CHILD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+extern "C" fn forward(sig: libc::c_int) {
+    let pid = CHILD.load(std::sync::atomic::Ordering::SeqCst);
+    if pid > 0 {
+        // SAFETY: kill is async-signal-safe.
+        unsafe { libc::kill(pid, sig) };
+    }
+}
+
+/// Run the compositor and wait for it, passing on the signals that end a
+/// session (the login screen's log out) to it. Its exit code, or 128 +
+/// the signal that killed it.
+fn spawn_and_wait(cmd: &mut std::process::Command) -> std::io::Result<i32> {
+    let mut child = cmd.spawn()?;
+    CHILD.store(child.id() as i32, std::sync::atomic::Ordering::SeqCst);
+    let handler = forward as extern "C" fn(libc::c_int) as libc::sighandler_t;
+    // SAFETY: the handler only calls kill. The child got the default
+    // handlers back when it started (exec resets caught signals).
+    let old: Vec<_> = [libc::SIGTERM, libc::SIGHUP, libc::SIGINT]
+        .into_iter()
+        .map(|sig| (sig, unsafe { libc::signal(sig, handler) }))
+        .collect();
+    let status = child.wait();
+    for (sig, old) in old {
+        // SAFETY: puts back what was there.
+        unsafe { libc::signal(sig, old) };
+    }
+    CHILD.store(0, std::sync::atomic::Ordering::SeqCst);
+    use std::os::unix::process::ExitStatusExt;
+    let status = status?;
+    Ok(status
+        .code()
+        .or_else(|| status.signal().map(|s| 128 + s))
+        .unwrap_or(1))
+}
+
+/// Where termos inside the session says it came up.
+fn ready_path() -> PathBuf {
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|d| d.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    dir.join(format!("termos-graphical-{}.ready", std::process::id()))
+}
+
+/// Called by termos when it starts: inside the login-screen session, tell
+/// `termos --graphical-session` that the compositor and terminal came up.
+/// Call before any thread starts.
+pub fn mark_ready() {
+    if let Some(path) = std::env::var_os(READY_VAR) {
+        let _ = std::fs::write(&path, b"");
+        // SAFETY: no other thread runs yet. Programs started in termos
+        // don't need it.
+        unsafe { std::env::remove_var(READY_VAR) };
+    }
 }
 
 /// The Nerd Font to use from `fc-list :spacing=mono family`: a
@@ -538,6 +714,51 @@ mod tests {
                 ("XKB_DEFAULT_MODEL", "pc105".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn auto_falls_back_to_software_rendering() {
+        let some = |v: &[&str]| v.iter().map(|s| Some(s.to_string())).collect::<Vec<_>>();
+        assert_eq!(
+            Renderer::Auto.attempts(None),
+            vec![None, Some("pixman".to_string())]
+        );
+        assert_eq!(
+            Renderer::Auto.attempts(Some("vulkan")),
+            some(&["vulkan", "pixman"])
+        );
+        assert_eq!(Renderer::Auto.attempts(Some("pixman")), some(&["pixman"]));
+        assert_eq!(
+            Renderer::Auto.attempts(Some(" ")),
+            vec![None, Some("pixman".to_string())]
+        );
+        assert_eq!(Renderer::Gles2.attempts(Some("vulkan")), some(&["gles2"]));
+        assert_eq!(Renderer::Pixman.attempts(None), some(&["pixman"]));
+        let c = crate::config::Config::parse("[graphical]\nrenderer = \"pixman\"\n").unwrap();
+        assert_eq!(c.graphical.renderer, Renderer::Pixman);
+        assert!(crate::config::Config::parse("[graphical]\nrenderer = \"gpu\"\n").is_err());
+    }
+
+    #[test]
+    fn a_failed_compositor_tries_the_next_renderer() {
+        // A fake compositor that only comes up with software rendering.
+        let dir = std::env::temp_dir().join(format!("termos-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ready = dir.join("ready");
+        let script = format!(
+            "[ \"$WLR_RENDERER\" = pixman ] && [ \"$LIBGL_ALWAYS_SOFTWARE\" = 1 ] \
+             && touch {} && exit 0; exit 1",
+            ready.display()
+        );
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args(["-c", &script]).env_remove("WLR_RENDERER");
+        assert_eq!(spawn_and_wait(&mut cmd).unwrap(), 1);
+        assert!(!ready.exists());
+        cmd.env("WLR_RENDERER", "pixman")
+            .env("LIBGL_ALWAYS_SOFTWARE", "1");
+        assert_eq!(spawn_and_wait(&mut cmd).unwrap(), 0);
+        assert!(ready.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

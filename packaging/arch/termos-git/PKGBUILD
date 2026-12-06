@@ -7,7 +7,7 @@
 
 pkgname=termos-git
 _pkgname=termos
-pkgver=0.3.10.r0.g0000000
+pkgver=0.3.11.r0.g0000000
 pkgrel=1
 pkgdesc='A keyboard-first window manager for terminal apps (latest main branch)'
 arch=('x86_64' 'aarch64')

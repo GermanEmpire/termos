@@ -104,6 +104,13 @@ compositor = "cage -s -d"
 # /etc/default/keyboard, as `sudo dpkg-reconfigure keyboard-configuration`
 # sets it).
 keyboard_layout = ""
+# How cage draws: "auto" uses the graphics card and, when that can't
+# start (no 3D acceleration, as in a VirtualBox or VMware machine without
+# it), starts again with software rendering. "gles2" or "vulkan": only
+# the graphics card. "pixman": only software rendering, which works
+# everywhere and is plenty for terminal windows. A WLR_RENDERER set in
+# the environment is what "auto" tries first.
+renderer = "auto"
 # The screen resolution: "auto" (the screen's own, preferred one), a size
 # such as "1920x1080" or "1280x720", or a size with a refresh rate such as
 # "1920x1080@60". scale draws everything bigger, such as 1.5 or 2 on a
