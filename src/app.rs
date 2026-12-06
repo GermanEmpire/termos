@@ -779,7 +779,7 @@ impl App {
     fn apply_idle(&mut self) {
         let config = &self.idle.config;
         self.can_blank = self.on_vt;
-        self.can_suspend = (self.on_vt || !config.only_tty)
+        self.can_suspend = (self.on_vt || crate::graphical::active() || !config.only_tty)
             && config.wanted()
             && idle::suspend_available(&config.command);
     }

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.7: termos on the graphical login screen
+
+- **Login screen session**: termos is now a session on the graphical
+  login screen (GDM, SDDM, LightDM), picked like GNOME or Sway. It runs
+  fullscreen in a terminal emulator (foot, alacritty, kitty, wezterm or
+  xterm) inside the cage kiosk compositor; quitting termos goes back to
+  the login screen. The packages install
+  `/usr/share/wayland-sessions/termos.desktop` and recommend `cage` and
+  `foot`; the session is listed once cage is installed.
+- `termos --graphical-session` starts it (that is what the login screen
+  runs).
+- New `[graphical]` table: `terminal`, `font`, `font_size`, `compositor`,
+  `keyboard_layout` (empty: the system layout, so cage does not fall back
+  to US). Settings menu: **Login screen session** with the terminal, the
+  font (from the monospace fonts installed) and the size.
+- Idle suspend works in this session as on a TTY.
+- `termos-service status` says whether the login screen session is ready.
+
 ## 0.3.6: readable bars and menus on the TTY
 
 - On a bare Linux console termos's frames, bars, menus and popups no

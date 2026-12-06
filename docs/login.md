@@ -1,7 +1,9 @@
 # Starting termos at login
 
 There are three ways to have termos start when you log in on a TTY. The
-systemd service is the one to use; the other two need no root.
+systemd service is the one to use; the other two need no root. A fourth
+puts termos on the graphical login screen (GDM, SDDM, LightDM), next to
+Ubuntu or GNOME.
 
 ## Install
 
@@ -150,6 +152,49 @@ quit termos.
 `--session` (also on whenever termos is started as a login shell) means a
 broken config file shows an error instead of stopping termos, and termos
 opens windows in your home directory.
+
+## 4. On the graphical login screen
+
+The package installs `/usr/share/wayland-sessions/termos.desktop`, so
+termos shows up as a session on the login screen, like GNOME or Sway. A
+login screen starts graphical sessions, so termos runs fullscreen in a
+terminal emulator inside [cage](https://github.com/cage-kiosk/cage), a
+compositor that shows one program and nothing else. It needs:
+
+```sh
+sudo apt install cage foot          # Debian, Ubuntu
+sudo dnf install cage foot          # Fedora
+```
+
+Then log out. On the login screen, click your name, then the gear (GDM,
+bottom right) or the session list (SDDM, LightDM), pick **termos**, and
+log in. The session is listed only while cage is installed.
+
+- Quitting termos (`Ctrl-a Q`, or Log out in the power menu) ends the
+  session and the login screen comes back. Suspend, reboot and shut down
+  in the power menu work as on the desktop.
+- Any of foot, alacritty, kitty, wezterm or xterm works (the first one
+  installed, in that order); `[graphical]` in the config picks one, and
+  its font and size (see the [configuration](configuration.md#login-screen-session)).
+  In the settings menu, `Ctrl-a s`, Login screen session.
+- The keyboard layout is the system's, unless `[graphical]
+  keyboard_layout` says otherwise.
+- `Ctrl-Alt-F1` to `F12` switch TTYs as on the desktop.
+- Unlike the TTY setups, here termos has the terminal's fonts (any size,
+  every character), true colour, and the mouse without gpm. termos's
+  idle suspend works as on a TTY; turning the display off does not (cage
+  has no way to).
+- GDM lists Wayland sessions only when it runs on Wayland itself, which is
+  the default on Ubuntu. If termos is missing there although cage is
+  installed, check that `/etc/gdm3/custom.conf` doesn't say
+  `WaylandEnable=false` (some NVIDIA setups do).
+- It didn't start? The messages are in `journalctl --user -b` (or
+  `~/.local/share/sddm/wayland-session.log` with SDDM). To try it from a
+  TTY, log in there and run `termos --graphical-session`.
+
+Without the package: `sudo install -m644
+packaging/wayland-sessions/termos.desktop /usr/share/wayland-sessions/`
+(and change its `Exec=` line if termos is not in `/usr/bin`).
 
 ## Moving between TTYs
 

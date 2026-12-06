@@ -743,3 +743,32 @@ own setting instead: on Debian and Ubuntu `sudo dpkg-reconfigure
 console-setup` (or `FONTFACE` and `FONTSIZE` in
 `/etc/default/console-setup`), on Fedora, Arch and other systemd
 distributions `FONT=` in `/etc/vconsole.conf`.
+
+## Login screen session
+
+`[graphical]` sets up the termos session on the graphical login screen
+(see [Starting at login](login.md#4-on-the-graphical-login-screen)):
+
+```toml
+[graphical]
+terminal = "auto"           # foot, alacritty, kitty, wezterm, xterm, or a command
+font = "JetBrains Mono"     # empty: the terminal's default
+font_size = 13              # in points; 0: the terminal's default
+compositor = "cage -s -d"
+keyboard_layout = ""        # such as "de"; empty: the system's
+```
+
+- `terminal = "auto"` takes the first installed of foot, alacritty,
+  kitty, wezterm and xterm. Another terminal's command line works too:
+  termos adds `-e termos --session` to it. Options you give a known
+  terminal (such as `foot -c ~/my-foot.ini`) are kept.
+- `font` and `font_size` are passed to the terminal as its own options,
+  so they win over its config file for this session only.
+  `fc-list :spacing=mono family` lists the monospace fonts installed;
+  the settings menu (`Ctrl-a s`, Login screen session) offers them.
+- `compositor` is cage with its options: `-s` keeps `Ctrl-Alt-F1` to
+  `F12` switching TTYs, `-d` hides window decorations.
+- `keyboard_layout` empty uses the system layout (on Ubuntu
+  `/etc/default/keyboard`, set by `sudo dpkg-reconfigure
+  keyboard-configuration`); cage would otherwise start with the US layout.
+- Changes count from the next login, not on reload.

@@ -27,7 +27,8 @@ Usage:
   termos-service disable TTY
       Stop termos on TTY and give it back to the plain login prompt.
   termos-service status
-      Show which TTYs run termos.
+      Show which TTYs run termos, and whether termos can be picked as a
+      session on the graphical login screen.
 
 On Ubuntu with a desktop, the graphical session usually sits on tty1 or
 tty2; pick tty3 or higher there. On a machine without a desktop, tty1 is
@@ -293,6 +294,27 @@ cmd_status() {
         fi
     fi
     [ "$found" = yes ] || echo "termos is not set up on any TTY."
+    session_status
+}
+
+# The session on the graphical login screen (GDM, SDDM, LightDM).
+session_status() {
+    desktop=/usr/share/wayland-sessions/termos.desktop
+    if [ ! -f "$desktop" ]; then
+        echo "login screen session: not installed ($desktop is missing)"
+    elif ! command -v cage >/dev/null 2>&1; then
+        echo "login screen session: needs cage (sudo apt install cage foot)"
+    else
+        term=
+        for t in foot alacritty kitty wezterm xterm; do
+            if command -v "$t" >/dev/null 2>&1; then term=$t; break; fi
+        done
+        if [ -n "$term" ]; then
+            echo "login screen session: ready, pick termos on the login screen ($term)"
+        else
+            echo "login screen session: needs a terminal (sudo apt install foot)"
+        fi
+    fi
 }
 
 [ $# -ge 1 ] || { usage >&2; exit 2; }
