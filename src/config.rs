@@ -993,6 +993,9 @@ macro_rules! theme_entries {
         #[derive(Debug, Clone, PartialEq)]
         pub struct Theme {
             $(pub $name: Style,)*
+            /// `[console]`: what the 16 base colours look like on a
+            /// bare Linux console.
+            pub console: color::ConsoleColors,
         }
 
         /// Colour entries as a colour scheme file or `[colors]` writes
@@ -1006,6 +1009,9 @@ macro_rules! theme_entries {
                 #[serde(deserialize_with = "opt_style")]
                 pub $name: Option<Style>,
             )*
+            /// `[console]` in a scheme file, `[colors.console]` in the
+            /// config.
+            pub console: ConsolePatch,
         }
 
         impl ThemePatch {
@@ -1016,6 +1022,7 @@ macro_rules! theme_entries {
                         theme.$name = style;
                     }
                 )*
+                self.console.apply_to(&mut theme.console);
             }
         }
 
@@ -1142,12 +1149,116 @@ impl Default for Theme {
             notification_bar: Style::new().fg(Color::Cyan),
             selection: Style::new().add_modifier(Modifier::REVERSED),
             search_match: Style::new().fg(Color::Black).bg(Color::Yellow),
+            console: color::ConsoleColors::default(),
         }
     }
 }
 
+/// The console colours as a scheme file's `[console]` or the config's
+/// `[colors.console]` writes them: each entry optional.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ConsolePatch {
+    /// `false`: leave the console's colours alone.
+    pub enable: Option<bool>,
+    #[serde(deserialize_with = "opt_color")]
+    pub black: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub red: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub green: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub yellow: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub blue: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub magenta: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub cyan: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub white: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub bright_black: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub bright_red: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub bright_green: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub bright_yellow: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub bright_blue: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub bright_magenta: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub bright_cyan: Option<Color>,
+    #[serde(deserialize_with = "opt_color")]
+    pub bright_white: Option<Color>,
+}
+
+/// The base colours' names, in palette order (0-15), as `[console]`
+/// writes them.
+pub const CONSOLE_ENTRIES: [&str; 16] = [
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "white",
+    "bright_black",
+    "bright_red",
+    "bright_green",
+    "bright_yellow",
+    "bright_blue",
+    "bright_magenta",
+    "bright_cyan",
+    "bright_white",
+];
+
+impl ConsolePatch {
+    /// The 16 colours, in order.
+    fn ansi(&self) -> [Option<Color>; 16] {
+        [
+            self.black,
+            self.red,
+            self.green,
+            self.yellow,
+            self.blue,
+            self.magenta,
+            self.cyan,
+            self.white,
+            self.bright_black,
+            self.bright_red,
+            self.bright_green,
+            self.bright_yellow,
+            self.bright_blue,
+            self.bright_magenta,
+            self.bright_cyan,
+            self.bright_white,
+        ]
+    }
+
+    /// Put every entry this sets into `colors`.
+    pub fn apply_to(&self, colors: &mut color::ConsoleColors) {
+        if let Some(on) = self.enable {
+            colors.enable = on;
+        }
+        for (to, from) in colors.ansi.iter_mut().zip(self.ansi()) {
+            if from.is_some() {
+                *to = from;
+            }
+        }
+    }
+}
+
+fn opt_color<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Color>, D::Error> {
+    ColorValue::deserialize(d).map(|ColorValue(c)| Some(c))
+}
+
 impl Theme {
     /// Fit every colour to what the host terminal can show.
+    /// The console colours stay as written: the console takes RGB.
     pub fn fit(mut self, depth: ColorDepth) -> Self {
         for style in self.styles_mut() {
             style.fg = style.fg.map(|c| color::fit(c, depth));
@@ -1166,12 +1277,14 @@ impl Theme {
 pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
     ("classic", include_str!("../colors/classic.toml")),
     ("magenta", include_str!("../colors/magenta.toml")),
-    ("red", include_str!("../colors/red.toml")),
-    ("green", include_str!("../colors/green.toml")),
-    ("yellow", include_str!("../colors/yellow.toml")),
     ("blue", include_str!("../colors/blue.toml")),
-    ("cyan", include_str!("../colors/cyan.toml")),
     ("gray", include_str!("../colors/gray.toml")),
+    ("onedark", include_str!("../colors/onedark.toml")),
+    ("nord", include_str!("../colors/nord.toml")),
+    ("gruvbox", include_str!("../colors/gruvbox.toml")),
+    ("dracula", include_str!("../colors/dracula.toml")),
+    ("catppuccin", include_str!("../colors/catppuccin.toml")),
+    ("tokyonight", include_str!("../colors/tokyonight.toml")),
 ];
 
 /// Schemes older termos versions came with, as `(name, start of the
@@ -1198,7 +1311,7 @@ const RETIRED_SCHEMES: &[(&str, &str, &str)] = &[
     (
         "green",
         "# termos colour scheme \"green\": green bars",
-        "green",
+        DEFAULT_SCHEME,
     ),
     (
         "blue",
@@ -1208,19 +1321,40 @@ const RETIRED_SCHEMES: &[(&str, &str, &str)] = &[
     (
         "red",
         "# termos colour scheme \"red\": dark red bars",
-        "red",
+        DEFAULT_SCHEME,
     ),
     (
         "orange",
         "# termos colour scheme \"orange\": rust bars",
-        "red",
+        DEFAULT_SCHEME,
     ),
     (
         "yellow",
         "# termos colour scheme \"yellow\": gold bars",
-        "yellow",
+        DEFAULT_SCHEME,
     ),
-    ("cyan", "# termos colour scheme \"cyan\": teal bars", "cyan"),
+    ("cyan", "# termos colour scheme \"cyan\": teal bars", "nord"),
+    // The single-colour schemes of 0.3.3 to 0.3.4.
+    (
+        "red",
+        "# termos colour scheme \"red\": red frames",
+        DEFAULT_SCHEME,
+    ),
+    (
+        "green",
+        "# termos colour scheme \"green\": green frames",
+        DEFAULT_SCHEME,
+    ),
+    (
+        "yellow",
+        "# termos colour scheme \"yellow\": yellow frames",
+        DEFAULT_SCHEME,
+    ),
+    (
+        "cyan",
+        "# termos colour scheme \"cyan\": cyan frames",
+        "nord",
+    ),
 ];
 
 /// The scheme `[colors]` starts from when it names none.
@@ -1266,8 +1400,17 @@ pub fn resolve_theme(colors: &ThemePatch, config_dir: Option<&Path>) -> Result<T
     let scheme = match text {
         Some(text) => {
             let path = file.as_deref().unwrap_or(Path::new(""));
-            parse_scheme(&text)
-                .with_context(|| format!("in the colour scheme file {}", path.display()))?
+            let mut patch = parse_scheme(&text)
+                .with_context(|| format!("in the colour scheme file {}", path.display()))?;
+            // Copies written by termos before 0.3.5 have no console
+            // colours: they get those of the built-in scheme of that name.
+            if patch.console == ConsolePatch::default()
+                && let Some((_, builtin)) = BUILTIN_SCHEMES.iter().find(|(n, _)| *n == name)
+                && let Ok(builtin) = parse_scheme(builtin)
+            {
+                patch.console = builtin.console;
+            }
+            patch
         }
         None => {
             let name = RETIRED_SCHEMES
@@ -1479,6 +1622,7 @@ mod tests {
             Some(DEFAULT_SCHEME)
         );
         config.color_settings.scheme = None;
+        config.color_settings.console = ConsolePatch::default();
         assert_eq!(config, Config::defaults());
     }
 
@@ -1553,6 +1697,67 @@ mod tests {
             assert_ne!(t.border_focused, t.border, "{name}");
             assert_ne!(t.menu_selected, t.menu, "{name}");
         }
+    }
+
+    #[test]
+    fn console_colours_from_the_scheme_and_colors() {
+        for (name, _) in BUILTIN_SCHEMES
+            .iter()
+            .filter(|(n, _)| matches!(*n, "blue" | "magenta" | "gray"))
+        {
+            let config = Config::parse(&format!("[colors]\nscheme = \"{name}\"\n")).unwrap();
+            let c = &config.colors.console;
+            // Black, red, gray, white and their light versions stay.
+            for i in [0, 1, 7, 8, 9, 15] {
+                assert_eq!(c.ansi[i], None, "{name} sets {i}");
+            }
+            for i in [2, 3, 4, 5, 6, 10, 11, 12, 13, 14] {
+                assert!(c.ansi[i].is_some(), "{name} leaves {i} out");
+            }
+            assert_eq!(c.ansi[2], c.ansi[4], "{name}");
+        }
+        for name in [
+            "onedark",
+            "nord",
+            "gruvbox",
+            "dracula",
+            "catppuccin",
+            "tokyonight",
+        ] {
+            let config = Config::parse(&format!("[colors]\nscheme = \"{name}\"\n")).unwrap();
+            assert!(
+                config.colors.console.ansi.iter().all(Option::is_some),
+                "{name}"
+            );
+        }
+        let config = Config::parse("[colors]\nscheme = \"classic\"\n").unwrap();
+        assert!(config.colors.console.ansi.iter().all(Option::is_none));
+        let config = Config::parse(
+            "[colors]\nscheme = \"magenta\"\n[colors.console]\nenable = false\nred = \"#ff0000\"\nbright_white = 231\n",
+        )
+        .unwrap();
+        let c = &config.colors.console;
+        assert!(!c.enable);
+        assert_eq!(c.ansi[1], Some(Color::Rgb(255, 0, 0)));
+        assert_eq!(c.ansi[15], Some(Color::Indexed(231)));
+        assert!(Config::parse("[colors.console]\nmauve = \"#ff0000\"\n").is_err());
+        assert!(Config::parse("[colors.console]\nred = \"#ff00\"\n").is_err());
+    }
+
+    #[test]
+    fn old_scheme_copies_get_the_builtin_console_colours() {
+        let dir = std::env::temp_dir().join(format!("termos-console-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("colors")).unwrap();
+        std::fs::write(dir.join("colors/blue.toml"), "border = \"red\"\n").unwrap();
+        let patch = ThemePatch {
+            scheme: Some("blue".into()),
+            ..ThemePatch::default()
+        };
+        let theme = resolve_theme(&patch, Some(&dir)).unwrap();
+        assert_eq!(theme.border, Style::new().fg(Color::Red));
+        assert!(theme.console.ansi[4].is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1,0 +1,79 @@
+# termos colour scheme "catppuccin": the Catppuccin (Mocha) palette, pink highlights.
+#
+# Pick it with `scheme = "catppuccin"` under [colors] in config.toml. The
+# frames use only the 16 named colours; on a bare Linux console the
+# [console] colours below turn all 16 into Catppuccin Mocha's, in termos and in
+# every app in the windows. Terminal emulators keep their own colours.
+#
+# Each entry is a colour for the text, or a table with any of fg, bg,
+# bold, reverse; see colors/classic.toml for the full description.
+
+border = "dark-gray"                                  # unfocused window frames
+border_focused = { fg = "magenta", bold = true }         # the focused window's frame
+title = {}                                            # unfocused window titles
+title_focused = { fg = "magenta", bg = "white", bold = true, reverse = true }       # the focused window's title
+badge = { fg = "magenta", bold = true }                # "Ctrl-a" on the title while it waits
+bar = { fg = "dark-gray" }                   # the shortcut bar
+bar_key = { fg = "white", bold = true }              # keys on the shortcut bar
+bar_armed = { fg = "black", bg = "magenta", bold = true }  # the bar's start while termos waits for a key
+top_bar = { fg = "white" }               # the workspace bar along the top
+workspace_empty = { fg = "magenta" }                             # a workspace with no windows
+workspace_occupied = { fg = "light-magenta", bold = true }   # a workspace with windows
+workspace_active = { fg = "black", bg = "light-magenta", bold = true }  # the workspace on screen
+mode = { fg = "black", bg = "magenta", bold = true }   # the mode indicator on the top bar
+layout = { bold = true }                              # the workspace's layout on the top bar
+clock = { bold = true }                               # the clock on the top bar
+cpu = {}                                              # the cpu module on the top bar
+temp = {}                                             # the CPU temperature module
+ram = {}                                              # the ram module
+storage = {}                                          # the storage module
+network = {}                                          # the network module
+battery = {}                                          # the battery module
+brightness = {}                                       # the screen brightness module
+volume = {}                                           # the volume module
+volume_muted = "black"                                # the volume module while muted
+bar_warning = { fg = "red", bold = true }  # a module past its warn level, or offline
+# The wallpaper's colour, for the whole picture (or the "termos" text when
+# there is no wallpaper file). "default" is the terminal's own text colour;
+# try "cyan", "dark-gray" or { fg = "green", bold = true }.
+wallpaper = { fg = "magenta" }
+
+# Menus, such as the app launcher.
+menu = {}                                             # the menu's text and background
+menu_border = { fg = "magenta", bold = true }            # its frame and the "> " prompt
+menu_title = { fg = "black", bg = "magenta", bold = true }  # the title on its frame
+menu_selected = { fg = "black", bg = "magenta", bold = true }  # the picked line
+menu_detail = "dark-gray"                             # the grey text on the right
+menu_error = { fg = "red", bold = true }              # e.g. "cannot run foo"
+menu_icon = {}                                        # the picked app's icon
+
+# Notification popups (battery, charger, network, config, volume).
+notification = {}                                     # a popup's text and background
+notification_border = { fg = "magenta", bold = true }    # its frame
+notification_title = { fg = "black", bg = "magenta", bold = true }  # the title on its frame
+notification_warning = { fg = "magenta", bg = "red", bold = true, reverse = true }  # the title of a warning (battery low, offline, config error)
+notification_bar = { fg = "magenta" }                             # the filled part of the volume bar
+selection = { reverse = true }                        # selected text
+search_match = { fg = "black", bg = "magenta" }                 # the search match copy mode's cursor is on
+
+# Console colours: the Catppuccin Mocha palette, loaded into a bare Linux console
+# (termos puts the console's own back when it quits). Black is the
+# theme's background, as the console's background is its black. Turn it
+# off with `enable = false` under [colors.console] in config.toml.
+[console]
+black = "#1e1e2e"
+red = "#f38ba8"
+green = "#a6e3a1"
+yellow = "#f9e2af"
+blue = "#89b4fa"
+magenta = "#f5c2e7"
+cyan = "#94e2d5"
+white = "#bac2de"
+bright_black = "#585b70"
+bright_red = "#f38ba8"
+bright_green = "#a6e3a1"
+bright_yellow = "#f9e2af"
+bright_blue = "#89b4fa"
+bright_magenta = "#f5c2e7"
+bright_cyan = "#94e2d5"
+bright_white = "#cdd6f4"

@@ -18,7 +18,7 @@ use super::size::Dim;
 use super::{Menu, MenuAction, MenuItem, MenuSize};
 use crate::bar::{Button, ClickAction, Module};
 use crate::config::{
-    BUILTIN_SCHEMES, Config, Corners, CustomAction, CustomKey, DEFAULT_SCHEME, Key,
+    BUILTIN_SCHEMES, CONSOLE_ENTRIES, Config, Corners, CustomAction, CustomKey, DEFAULT_SCHEME, Key,
 };
 use crate::layout::{Arrange, MasterSide};
 use crate::notify::Position;
@@ -284,7 +284,7 @@ impl Category {
             Category::Mouse => "mouse, wheel, speed",
             Category::Idle => "display off, suspend",
             Category::Notifications => "popups, position",
-            Category::Console => "font size",
+            Category::Console => "font size, base colours",
             Category::Menus => "width and height of each menu",
             Category::Keys => "the prefix and every key after it",
             Category::Apps => "add, change, remove programs",
@@ -342,6 +342,10 @@ pub enum Page {
     Entry(String, String),
     /// The text colour (`false`) or background (`true`) of an entry.
     Color(String, String, bool),
+    /// A colour scheme's console colours.
+    Palette(String),
+    /// One of a scheme's console colours.
+    PaletteColor(String, &'static str),
     /// Type the name of a new colour scheme.
     NewScheme,
     /// Type a new name for a colour scheme.
@@ -399,6 +403,8 @@ impl Page {
             Page::RenameScheme(s) => Some(Page::Scheme(s.clone())),
             Page::Entry(s, _) => Some(Page::Scheme(s.clone())),
             Page::Color(s, e, _) => Some(Page::Entry(s.clone(), e.clone())),
+            Page::Palette(s) => Some(Page::Scheme(s.clone())),
+            Page::PaletteColor(s, _) => Some(Page::Palette(s.clone())),
             Page::PressKey(name, _) => Some(Page::Key(name)),
             Page::Category(_) => Some(Page::Main),
             Page::Choose(s) => Some(Page::Category(s.category())),
@@ -540,6 +546,8 @@ enum Row {
     Modules,
     /// Opens the colour scheme editor.
     Schemes,
+    /// Opens the console colours of the scheme in use.
+    Palette,
 }
 
 /// A choice: its label, and the value it writes (`None`: take the key
@@ -878,6 +886,16 @@ fn rows(cx: &Context) -> Vec<(Category, Row)> {
         ),
         (C::Notifications, Row::Choose(Setting::PopupPosition)),
         (C::Console, Row::Choose(Setting::FontSize)),
+        (
+            C::Console,
+            toggle(
+                PALETTE_TOGGLE,
+                c.colors.console.enable,
+                "colors.console",
+                "enable",
+            ),
+        ),
+        (C::Console, Row::Palette),
     ];
     for m in std::iter::once(MenuName::All).chain(MenuName::ALL) {
         for h in [false, true] {
@@ -975,6 +993,10 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             let (title, items) = list_page(cx, &page);
             (title, items, Some(color_input(cx, scheme, entry, *bg)))
         }
+        Page::PaletteColor(scheme, key) => {
+            let (title, items) = list_page(cx, &page);
+            (title, items, Some(palette_input(cx, scheme, key)))
+        }
         Page::CustomCommand(n) => custom_command_page(cx, *n),
         Page::ClickCommand(m, b) => click_command_page(cx, *m, *b),
         Page::PressCustom(i) => {
@@ -1018,6 +1040,9 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             let now = if *bg { spec.bg } else { spec.fg };
             Some(now.unwrap_or_else(|| "not set".into()))
         }
+        (Page::PaletteColor(scheme, key), None) => {
+            Some(palette_value(cx, scheme, key).unwrap_or_else(|| "not set".into()))
+        }
         _ => None,
     };
     let mut menu = base_menu(cx, title, items);
@@ -1047,6 +1072,8 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             Page::Scheme(s) => Some(s.clone()),
             Page::Entry(_, e) => Some(e.clone()),
             Page::Color(_, _, bg) => Some(color_label(*bg).to_string()),
+            Page::Palette(_) => Some(PALETTE_LABEL.to_string()),
+            Page::PaletteColor(_, key) => Some(key.to_string()),
             Page::NewScheme => Some(NEW_SCHEME_LABEL.to_string()),
             Page::RenameScheme(_) => Some("Rename".to_string()),
             Page::AddCommand(_) | Page::PressKey(..) | Page::Main => None,
@@ -1102,6 +1129,8 @@ fn list_page(cx: &Context, page: &Page) -> (String, Vec<MenuItem>) {
         Page::Scheme(ref name) => scheme_page(cx, name),
         Page::Entry(ref scheme, ref entry) => entry_page(cx, scheme, entry),
         Page::Color(ref scheme, ref entry, bg) => color_page(cx, scheme, entry, bg),
+        Page::Palette(ref scheme) => palette_page(cx, scheme),
+        Page::PaletteColor(ref scheme, key) => palette_color_page(cx, scheme, key),
         Page::NewScheme | Page::RenameScheme(_) => (String::new(), Vec::new()),
         Page::PressKey(..) => (String::new(), Vec::new()),
         Page::Field(..) | Page::AddName | Page::AddCommand(_) => (String::new(), Vec::new()),
@@ -1339,6 +1368,18 @@ fn scheme_page(cx: &Context, name: &str) -> (String, Vec<MenuItem>) {
         items.push(reset);
     }
     if cx.dir.is_some() {
+        let set = palette_values(cx, name)
+            .iter()
+            .filter(|(_, v)| v.is_some())
+            .count();
+        items.push(MenuItem::new(
+            PALETTE_LABEL,
+            match set {
+                0 => "none: the console's own colours".to_string(),
+                n => format!("{n} of {} colours set", CONSOLE_ENTRIES.len()),
+            },
+            settings(Action::Open(Page::Palette(name.into()), None)),
+        ));
         for (entry, spec) in scheme_specs(cx, name) {
             items.push(MenuItem::new(
                 entry.clone(),
@@ -1502,6 +1543,170 @@ fn color_input(cx: &Context, scheme: &str, entry: &str, bg: bool) -> Input {
         String::new(),
         Box::new(typed),
     )
+}
+
+const PALETTE_LABEL: &str = "Console colours (TTY)";
+const PALETTE_TOGGLE: &str = "Load the scheme's console colours";
+const EDIT_PALETTE_LABEL: &str = "Edit the console colours";
+const CLEAR_PALETTE_LABEL: &str = "Remove the console colours";
+
+/// What a base colour is, in the scheme files' words.
+fn palette_about(key: &str) -> String {
+    let i = CONSOLE_ENTRIES.iter().position(|k| *k == key).unwrap_or(0);
+    let name = BASE_COLORS.get(i + 1).copied().unwrap_or("");
+    format!("colour {i}, \"{name}\"")
+}
+
+/// The console colours a scheme has: each entry's colour as written, if
+/// set. A file without `[console]` has the built-in scheme's of that
+/// name, as termos uses those for it.
+fn palette_values(cx: &Context, name: &str) -> Vec<(&'static str, Option<String>)> {
+    let doc: Option<DocumentMut> = scheme_text(cx, name).and_then(|t| t.parse().ok());
+    let builtin: Option<DocumentMut> = builtin_scheme(name).and_then(|t| t.parse().ok());
+    let table = doc
+        .as_ref()
+        .and_then(|d| d.get("console"))
+        .or_else(|| builtin.as_ref().and_then(|d| d.get("console")))
+        .and_then(Item::as_table_like);
+    CONSOLE_ENTRIES
+        .iter()
+        .map(|&key| {
+            let value = table
+                .and_then(|t| t.get(key))
+                .and_then(|item| match item.as_value()? {
+                    TomlValue::String(s) => Some(s.value().clone()),
+                    TomlValue::Integer(n) => Some(n.value().to_string()),
+                    _ => None,
+                });
+            (key, value)
+        })
+        .collect()
+}
+
+fn palette_value(cx: &Context, scheme: &str, key: &str) -> Option<String> {
+    palette_values(cx, scheme)
+        .into_iter()
+        .find(|(k, _)| *k == key)
+        .and_then(|(_, v)| v)
+}
+
+/// Write console colour `key` of `scheme` (`None` takes it out). Every
+/// other colour is written as `base` has it, so a file that had none of
+/// its own keeps the built-in ones.
+fn set_palette(
+    base: &[(&'static str, Option<String>)],
+    scheme: &str,
+    key: &'static str,
+    value: Option<String>,
+) -> MenuAction {
+    let edits = base
+        .iter()
+        .map(|(k, v)| Edit {
+            table: "console",
+            key: k,
+            value: if *k == key { value.clone() } else { v.clone() }.map(Value::Str),
+        })
+        .collect();
+    settings(Action::SetScheme {
+        scheme: scheme.into(),
+        edits,
+        then: Page::Palette(scheme.into()),
+        pick: key.into(),
+    })
+}
+
+/// A scheme's console colours: each base colour, and remove them all.
+fn palette_page(cx: &Context, scheme: &str) -> (String, Vec<MenuItem>) {
+    let values = palette_values(cx, scheme);
+    let mut items = Vec::new();
+    if !cx.config.colors.console.enable {
+        items.push(MenuItem::new(
+            "Turn the console colours on",
+            "they are off: the console keeps its own",
+            settings(Action::Set {
+                edits: vec![Edit::set("colors.console", "enable", Value::Bool(true))],
+                then: Page::Palette(scheme.into()),
+                pick: CONSOLE_ENTRIES[0].into(),
+            }),
+        ));
+    }
+    for (key, value) in &values {
+        let detail = match value {
+            Some(v) => format!("{v}  ({})", palette_about(key)),
+            None => format!("the console's own ({})", palette_about(key)),
+        };
+        items.push(MenuItem::new(
+            *key,
+            detail,
+            settings(Action::Open(Page::PaletteColor(scheme.into(), key), None)),
+        ));
+    }
+    // A built-in scheme's file without them gets the built-in ones, so
+    // there removing only resets: the toggle turns them off instead.
+    if builtin_scheme(scheme).is_none() && values.iter().any(|(_, v)| v.is_some()) {
+        let mut clear = MenuItem::new(
+            CLEAR_PALETTE_LABEL,
+            "the console's own colours show",
+            settings(Action::SetScheme {
+                scheme: scheme.into(),
+                edits: vec![Edit {
+                    table: "",
+                    key: "console",
+                    value: None,
+                }],
+                then: Page::Palette(scheme.into()),
+                pick: CONSOLE_ENTRIES[0].into(),
+            }),
+        );
+        clear.confirm = Some(format!("Remove every console colour of {scheme}?"));
+        items.push(clear);
+    }
+    (format!("Settings: {scheme}: {PALETTE_LABEL}"), items)
+}
+
+/// Pick one console colour: not set, or (typed) `#rrggbb` / 0-255.
+fn palette_color_page(cx: &Context, scheme: &str, key: &'static str) -> (String, Vec<MenuItem>) {
+    let now = palette_value(cx, scheme, key);
+    let base = palette_values(cx, scheme);
+    let mut items = vec![MenuItem::new(
+        "not set",
+        if now.is_none() {
+            "in use"
+        } else {
+            "the console's own colour"
+        },
+        set_palette(&base, scheme, key, None),
+    )];
+    if let Some(c) = now {
+        items.push(MenuItem::new(
+            c.clone(),
+            "in use",
+            set_palette(&base, scheme, key, Some(c)),
+        ));
+    }
+    (
+        format!("Settings: {scheme}: {key} ({})", palette_about(key)),
+        items,
+    )
+}
+
+/// A console colour typed in: `#rrggbb` or a palette number.
+fn palette_input(cx: &Context, scheme: &str, key: &'static str) -> Input {
+    let base = palette_values(cx, scheme);
+    let scheme = scheme.to_string();
+    let typed = move |text: &str| {
+        let custom = text.starts_with('#') || text.parse::<u8>().is_ok();
+        if !custom || crate::config::parse_color(text).is_err() {
+            return None;
+        }
+        let c = text.to_lowercase();
+        Some(MenuItem::new(
+            format!("Use {c}"),
+            "Enter",
+            set_palette(&base, &scheme, key, Some(c)),
+        ))
+    };
+    ("Type #rrggbb or 0-255:", String::new(), Box::new(typed))
 }
 
 /// Type a name for a new scheme, a copy of the one in use.
@@ -2533,6 +2738,11 @@ fn row_item(cx: &Context, cat: Category, row: Row) -> MenuItem {
             "change colours, make a new scheme",
             settings(Action::Open(Page::Schemes, None)),
         ),
+        Row::Palette => MenuItem::new(
+            EDIT_PALETTE_LABEL,
+            format!("of {}", in_use(cx)),
+            settings(Action::Open(Page::Palette(in_use(cx)), None)),
+        ),
         Row::Modules => {
             let b = &cx.config.bar;
             let n = b.left.len() + b.center.len() + b.right.len();
@@ -3410,6 +3620,109 @@ mod tests {
     }
 
     #[test]
+    fn edit_console_colours() {
+        let dir = temp_dir("console-colours");
+        let c = Context {
+            config: Config::parse("[colors]\nscheme = \"blue\"\n").unwrap(),
+            file: Some(dir.join("config.toml")),
+            dir: Some(dir.clone()),
+            ..Context::default()
+        };
+        let m = menu(&c, Page::Category(Category::Console), None);
+        assert_eq!(row(&m, PALETTE_TOGGLE).detail, "on");
+        assert_eq!(row(&m, EDIT_PALETTE_LABEL).detail, "of blue");
+
+        // magenta sets 10, classic none.
+        let m = menu(&c, Page::Scheme("magenta".into()), None);
+        assert_eq!(row(&m, PALETTE_LABEL).detail, "10 of 16 colours set");
+        let m = menu(&c, Page::Scheme("classic".into()), None);
+        assert!(row(&m, PALETTE_LABEL).detail.starts_with("none"));
+        let m = menu(&c, Page::Palette("classic".into()), None);
+        assert!(m.shown().all(|i| i.label != CLEAR_PALETTE_LABEL));
+        assert_eq!(
+            row(&m, "bright_blue").detail,
+            "the console's own (colour 12, \"light-blue\")"
+        );
+
+        // Type a colour for classic's blue: the scheme gets a [console] table.
+        let mut m = menu(&c, Page::PaletteColor("classic".into(), "blue"), None);
+        assert_eq!(m.selected().unwrap().label, "not set");
+        for ch in "#5F87FF".chars() {
+            m.key(&KeyEvent::from(KeyCode::Char(ch)));
+        }
+        let item = m.selected().unwrap();
+        assert_eq!(item.label, "Use #5f87ff");
+        let MenuAction::Settings(Action::SetScheme { scheme, edits, .. }) = item.action.clone()
+        else {
+            panic!()
+        };
+        write_scheme(&c, &scheme, &edits).unwrap();
+        let text = std::fs::read_to_string(dir.join("colors/classic.toml")).unwrap();
+        let patch = crate::config::parse_scheme(&text).unwrap();
+        assert_eq!(
+            patch.console.blue,
+            Some(ratatui::style::Color::Rgb(0x5f, 0x87, 0xff))
+        );
+        let m = menu(&c, Page::Palette("classic".into()), None);
+        assert_eq!(row(&m, "blue").detail, "#5f87ff  (colour 4, \"blue\")");
+
+        // Built-in: no remove (the toggle turns them off). Your own
+        // scheme can drop them all.
+        assert!(m.shown().all(|i| i.label != CLEAR_PALETTE_LABEL));
+        std::fs::write(
+            dir.join("colors/mine.toml"),
+            "border = \"red\"\n[console]\nblue = \"#000000\"\n",
+        )
+        .unwrap();
+        let m = menu(&c, Page::Palette("mine".into()), None);
+        let MenuAction::Settings(Action::SetScheme { scheme, edits, .. }) =
+            row(&m, CLEAR_PALETTE_LABEL).action.clone()
+        else {
+            panic!()
+        };
+        write_scheme(&c, &scheme, &edits).unwrap();
+        assert!(palette_values(&c, "mine").iter().all(|(_, v)| v.is_none()));
+
+        // An old copy of magenta without [console] shows magenta's, and
+        // setting one colour writes them all.
+        std::fs::write(dir.join("colors/magenta.toml"), "border = \"red\"\n").unwrap();
+        assert_eq!(
+            palette_values(&c, "magenta")
+                .iter()
+                .filter(|(_, v)| v.is_some())
+                .count(),
+            10
+        );
+        let m = menu(&c, Page::PaletteColor("magenta".into(), "red"), None);
+        let mut m2 = m;
+        for ch in "#123456".chars() {
+            m2.key(&KeyEvent::from(KeyCode::Char(ch)));
+        }
+        let MenuAction::Settings(Action::SetScheme { scheme, edits, .. }) =
+            m2.selected().unwrap().action.clone()
+        else {
+            panic!()
+        };
+        write_scheme(&c, &scheme, &edits).unwrap();
+        let text = std::fs::read_to_string(dir.join("colors/magenta.toml")).unwrap();
+        let patch = crate::config::parse_scheme(&text).unwrap();
+        assert!(patch.console.red.is_some() && patch.console.blue.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn console_colours_toggle_writes_colors_console() {
+        let text = edit_text(
+            "[colors]\nscheme = \"magenta\"\n",
+            &[Edit::set("colors.console", "enable", Value::Bool(false))],
+        )
+        .unwrap();
+        let config = Config::parse(&text).unwrap();
+        assert!(!config.colors.console.enable);
+        assert_eq!(config.color_settings.scheme.as_deref(), Some("magenta"));
+    }
+
+    #[test]
     fn edit_a_built_in_scheme_and_make_a_new_one() {
         let dir = temp_dir("schemes");
         let c = Context {
@@ -3701,15 +4014,15 @@ mod tests {
         // A changed built-in scheme can be reset.
         write_scheme(
             &now,
-            "red",
+            "gray",
             &[Edit::set("", "border", Value::Style(Spec::default()))],
         )
         .unwrap();
-        let m = menu(&now, Page::Scheme("red".into()), None);
+        let m = menu(&now, Page::Scheme("gray".into()), None);
         assert!(row(&m, "Reset to the built-in colours").confirm.is_some());
-        let (edit, _, _) = scheme_file_action(&now, &Action::RemoveScheme("red".into())).unwrap();
+        let (edit, _, _) = scheme_file_action(&now, &Action::RemoveScheme("gray".into())).unwrap();
         assert_eq!(edit, None);
-        assert!(!dir.join("colors/red.toml").exists());
+        assert!(!dir.join("colors/gray.toml").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3798,11 +4111,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("termos-settings-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("colors")).unwrap();
         std::fs::write(dir.join("colors/mine.toml"), "").unwrap();
-        std::fs::write(dir.join("colors/green.toml"), "").unwrap();
+        std::fs::write(dir.join("colors/gray.toml"), "").unwrap();
         let list = schemes(Some(&dir));
         assert_eq!(list.first().map(String::as_str), Some("classic"));
         assert_eq!(list.last().map(String::as_str), Some("mine"));
-        assert_eq!(list.iter().filter(|n| *n == "green").count(), 1);
+        assert_eq!(list.iter().filter(|n| *n == "gray").count(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -3823,12 +4136,12 @@ mod tests {
         );
         write(
             &path,
-            &[Edit::set("colors", "scheme", Value::Str("green".into()))],
+            &[Edit::set("colors", "scheme", Value::Str("gray".into()))],
         )
         .unwrap();
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            "# mine\n[colors]\nscheme = \"green\"\n"
+            "# mine\n[colors]\nscheme = \"gray\"\n"
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -84,6 +84,20 @@ enum Exit {
 
 type HostTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 
+/// Wipe the screen and forget what ratatui last drew, so the next frame
+/// paints every cell. Unlike `Terminal::clear` this does not ask the
+/// terminal where its cursor is: once the input thread runs, the answer
+/// goes to that thread, and the question fails after two seconds without
+/// clearing anything.
+fn repaint(host: &mut HostTerminal) -> io::Result<()> {
+    use ratatui::backend::{Backend, ClearType};
+    host.backend_mut().clear_region(ClearType::All)?;
+    // Each swap resets the buffer it swaps out: two reset both.
+    host.swap_buffers();
+    host.swap_buffers();
+    Ok(())
+}
+
 /// Run termos until it is told to quit. It starts on an empty desktop
 /// showing the wallpaper, or with a first window running `argv` when that
 /// is not empty, and keeps running when the last window closes. Returns
@@ -116,6 +130,7 @@ pub async fn run(
     let config_file = config_path.clone().or_else(Config::default_path);
     let menus = MenuConfig::from_config(&config, config_file, config_dir, depth);
     let theme = config.colors.fit(depth);
+    let on_vt = crate::console::is_virtual_console();
     let (cols, rows) = terminal::size().context("reading the terminal size")?;
 
     let guard = HostGuard::enter(info)?;
@@ -171,7 +186,8 @@ pub async fn run(
         idle: Idle::new(config.idle.clone(), std::time::Instant::now()),
         can_suspend: false,
         can_blank: false,
-        on_vt: crate::console::is_virtual_console(),
+        on_vt,
+        console_colors: Vec::new(),
         gpm: None,
         brightness_keys: None,
         sensitivity: Arc::new(AtomicU32::new(1.0f32.to_bits())),
@@ -182,9 +198,11 @@ pub async fn run(
         clipboard: config.clipboard.clone(),
         copied: String::new(),
         to_host: Vec::new(),
+        palette_codes: Vec::new(),
         last_click: None,
         tx,
     };
+    app.set_console_colors();
     app.apply_mouse();
     app.apply_brightness_keys();
     app.apply_idle();
@@ -218,7 +236,7 @@ pub async fn run(
         {
             // The key or the mouse that turned the display back on, or
             // stopped a suspend, does nothing else.
-            let _ = host.clear();
+            let _ = repaint(&mut host);
             dirty = true;
             continue;
         }
@@ -345,7 +363,7 @@ pub async fn run(
                 app.wake();
                 // Forget what is on screen, so the next frame paints every
                 // cell, also those someone else wrote over.
-                let _ = host.clear();
+                let _ = repaint(&mut host);
                 dirty = true;
             }
             AppEvent::RetryFont => {
@@ -488,6 +506,9 @@ struct App {
     /// termos runs on a Linux virtual console, where the mouse comes from
     /// gpm rather than the host terminal.
     on_vt: bool,
+    /// The console colours loaded into the Linux console (their escape
+    /// codes; empty for none).
+    console_colors: Vec<u8>,
     /// Whether the gpm reader should be connected, once it was started.
     gpm: Option<Arc<AtomicBool>>,
     /// The brightness key watcher: whether it acts, and the backlight it
@@ -509,6 +530,10 @@ struct App {
     copied: String,
     /// Bytes for the host terminal (OSC 52), sent with the next frame.
     to_host: Vec<u8>,
+    /// Escape codes that change the console's colours, sent before the
+    /// next frame. The Linux console keeps the old colours on what is
+    /// already on screen, so the whole frame is drawn again after them.
+    palette_codes: Vec<u8>,
     /// The last click in a window: when, where, and how many in a row,
     /// for double and triple clicks.
     last_click: Option<(std::time::Instant, (u16, u16), u8)>,
@@ -597,6 +622,26 @@ impl App {
         self.reload(false);
     }
 
+    /// Load the scheme's console colours into the Linux console (only on
+    /// a real virtual console), or put the console's own back.
+    fn set_console_colors(&mut self) {
+        let codes = if self.on_vt {
+            self.theme.console.setup()
+        } else {
+            Vec::new()
+        };
+        if codes == self.console_colors {
+            return;
+        }
+        if codes.is_empty() {
+            self.palette_codes
+                .extend_from_slice(crate::color::CONSOLE_RESET);
+        }
+        self.palette_codes.extend_from_slice(&codes);
+        crate::host::set_palette_reset(!codes.is_empty());
+        self.console_colors = codes;
+    }
+
     /// Reload the config; `quiet` leaves out the "config reloaded" popup
     /// (the settings menu shows the change itself). Errors always show.
     fn reload(&mut self, quiet: bool) {
@@ -635,6 +680,7 @@ impl App {
         self.menus = MenuConfig::from_config(&config, file, dir, self.depth);
         self.router = Router::new(config.keys);
         self.theme = config.colors.fit(self.depth);
+        self.set_console_colors();
         self.show_top = config.bar.show;
         self.show_bottom = config.desktop.bottom_bar;
         self.borders = Borders::pick(self.info.unicode, self.info.rounded, config.desktop.corners);
@@ -1198,7 +1244,7 @@ impl App {
             Command::Redraw => {
                 // Forget what is on screen, so the next frame paints every
                 // cell.
-                let _ = host.clear();
+                let _ = repaint(host);
                 true
             }
             Command::CopyMode => {
@@ -2013,6 +2059,14 @@ impl App {
     }
 
     fn draw(&mut self, host: &mut HostTerminal) -> Result<()> {
+        if !self.palette_codes.is_empty() {
+            let out = host.backend_mut();
+            out.write_all(&std::mem::take(&mut self.palette_codes))?;
+            out.flush()?;
+            // Cells already on screen keep the old colours on the console:
+            // forget them, so this frame draws every cell again.
+            repaint(host)?;
+        }
         let ws = self.ws();
         let focus = ws.focused();
         let rects = ws.rects(self.area);

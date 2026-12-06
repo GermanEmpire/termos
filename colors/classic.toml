@@ -63,3 +63,14 @@ notification_bar = "cyan"                             # the filled part of the v
 # Copy mode and text selected with the mouse.
 selection = { reverse = true }                        # selected text
 search_match = { fg = "black", bg = "yellow" }        # the search match copy mode's cursor is on
+
+# Console colours: on a bare Linux console termos can load your own RGB
+# values for the 16 base colours into the console, so "blue" above, and
+# in every app, is the blue you choose. termos puts the console's own
+# colours back when it quits; terminal emulators keep their own. Each is
+# "#rrggbb" (or 0-255); leave one out to keep the console's. See
+# colors/magenta.toml for an example.
+# [console]
+# black = "#1a1626"
+# blue = "#5f87ff"
+# bright_white = "#f5f0ff"

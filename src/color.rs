@@ -281,6 +281,84 @@ fn convert_named(named: NamedColor, colors: &Colors, depth: ColorDepth) -> (Colo
     }
 }
 
+// ---------------------------------------------------------------------------
+// Console colours
+
+/// What the 16 base colours (black, red ... bright white) look like on a
+/// bare Linux console: termos loads these RGB values into the console's
+/// own palette, so "blue" in a colour scheme, and in every app, is this
+/// blue. An entry that is not set keeps the console's colour.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ConsoleColors {
+    /// `false`: leave the console's colours alone.
+    pub enable: bool,
+    pub ansi: [Option<Color>; 16],
+}
+
+impl Default for ConsoleColors {
+    fn default() -> Self {
+        Self {
+            enable: true,
+            ansi: [None; 16],
+        }
+    }
+}
+
+/// The palette index a named colour stands for.
+fn named_index(color: Color) -> Option<u8> {
+    Some(match color {
+        Color::Black => 0,
+        Color::Red => 1,
+        Color::Green => 2,
+        Color::Yellow => 3,
+        Color::Blue => 4,
+        Color::Magenta => 5,
+        Color::Cyan => 6,
+        Color::Gray => 7,
+        Color::DarkGray => 8,
+        Color::LightRed => 9,
+        Color::LightGreen => 10,
+        Color::LightYellow => 11,
+        Color::LightBlue => 12,
+        Color::LightMagenta => 13,
+        Color::LightCyan => 14,
+        Color::White => 15,
+        Color::Indexed(i) => i,
+        _ => return None,
+    })
+}
+
+/// The RGB value of a colour from the config (named and numbered colours
+/// as xterm shows them); `None` for "default".
+pub fn rgb_of(color: Color) -> Option<Rgb> {
+    match color {
+        Color::Rgb(r, g, b) => Some(Rgb { r, g, b }),
+        other => named_index(other).map(palette_rgb),
+    }
+}
+
+impl ConsoleColors {
+    /// The escape codes that load these colours into the Linux console
+    /// (`ESC ] R` first, so entries not set go back to the console's
+    /// own); empty when there is nothing to load.
+    pub fn setup(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        if !self.enable || self.ansi.iter().all(Option::is_none) {
+            return out;
+        }
+        out.extend_from_slice(CONSOLE_RESET);
+        for (i, c) in self.ansi.iter().enumerate() {
+            if let Some(c) = c.and_then(rgb_of) {
+                out.extend(format!("\x1b]P{i:X}{:02x}{:02x}{:02x}", c.r, c.g, c.b).bytes());
+            }
+        }
+        out
+    }
+}
+
+/// Puts the Linux console's colours back (to the system's palette).
+pub const CONSOLE_RESET: &[u8] = b"\x1b]R";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -390,5 +468,19 @@ mod tests {
             convert(TermColor::Named(NamedColor::DimGreen), &colors, d),
             (Color::Green, true)
         );
+    }
+
+    #[test]
+    fn console_colours() {
+        let mut c = ConsoleColors::default();
+        assert!(c.setup().is_empty());
+        c.ansi[1] = Some(Color::Rgb(255, 80, 80));
+        c.ansi[12] = Some(Color::LightCyan);
+        assert_eq!(
+            String::from_utf8_lossy(&c.setup()),
+            "\x1b]R\x1b]P1ff5050\x1b]PC00ffff"
+        );
+        c.enable = false;
+        assert!(c.setup().is_empty());
     }
 }

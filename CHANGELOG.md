@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.3.5: console colours
+
+- **Console colours**: on a bare Linux console a colour scheme can now
+  say what the 16 base colours look like. Its `[console]` table gives
+  `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`
+  and `bright_black` ... `bright_white` as `#rrggbb`, and termos loads
+  them into the console, so "blue" in the scheme, and in every app in
+  the windows, is that blue. Only termos's own TTY changes, and the
+  console's colours come back when termos quits. Terminal emulators keep
+  their own colours.
+- `[colors.console]` in config.toml: `enable` (true; false leaves the
+  console's colours alone) and any of the 16, which win over the
+  scheme's.
+- The built-in schemes `blue`, `magenta` and `gray` turn green, yellow, blue,
+  magenta and cyan (normal and light) into their own colour on the
+  console; black, red, gray and white stay the console's.
+- **New scheme `onedark`**: blue highlights; on a bare console all 16
+  colours become the One Dark palette.
+- **New scheme `nord`**: frost highlights; on a bare console all 16
+  colours become the Nord palette.
+- **New schemes `gruvbox`, `dracula`, `catppuccin` and `tokyonight`**:
+  the same for Gruvbox (dark), Dracula, Catppuccin Mocha and Tokyo
+  Night.
+- A copy of a built-in scheme in `colors/` without a `[console]` table
+  (as older termos versions wrote them) gets the built-in scheme's
+  console colours.
+- **Removed schemes `red`, `green`, `yellow` and `cyan`**: termos moves
+  its copies of them to `colors/old/`; a config that names one gets
+  `blue` (`cyan` gets `nord`).
+- Settings menu: *Console (bare TTY)* → *Load the scheme's console
+  colours* (on/off) and *Edit the console colours* of the scheme in use;
+  every scheme in the scheme editor has a *Console colours (TTY)* page to
+  type each colour (`#rrggbb` or 0-255) or remove them.
+- Fixed: *redraw* (Ctrl-a Ctrl-l) and waking the display did not
+  repaint the screen: they waited for the terminal's cursor position,
+  which the key reader took, and gave up after two seconds. termos now
+  also draws the whole screen again after loading console colours, as
+  the console keeps the old colours on what is already there.
+
 ## 0.3.4: bar click actions
 
 - **Click actions on the top bar**: every module has a `click` table

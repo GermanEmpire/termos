@@ -17,6 +17,13 @@ use ratatui::crossterm::{execute, queue};
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Whether the host terminal reports the mouse to termos.
 static MOUSE: AtomicBool = AtomicBool::new(false);
+/// termos loaded console colours: [`restore`] puts the console's back.
+static PALETTE: AtomicBool = AtomicBool::new(false);
+
+/// Say whether termos has loaded console colours.
+pub fn set_palette_reset(loaded: bool) {
+    PALETTE.store(loaded, Ordering::SeqCst);
+}
 
 /// Have the host terminal report mouse clicks, drags, motion and the
 /// wheel (SGR encoding), or stop it, leaving the mouse to the terminal's
@@ -122,6 +129,9 @@ pub fn restore(info: HostInfo) {
         let _ = queue!(out, DisableMouseCapture);
     }
     let _ = queue!(out, ResetColor, DisableBracketedPaste);
+    if PALETTE.swap(false, Ordering::SeqCst) {
+        let _ = out.write_all(crate::color::CONSOLE_RESET);
+    }
     if info.console {
         // The Linux console has no alternate screen, so wipe what termos
         // drew instead of leaving it behind the login prompt.

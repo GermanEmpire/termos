@@ -54,3 +54,22 @@ notification_warning = { fg = "blue", bg = "red", bold = true, reverse = true } 
 notification_bar = { fg = "blue" }                             # the filled part of the volume bar
 selection = { reverse = true }                        # selected text
 search_match = { fg = "white", bg = "blue" }                 # the search match copy mode's cursor is on
+
+# Console colours: on a bare Linux console termos loads these into the
+# console, so green, yellow, blue, magenta and cyan (and their light-
+# versions) all become this scheme's colour, in termos and in every app
+# in the windows. Black, red, gray, white and their light/dark versions
+# keep the console's own. termos puts the console's colours back when it
+# quits; terminal emulators keep their own. Turn it off with
+# `enable = false` under [colors.console] in config.toml.
+[console]
+green = "#3b6fd8"
+yellow = "#3b6fd8"
+blue = "#3b6fd8"
+magenta = "#3b6fd8"
+cyan = "#3b6fd8"
+bright_green = "#7ea6ff"
+bright_yellow = "#7ea6ff"
+bright_blue = "#7ea6ff"
+bright_magenta = "#7ea6ff"
+bright_cyan = "#7ea6ff"

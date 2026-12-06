@@ -466,10 +466,14 @@ custom = []
 [colors]
 # The colour scheme: a file in the colors/ directory next to this file,
 # named here without .toml. termos writes these there on its first run:
-#   "blue", "magenta", "red", "green", "yellow", "cyan", "gray"
-#                  one design in seven colours: a dark screen, grey bars,
+#   "blue", "magenta", "gray"
+#                  one design in three colours: a dark screen, grey bars,
 #                  the colour on the focused frame, workspaces and titles;
 #                  "blue" is the default
+#   "onedark"      blue highlights, and the One Dark palette on a bare TTY
+#   "nord"         frost highlights, and the Nord palette on a bare TTY
+#   "gruvbox", "dracula", "catppuccin" (Mocha), "tokyonight"
+#                  the same for those themes
 #   "classic"      cyan and yellow on blue bars (the default before 0.3.3)
 # To make your own, copy one to colors/<name>.toml, change it, and put
 # its name here. Without the file, termos uses its own copy of the
@@ -485,6 +489,17 @@ scheme = "blue"
 # cyan, gray, dark-gray, light-red ... light-cyan, white, a palette number
 # 0-255, "#rrggbb", or "default" (the terminal's own colour). The entries
 # are listed in colors/classic.toml.
+
+[colors.console]
+# On a bare Linux console termos loads the scheme's console colours (its
+# [console] table: black, red ... bright_white as "#rrggbb") into the
+# console, so the 16 base colours, in termos and in every app, look like
+# that. Only termos's TTY changes, and its colours come back when termos
+# quits; terminal emulators keep their own. false leaves them alone.
+enable = true
+# Any of the 16 can also go here, and wins over the scheme's, e.g.:
+#   blue = "#5f87ff"
+#   black = "#101010"
 
 [launcher]
 # Leave out apps that are not installed, so one list works on every machine.

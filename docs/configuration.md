@@ -81,12 +81,16 @@ scheme = "magenta"          # colors/magenta.toml
 termos writes its schemes there the first time it runs (or when the
 `colors/` directory is missing), and never replaces them:
 
-- `blue` (the default), `magenta`, `red`, `green`, `yellow`, `cyan`,
-  `gray`: one design in seven colours. A dark screen with plain grey
-  bars; the colour is on the focused frame, the workspaces, the mode
-  indicator and menu and popup titles. They use only the 16 named
-  colours, so they look the same on a bare Linux console (where
-  `yellow` is brown).
+- `blue` (the default), `magenta`, `gray`: one design in three colours.
+  A dark screen with plain grey bars; the colour is on the focused
+  frame, the workspaces, the mode indicator and menu and popup titles.
+- `onedark`: blue highlights, and on a bare console all 16 colours
+  set to the One Dark palette.
+- `nord`: frost (light cyan) highlights, and on a bare console all 16
+  colours set to the Nord palette.
+- `gruvbox` (dark, yellow highlights), `dracula` (purple), `catppuccin`
+  (Mocha, pink) and `tokyonight` (purple): the same, with those themes'
+  palettes.
 - `classic`: cyan and yellow on blue bars, the default before 0.3.3.
 
 The schemes before 0.3.3 (`default`, `black-white`, `purple`, `orange`,
@@ -94,7 +98,9 @@ and the old `red`, `green`, `blue`, `yellow`, `cyan`) are gone. termos
 moves its copies of them from `colors/` to `colors/old/` (also ones you
 changed in the settings menu), so you can still copy one back. A config
 that names `default` gets `blue`, `purple` gets `magenta`, `orange` gets
-`red`, and `black-white` gets `classic`.
+`blue`, and `black-white` gets `classic`. The `red`, `green` and
+`yellow` schemes of 0.3.3 to 0.3.4 went in 0.3.5 the same way and give
+`blue`; `cyan` gives `nord`.
 
 To make your own, copy one to `colors/<name>.toml`, change it, and set
 `scheme = "<name>"`. Switching is one line, so you can keep as many as
@@ -120,6 +126,27 @@ or a table with `fg`, `bg`, `bold` and `reverse`. Colours are names
 numbers 0-255, or `#rrggbb`; termos fits them to the terminal, so a bare
 Linux console gets the nearest of its 16 colours.
 [colors/classic.toml](../colors/classic.toml) describes each entry.
+
+### Console colours
+
+On a bare Linux console only 16 colours exist, but what they look like
+can change. A scheme's `[console]` table gives RGB values for them:
+`black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, and
+`bright_black` ... `bright_white` (what `dark-gray`, `light-red` ...
+`white` are in the entries above). termos loads them into the console, so
+the scheme's "blue", and blue in every app in the windows, is that blue.
+Only termos's own TTY changes, and the console's colours come back when
+termos quits. Terminal emulators keep their own colours. The built-in
+schemes `blue`, `magenta` and `gray` set green, yellow, blue, magenta and cyan (and
+their light versions) to the scheme's own colour, and leave black, red,
+gray and white alone; `onedark`, `nord`, `gruvbox`, `dracula`, `catppuccin` and
+`tokyonight` set all 16 to their palettes.
+
+```toml
+[colors.console]
+enable = true        # false: leave the console's colours alone
+blue = "#5f87ff"     # any of the 16 here wins over the scheme's
+```
 [config.example.toml](../config.example.toml) lists every setting with its
 default.
 
@@ -345,7 +372,8 @@ each of its modules sits, the shortcut bar), Layout (layout of new
 workspaces, the master area's share, windows and side), Mouse (on/off,
 wheel lines, TTY pointer speed), Idle and suspend (display off, suspend,
 suspend on battery), Notifications (popups on/off, position) and Console
-(font size), Shortcuts (the prefix, toggle mode, and every command's
+(font size, the scheme's console colours on/off and each of them),
+Shortcuts (the prefix, toggle mode, and every command's
 keys: press a new key, add one, remove one, or back to the default; a
 key another command has is refused; and custom shortcuts, see below), Menus (width and height of all menus at once or of each menu: auto, a share of
 the screen or a number of cells; type your own such as `72` or `45%`),
