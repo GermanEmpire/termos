@@ -129,8 +129,8 @@ pub async fn run(
     let console_config = config.console.clone();
     let config_file = config_path.clone().or_else(Config::default_path);
     let menus = MenuConfig::from_config(&config, config_file, config_dir, depth);
-    let theme = config.colors.fit(depth);
     let on_vt = crate::console::is_virtual_console();
+    let theme = config.colors.fit(depth).for_console(on_vt);
     let (cols, rows) = terminal::size().context("reading the terminal size")?;
 
     let guard = HostGuard::enter(info)?;
@@ -679,7 +679,7 @@ impl App {
         let file = self.config_path.clone().or_else(Config::default_path);
         self.menus = MenuConfig::from_config(&config, file, dir, self.depth);
         self.router = Router::new(config.keys);
-        self.theme = config.colors.fit(self.depth);
+        self.theme = config.colors.fit(self.depth).for_console(self.on_vt);
         self.set_console_colors();
         self.show_top = config.bar.show;
         self.show_bottom = config.desktop.bottom_bar;

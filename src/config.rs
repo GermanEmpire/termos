@@ -1258,6 +1258,19 @@ fn opt_color<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Color>, D::Error>
 
 impl Theme {
     /// Fit every colour to what the host terminal can show.
+    /// On the Linux console bold is no heavier font: it draws the text
+    /// in the bright colour slot instead (black turns dark gray, gray turns
+    /// white). With a scheme's own console colours that puts grey text on
+    /// a light bar, so termos's chrome drops bold there. Apps keep theirs.
+    pub fn for_console(mut self, on_vt: bool) -> Self {
+        if on_vt {
+            for style in self.styles_mut() {
+                style.add_modifier.remove(Modifier::BOLD);
+            }
+        }
+        self
+    }
+
     /// The console colours stay as written: the console takes RGB.
     pub fn fit(mut self, depth: ColorDepth) -> Self {
         for style in self.styles_mut() {
@@ -1758,6 +1771,18 @@ mod tests {
         assert_eq!(theme.border, Style::new().fg(Color::Red));
         assert!(theme.console.ansi[4].is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn no_bold_on_the_console() {
+        let theme = Config::parse("[colors]\nscheme = \"gruvbox\"\n")
+            .unwrap()
+            .colors;
+        assert!(theme.menu_selected.add_modifier.contains(Modifier::BOLD));
+        let tty = theme.clone().for_console(true);
+        assert!(!tty.menu_selected.add_modifier.contains(Modifier::BOLD));
+        assert_eq!(tty.menu_selected.fg, theme.menu_selected.fg);
+        assert_eq!(theme.clone().for_console(false), theme);
     }
 
     #[test]
