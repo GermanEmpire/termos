@@ -622,23 +622,26 @@ impl App {
         self.reload(false);
     }
 
-    /// Load the scheme's console colours into the Linux console (only on
-    /// a real virtual console), or put the console's own back.
+    /// Load the scheme's console colours into the Linux console (on a
+    /// real virtual console) or into the terminal of the login-screen
+    /// session (OSC 4/10/11), or put their own back. Other terminal
+    /// emulators keep their colours.
     fn set_console_colors(&mut self) {
-        let codes = if self.on_vt {
-            self.theme.console.setup()
+        let (codes, reset) = if self.on_vt {
+            (self.theme.console.setup(), crate::color::CONSOLE_RESET)
+        } else if crate::graphical::active() {
+            (self.theme.console.osc_setup(), crate::color::OSC_RESET)
         } else {
-            Vec::new()
+            (Vec::new(), crate::color::CONSOLE_RESET)
         };
         if codes == self.console_colors {
             return;
         }
         if codes.is_empty() {
-            self.palette_codes
-                .extend_from_slice(crate::color::CONSOLE_RESET);
+            self.palette_codes.extend_from_slice(reset);
         }
         self.palette_codes.extend_from_slice(&codes);
-        crate::host::set_palette_reset(!codes.is_empty());
+        crate::host::set_palette_reset((!codes.is_empty()).then_some(reset));
         self.console_colors = codes;
     }
 

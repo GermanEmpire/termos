@@ -155,7 +155,11 @@ fn main() {
             eprintln!("termos: {err:#}");
             config::Config::defaults()
         });
-        let err = graphical::run(&config.graphical, config_path.as_deref());
+        let err = graphical::run(
+            &config.graphical,
+            &config.colors.console,
+            config_path.as_deref(),
+        );
         eprintln!("termos: {err:#}");
         std::process::exit(1);
     }

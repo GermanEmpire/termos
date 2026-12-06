@@ -136,7 +136,9 @@ can change. A scheme's `[console]` table gives RGB values for them:
 `white` are in the entries above). termos loads them into the console, so
 the scheme's "blue", and blue in every app in the windows, is that blue.
 Only termos's own TTY changes, and the console's colours come back when
-termos quits. Terminal emulators keep their own colours. The built-in
+termos quits. Terminal emulators keep their own colours, except in the
+[login screen session](#login-screen-session), where termos loads them
+into the terminal the same way. The built-in
 schemes `blue`, `magenta` and `gray` set green, yellow, blue, magenta and cyan (and
 their light versions) to the scheme's own colour, and leave black, red,
 gray and white alone; `onedark`, `nord`, `gruvbox`, `dracula`, `catppuccin` and
@@ -766,6 +768,10 @@ keyboard_layout = ""        # such as "de"; empty: the system's
   so they win over its config file for this session only.
   `fc-list :spacing=mono family` lists the monospace fonts installed;
   the settings menu (`Ctrl-a s`, Login screen session) offers them.
+- The colour scheme's `[console]` colours are the terminal's colours in
+  this session (see [Console colours](#console-colours)): foot and kitty
+  get them at start, and termos loads them into any terminal with the
+  standard palette codes, again on every scheme change.
 - `compositor` is cage with its options: `-s` keeps `Ctrl-Alt-F1` to
   `F12` switching TTYs, `-d` hides window decorations.
 - `keyboard_layout` empty uses the system layout (on Ubuntu

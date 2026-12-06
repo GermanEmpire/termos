@@ -359,9 +359,65 @@ impl ConsoleColors {
 /// Puts the Linux console's colours back (to the system's palette).
 pub const CONSOLE_RESET: &[u8] = b"\x1b]R";
 
+/// Puts a terminal emulator's own 16 colours, text colour and background
+/// back (OSC 104, 110, 111).
+pub const OSC_RESET: &[u8] = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\";
+
+impl ConsoleColors {
+    /// The colours that are set, as `(index, rgb)`; none when off.
+    pub fn rgbs(&self) -> Vec<(usize, Rgb)> {
+        if !self.enable {
+            return Vec::new();
+        }
+        self.ansi
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| Some((i, c.and_then(rgb_of)?)))
+            .collect()
+    }
+
+    /// The same colours for a terminal emulator, as on the console: OSC 4
+    /// for each of the 16, and black and white (0 and 7) as the
+    /// background and text colour (OSC 11, 10), which is what the console
+    /// shows them as. Empty when there is nothing to load.
+    pub fn osc_setup(&self) -> Vec<u8> {
+        let set = self.rgbs();
+        let mut out = Vec::new();
+        if set.is_empty() {
+            return out;
+        }
+        out.extend_from_slice(OSC_RESET);
+        let spec = |c: &Rgb| format!("rgb:{:02x}/{:02x}/{:02x}", c.r, c.g, c.b);
+        for (i, c) in &set {
+            out.extend(format!("\x1b]4;{i};{}\x1b\\", spec(c)).bytes());
+            match i {
+                0 => out.extend(format!("\x1b]11;{}\x1b\\", spec(c)).bytes()),
+                7 => out.extend(format!("\x1b]10;{}\x1b\\", spec(c)).bytes()),
+                _ => {}
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terminal_palette_codes() {
+        let mut c = ConsoleColors::default();
+        assert!(c.osc_setup().is_empty());
+        c.ansi[0] = Some(Color::Rgb(0x2e, 0x34, 0x40));
+        c.ansi[4] = Some(Color::Rgb(1, 2, 255));
+        let codes = String::from_utf8(c.osc_setup()).unwrap();
+        assert!(codes.starts_with("\x1b]104\x1b\\"), "{codes:?}");
+        assert!(codes.contains("\x1b]4;0;rgb:2e/34/40\x1b\\\x1b]11;rgb:2e/34/40\x1b\\"));
+        assert!(codes.contains("\x1b]4;4;rgb:01/02/ff\x1b\\"));
+        assert!(!codes.contains("]10;"));
+        c.enable = false;
+        assert!(c.osc_setup().is_empty());
+    }
 
     #[test]
     fn detects_depth() {

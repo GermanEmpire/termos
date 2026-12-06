@@ -179,6 +179,11 @@ log in. The session is listed only while cage is installed.
   installed, in that order); `[graphical]` in the config picks one, and
   its font and size (see the [configuration](configuration.md#login-screen-session)).
   In the settings menu, `Ctrl-a s`, Login screen session.
+- The colour scheme colours the whole terminal, as on a TTY: its
+  `[console]` colours become the terminal's 16 colours, background and
+  text colour, and switching schemes (settings menu, `Ctrl-a R`)
+  recolours every window at once. `[colors.console] enable = false`
+  keeps the terminal's own colours.
 - The keyboard layout is the system's, unless `[graphical]
   keyboard_layout` says otherwise.
 - `Ctrl-Alt-F1` to `F12` switch TTYs as on the desktop.

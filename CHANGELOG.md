@@ -16,6 +16,14 @@
   `keyboard_layout` (empty: the system layout, so cage does not fall back
   to US). Settings menu: **Login screen session** with the terminal, the
   font (from the monospace fonts installed) and the size.
+- Colour schemes colour the whole terminal in this session, as on a
+  TTY: the scheme's `[console]` colours become the terminal's 16
+  colours (0 the background, 7 the text), given to foot or kitty at
+  start and loaded with OSC 4/10/11 by termos, so changing the scheme in
+  the settings menu or `Ctrl-a R` recolours every window at once.
+  `[colors.console] enable = false` keeps the terminal's own colours.
+  termos in other terminal emulators leaves their colours alone, as
+  before.
 - Idle suspend works in this session as on a TTY.
 - `termos-service status` says whether the login screen session is ready.
 

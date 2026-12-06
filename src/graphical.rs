@@ -47,7 +47,11 @@ pub const TERMINALS: [&str; 5] = ["foot", "alacritty", "kitty", "wezterm", "xter
 /// Start the session: replace this process with the compositor, which
 /// runs the terminal, which runs `termos --session`. Returns only on an
 /// error.
-pub fn run(config: &GraphicalConfig, config_path: Option<&Path>) -> anyhow::Error {
+pub fn run(
+    config: &GraphicalConfig,
+    colors: &crate::color::ConsoleColors,
+    config_path: Option<&Path>,
+) -> anyhow::Error {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let find = |name: &str| find_in(name, &path);
 
@@ -87,6 +91,7 @@ pub fn run(config: &GraphicalConfig, config_path: Option<&Path>) -> anyhow::Erro
         kind,
         &config.font,
         config.font_size,
+        &palette(colors),
         &inner,
     ));
 
@@ -148,13 +153,25 @@ fn pick_terminal(
     Some((argv, kind))
 }
 
-/// The whole terminal command: the terminal with its font options, then
-/// `inner` the way that terminal takes a program to run.
+/// The colour scheme's `[console]` colours as `(index, "rrggbb")`, for
+/// the terminal to start with (termos loads them again with OSC 4 once it
+/// runs, and on every scheme change).
+fn palette(colors: &crate::color::ConsoleColors) -> Vec<(usize, String)> {
+    colors
+        .rgbs()
+        .into_iter()
+        .map(|(i, c)| (i, format!("{:02x}{:02x}{:02x}", c.r, c.g, c.b)))
+        .collect()
+}
+
+/// The whole terminal command: the terminal with its font and colour
+/// options, then `inner` the way that terminal takes a program to run.
 fn terminal_argv(
     terminal: &[String],
     kind: Option<&str>,
     font: &str,
     size: u8,
+    colors: &[(usize, String)],
     inner: &[String],
 ) -> Vec<String> {
     let mut out = terminal.to_vec();
@@ -170,6 +187,19 @@ fn terminal_argv(
                     family.to_string()
                 };
                 push(&["--font".into(), spec]);
+            }
+            for (i, hex) in colors {
+                let key = if *i < 8 {
+                    format!("regular{i}")
+                } else {
+                    format!("bright{}", i - 8)
+                };
+                push(&["-o".into(), format!("colors.{key}={hex}")]);
+                match i {
+                    0 => push(&["-o".into(), format!("colors.background={hex}")]),
+                    7 => push(&["-o".into(), format!("colors.foreground={hex}")]),
+                    _ => {}
+                }
             }
             push(inner);
         }
@@ -189,6 +219,14 @@ fn terminal_argv(
             }
             if size > 0 {
                 push(&["-o".into(), format!("font_size={size}")]);
+            }
+            for (i, hex) in colors {
+                push(&["-o".into(), format!("color{i}=#{hex}")]);
+                match i {
+                    0 => push(&["-o".into(), format!("background=#{hex}")]),
+                    7 => push(&["-o".into(), format!("foreground=#{hex}")]),
+                    _ => {}
+                }
             }
             push(inner);
         }
@@ -323,6 +361,7 @@ mod tests {
                 TERMINALS.iter().copied().find(|t| *t == name),
                 font,
                 size,
+                &[],
                 &inner,
             )
         };
@@ -368,6 +407,38 @@ mod tests {
         assert_eq!(
             t("st", "", 0),
             s(&["st", "-e", "/usr/bin/termos", "--session"])
+        );
+    }
+
+    #[test]
+    fn foot_and_kitty_start_with_the_scheme_colours() {
+        let inner = s(&["termos"]);
+        let colors = vec![(0, "2e3440".to_string()), (12, "81a1c1".to_string())];
+        assert_eq!(
+            terminal_argv(&s(&["foot"]), Some("foot"), "", 0, &colors, &inner),
+            s(&[
+                "foot",
+                "-o",
+                "colors.regular0=2e3440",
+                "-o",
+                "colors.background=2e3440",
+                "-o",
+                "colors.bright4=81a1c1",
+                "termos"
+            ])
+        );
+        assert_eq!(
+            terminal_argv(&s(&["kitty"]), Some("kitty"), "", 0, &colors, &inner),
+            s(&[
+                "kitty",
+                "-o",
+                "color0=#2e3440",
+                "-o",
+                "background=#2e3440",
+                "-o",
+                "color12=#81a1c1",
+                "termos"
+            ])
         );
     }
 
