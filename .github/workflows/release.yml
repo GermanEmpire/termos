@@ -82,7 +82,7 @@ jobs:
 
       - name: Check the .deb installs
         run: |
-          sudo apt-get install -y "./dist/termos_${VERSION}_amd64.deb"
+          sudo apt-get install -y --no-install-recommends "./dist/termos_${VERSION}_amd64.deb"
           termos --version
           systemd-analyze verify --man=no termos@tty3.service
 
