@@ -87,8 +87,6 @@ termos writes its schemes there the first time it runs (or when the
   indicator and menu and popup titles. They use only the 16 named
   colours, so they look the same on a bare Linux console (where
   `yellow` is brown).
-- `lilac`: the same design in light lilac, with console colours that
-  turn a bare TTY violet.
 - `classic`: cyan and yellow on blue bars, the default before 0.3.3.
 
 The schemes before 0.3.3 (`default`, `black-white`, `purple`, `orange`,
@@ -132,8 +130,10 @@ can change. A scheme's `[console]` table gives RGB values for them:
 `white` are in the entries above). termos loads them into the console, so
 the scheme's "blue", and blue in every app in the windows, is that blue.
 Only termos's own TTY changes, and the console's colours come back when
-termos quits. Terminal emulators keep their own colours. `lilac` has a
-full set; see [colors/lilac.toml](../colors/lilac.toml).
+termos quits. Terminal emulators keep their own colours. The built-in
+schemes except `classic` set green, yellow, blue, magenta and cyan (and
+their light versions) to the scheme's own colour, and leave black, red,
+gray and white alone.
 
 ```toml
 [colors.console]

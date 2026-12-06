@@ -3613,20 +3613,20 @@ mod tests {
         assert_eq!(row(&m, PALETTE_TOGGLE).detail, "on");
         assert_eq!(row(&m, EDIT_PALETTE_LABEL).detail, "of blue");
 
-        // lilac sets all 16, blue none.
-        let m = menu(&c, Page::Scheme("lilac".into()), None);
-        assert_eq!(row(&m, PALETTE_LABEL).detail, "16 of 16 colours set");
-        let m = menu(&c, Page::Scheme("blue".into()), None);
+        // magenta sets 10, classic none.
+        let m = menu(&c, Page::Scheme("magenta".into()), None);
+        assert_eq!(row(&m, PALETTE_LABEL).detail, "10 of 16 colours set");
+        let m = menu(&c, Page::Scheme("classic".into()), None);
         assert!(row(&m, PALETTE_LABEL).detail.starts_with("none"));
-        let m = menu(&c, Page::Palette("blue".into()), None);
+        let m = menu(&c, Page::Palette("classic".into()), None);
         assert!(m.shown().all(|i| i.label != CLEAR_PALETTE_LABEL));
         assert_eq!(
             row(&m, "bright_blue").detail,
             "the console's own (colour 12, \"light-blue\")"
         );
 
-        // Type a colour for blue's blue: the scheme gets a [console] table.
-        let mut m = menu(&c, Page::PaletteColor("blue".into(), "blue"), None);
+        // Type a colour for classic's blue: the scheme gets a [console] table.
+        let mut m = menu(&c, Page::PaletteColor("classic".into(), "blue"), None);
         assert_eq!(m.selected().unwrap().label, "not set");
         for ch in "#5F87FF".chars() {
             m.key(&KeyEvent::from(KeyCode::Char(ch)));
@@ -3638,13 +3638,13 @@ mod tests {
             panic!()
         };
         write_scheme(&c, &scheme, &edits).unwrap();
-        let text = std::fs::read_to_string(dir.join("colors/blue.toml")).unwrap();
+        let text = std::fs::read_to_string(dir.join("colors/classic.toml")).unwrap();
         let patch = crate::config::parse_scheme(&text).unwrap();
         assert_eq!(
             patch.console.blue,
             Some(ratatui::style::Color::Rgb(0x5f, 0x87, 0xff))
         );
-        let m = menu(&c, Page::Palette("blue".into()), None);
+        let m = menu(&c, Page::Palette("classic".into()), None);
         assert_eq!(row(&m, "blue").detail, "#5f87ff  (colour 4, \"blue\")");
 
         // Remove them all again.
@@ -3654,20 +3654,24 @@ mod tests {
             panic!()
         };
         write_scheme(&c, &scheme, &edits).unwrap();
-        assert!(palette_values(&c, "blue").iter().all(|(_, v)| v.is_none()));
+        assert!(
+            palette_values(&c, "classic")
+                .iter()
+                .all(|(_, v)| v.is_none())
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn console_colours_toggle_writes_colors_console() {
         let text = edit_text(
-            "[colors]\nscheme = \"lilac\"\n",
+            "[colors]\nscheme = \"magenta\"\n",
             &[Edit::set("colors.console", "enable", Value::Bool(false))],
         )
         .unwrap();
         let config = Config::parse(&text).unwrap();
         assert!(!config.colors.console.enable);
-        assert_eq!(config.color_settings.scheme.as_deref(), Some("lilac"));
+        assert_eq!(config.color_settings.scheme.as_deref(), Some("magenta"));
     }
 
     #[test]

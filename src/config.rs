@@ -1283,7 +1283,6 @@ pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
     ("blue", include_str!("../colors/blue.toml")),
     ("cyan", include_str!("../colors/cyan.toml")),
     ("gray", include_str!("../colors/gray.toml")),
-    ("lilac", include_str!("../colors/lilac.toml")),
 ];
 
 /// Schemes older termos versions came with, as `(name, start of the
@@ -1670,13 +1669,22 @@ mod tests {
 
     #[test]
     fn console_colours_from_the_scheme_and_colors() {
-        let config = Config::parse("[colors]\nscheme = \"lilac\"\n").unwrap();
-        let c = &config.colors.console;
-        assert!(c.enable && c.ansi.iter().all(Option::is_some));
-        let config = Config::parse("[colors]\nscheme = \"blue\"\n").unwrap();
+        for (name, _) in BUILTIN_SCHEMES.iter().filter(|(n, _)| *n != "classic") {
+            let config = Config::parse(&format!("[colors]\nscheme = \"{name}\"\n")).unwrap();
+            let c = &config.colors.console;
+            // Black, red, gray, white and their light versions stay.
+            for i in [0, 1, 7, 8, 9, 15] {
+                assert_eq!(c.ansi[i], None, "{name} sets {i}");
+            }
+            for i in [2, 3, 4, 5, 6, 10, 11, 12, 13, 14] {
+                assert!(c.ansi[i].is_some(), "{name} leaves {i} out");
+            }
+            assert_eq!(c.ansi[2], c.ansi[4], "{name}");
+        }
+        let config = Config::parse("[colors]\nscheme = \"classic\"\n").unwrap();
         assert!(config.colors.console.ansi.iter().all(Option::is_none));
         let config = Config::parse(
-            "[colors]\nscheme = \"lilac\"\n[colors.console]\nenable = false\nred = \"#ff0000\"\nbright_white = 231\n",
+            "[colors]\nscheme = \"magenta\"\n[colors.console]\nenable = false\nred = \"#ff0000\"\nbright_white = 231\n",
         )
         .unwrap();
         let c = &config.colors.console;

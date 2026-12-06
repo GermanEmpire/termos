@@ -13,9 +13,9 @@
 - `[colors.console]` in config.toml: `enable` (true; false leaves the
   console's colours alone) and any of the 16, which win over the
   scheme's.
-- **New scheme `lilac`**: light lilac frames and highlights; its console
-  colours make grey and black violet, so on a bare console the whole
-  screen turns lilac.
+- The built-in schemes except `classic` turn green, yellow, blue,
+  magenta and cyan (normal and light) into their own colour on the
+  console; black, red, gray and white stay the console's.
 - Settings menu: *Console (bare TTY)* → *Load the scheme's console
   colours* (on/off) and *Edit the console colours* of the scheme in use;
   every scheme in the scheme editor has a *Console colours (TTY)* page to

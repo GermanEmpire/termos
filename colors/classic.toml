@@ -69,7 +69,7 @@ search_match = { fg = "black", bg = "yellow" }        # the search match copy mo
 # in every app, is the blue you choose. termos puts the console's own
 # colours back when it quits; terminal emulators keep their own. Each is
 # "#rrggbb" (or 0-255); leave one out to keep the console's. See
-# colors/lilac.toml for a full set.
+# colors/magenta.toml for an example.
 # [console]
 # black = "#1a1626"
 # blue = "#5f87ff"
