@@ -5,9 +5,10 @@
 # `termos --default-config` prints this file.
 
 [session]
-# The shell new windows run, such as "/usr/bin/zsh". Empty: your $SHELL,
-# except when that is termos itself (termos as your login shell); then
-# /bin/bash, or /bin/sh without bash. Apps in termos see this as $SHELL.
+# The shell new windows run, such as "/usr/bin/zsh". Empty: your login
+# shell (what `chsh` set), whatever started termos; when that is termos
+# itself (termos as your login shell), your $SHELL, else /bin/bash, or
+# /bin/sh without bash. Apps in termos see this as $SHELL.
 shell = ""
 
 [desktop]

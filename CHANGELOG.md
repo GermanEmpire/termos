@@ -25,6 +25,9 @@
   termos in other terminal emulators leaves their colours alone, as
   before.
 - Idle suspend works in this session as on a TTY.
+- Windows open your login shell (what `chsh` set, such as zsh) when
+  `[session] shell` is empty, also where the login screen set `$SHELL`
+  to bash.
 - `termos-service status` says whether the login screen session is ready.
 
 ## 0.3.6: readable bars and menus on the TTY

@@ -172,9 +172,10 @@ unknown modifier `hyper` in `Hyper-q` (use Ctrl, Alt or Shift)
 ```
 
 `[session]` has one setting, `shell`: the shell new windows run, such as
-`"/usr/bin/zsh"`. Left empty it is your `$SHELL`, except when `$SHELL` is
-termos itself (termos as your login shell); then windows run `/bin/bash`,
-or `/bin/sh` where there is no bash.
+`"/usr/bin/zsh"`. Left empty it is your login shell, the one `chsh` sets,
+however termos was started (a login screen may set `$SHELL` to bash).
+When that is termos itself (termos as your login shell), windows run your
+`$SHELL`, else `/bin/bash`, or `/bin/sh` where there is no bash.
 
 ## Layouts
 
