@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.8: icons on the top bar
+
+- **Nerd Font icons** replace the text labels of the top bar's modules
+  (`CPU`, `RAM`, `VOL` ...) where the terminal can show them. Each
+  module's `format` now starts with `{icon}`; the clock and the layout
+  got one too. The battery icon shows the charge and charging, the
+  volume icon its level and mute, the network icon wifi, wired or
+  offline, the temperature icon how hot, the layout icon which layout.
+- `[bar] icons = "auto" | "nerd" | "text"`. `auto` (the default) uses
+  icons only in a terminal on this machine with a Nerd Font installed
+  (`fc-list`), and the old text labels on the Linux console (its fonts
+  can't hold the icons), over SSH and without a Nerd Font, so the bar
+  never shows boxes. `TERMOS_ICONS=nerd|text` overrides it.
+- `icon` and `label` in each module's table set your own icon and text
+  label; `{icon}` also works in `[bar.network] offline` and
+  `[bar.volume] muted`. New `[bar.layout] format` (`{icon} {layout}`).
+- Settings menu: Bars > Top bar icons, and Nerd Font icon / Text label
+  on each module's page.
+- With text labels the bar reads exactly as before. A config that sets
+  its own `format` without `{icon}` keeps its text.
+
 ## 0.3.6: readable bars and menus on the TTY
 
 - On a bare Linux console termos's frames, bars, menus and popups no

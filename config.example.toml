@@ -119,6 +119,21 @@ separator = ""
 # Seconds between two readings of cpu, temp, ram, storage, network,
 # battery, volume and brightness (their keys show the new level at once).
 interval = 2
+# What {icon} in each module's format shows:
+#   "auto"  Nerd Font icons in a terminal on this machine when a Nerd Font
+#           is installed (fc-list), else the text labels. Always text on
+#           the Linux console (its fonts can't hold the icons) and over SSH.
+#   "nerd"  always icons (boxes where the font has none)
+#   "text"  always the text labels: CPU, TEMP, RAM, DISK, NET, BAT, VOL, BRI
+# TERMOS_ICONS=nerd or text in the environment wins over this. To get the
+# icons, install a Nerd Font, such as JetBrainsMono Nerd Font from
+# https://www.nerdfonts.com, into ~/.local/share/fonts and run fc-cache.
+# Each module's table takes `icon` (your own icon instead of termos's) and
+# `label` (your own text label), such as
+#   [bar.cpu]
+#   icon = "\U000F0EE0"   (md-cpu_64_bit; or paste the icon itself)
+#   label = "C"
+icons = "auto"
 
 # Clicks: every module can have a `click` table saying what the left,
 # middle and right buttons and the wheel do on it. Keys: left, middle,
@@ -148,7 +163,7 @@ interval = 2
 #   brightness  wheel: brighter / darker
 # The modules with
 # no options of their own take a table too: [bar.workspaces.click],
-# [bar.mode.click], [bar.layout.click]. For example:
+# [bar.mode.click]. For example:
 #   [bar.clock.click]
 #   left = { command = "calcurse", action = "float" }
 #   middle = { command = ["sh", "-c", "notify-send hi"], action = "run" }
@@ -158,15 +173,23 @@ interval = 2
 #   right = "power"
 
 # In each `format`, {name} is filled in; {{ and }} are a literal brace.
+# {icon} is the module's icon or text label (see `icons` above); where it
+# is empty, the space next to it goes too.
+[bar.layout]
+# {layout}: split, master, grid or monocle (with "monocle 2/3" and
+# "master 2" when it says more). No text label: {icon} is only an icon.
+format = "{icon} {layout}"
+
 [bar.clock]
 # How the clock reads, as in `man strftime`: %H:%M is 24-hour time,
 # %I:%M %p 12-hour, %S seconds, %a %d %b "Thu 03 Dec", %Y-%m-%d
-# "2026-12-03". It uses the system time zone (or $TZ).
-format = "%a %d %b  %H:%M"
+# "2026-12-03". It uses the system time zone (or $TZ). No text label:
+# {icon} is only an icon.
+format = "{icon} %a %d %b  %H:%M"
 
 [bar.cpu]
 # {percent}: all cores together, since the last reading.
-format = "CPU {percent}%"
+format = "{icon} {percent}%"
 # From this percent up the module turns `bar_warning`. 0: never.
 warn = 90
 
@@ -179,7 +202,7 @@ warn = 90
 # the chips.
 sensor = ""
 # {temp}: degrees; {sensor}: the sensor's name, such as "coretemp".
-format = "TEMP {temp}°C"
+format = "{icon} {temp}°C"
 # true: {temp} in Fahrenheit (warn stays in Celsius).
 fahrenheit = false
 # From this many degrees Celsius up the module turns `bar_warning`. 0: never.
@@ -188,14 +211,14 @@ warn = 85
 [bar.ram]
 # {used}, {free}, {total} (such as 3.1G) and {percent} used. Memory the
 # system can free at once (caches) counts as free.
-format = "RAM {used}/{total}"
+format = "{icon} {used}/{total}"
 warn = 90
 
 [bar.storage]
 # The disk holding this path; "~/" is your home directory.
 path = "/"
 # {used}, {free}, {total}, {percent} used and {path}.
-format = "DISK {used}/{total}"
+format = "{icon} {used}/{total}"
 warn = 90
 
 [bar.network]
@@ -203,25 +226,27 @@ warn = 90
 # your internet connection (the default route) goes through.
 interface = ""
 # {interface}, {ip} (its IPv4 address) and {kind} (wifi or wired).
-format = "NET {ip}"
+format = "{icon} {ip}"
 # What it says with no connection, in the `bar_warning` colour. "" hides
 # the module then.
-offline = "NET offline"
+offline = "{icon} offline"
 
 [bar.battery]
 # One battery, such as "BAT0". Empty: all batteries together.
 name = ""
 # {percent} and {status}: "+" charging, "-" on battery, nothing when full.
-format = "BAT {percent}%{status}"
+# termos's own Nerd Font icon shows the charge and charging, so {status}
+# stays empty with it.
+format = "{icon} {percent}%{status}"
 # At or below this percent, on battery, the module turns `bar_warning`.
 warn = 15
 
 [bar.volume]
 # {percent}: the volume of the default output (speakers, headphones).
-format = "VOL {percent}%"
+format = "{icon} {percent}%"
 # The text while it is muted, in the `volume_muted` colour. {percent}
 # works here too.
-muted = "VOL muted"
+muted = "{icon} muted"
 # Percent per press of volume_up / volume_down (see [keys]).
 step = 5
 # volume_up stops here, in percent. Up to 150; over 100 amplifies.
@@ -229,7 +254,7 @@ max = 100
 
 [bar.brightness]
 # {percent}: the screen's brightness. {device}: the backlight's name.
-format = "BRI {percent}%"
+format = "{icon} {percent}%"
 # One backlight from /sys/class/backlight, such as "intel_backlight" or
 # "amdgpu_bl0". Empty: the first firmware, platform or raw one there.
 device = ""

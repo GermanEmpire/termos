@@ -90,6 +90,7 @@ Starting at login:
 Environment:
   TERMOS_COLORS   force the host colour depth: 16, 256 or truecolor
   TERMOS_BORDERS  force window frames: unicode, ascii or rounded
+  TERMOS_ICONS    force the top bar's icons: nerd or text
 ";
 
 fn main() {

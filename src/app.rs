@@ -589,6 +589,7 @@ impl App {
     /// when the bar shows a clock or a system module and it is not ticking
     /// yet.
     fn start_clock(&mut self) {
+        self.status.nerd = self.top_config.icons.nerd(self.info.console || self.on_vt);
         self.status.reset(&self.top_config);
         let ticks =
             self.top_config.ticks() || self.notes.config.watches() || self.idle.config.wanted();
@@ -2084,7 +2085,10 @@ impl App {
         let mode_text = render::mode_label(self.router.mode(), &self.hints.prefix)
             .or_else(|| self.focused_in_copy().then(|| "COPY".to_string()))
             .filter(|_| self.menu.is_none());
-        let layout_text = layout_label(ws);
+        let layout_text =
+            self.top_config
+                .layout
+                .text(ws.arrange(), &layout_label(ws), self.status.nerd);
         let mut cursor = None;
         let mut bar_hits = Vec::new();
         let mut modules: [Vec<Module>; 3] = Default::default();

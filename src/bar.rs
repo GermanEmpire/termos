@@ -9,6 +9,10 @@
 //! drawn left to right in the order written, and a module in no list is
 //! off. Each module has its own table (`[bar.clock]`, `[bar.cpu]` ...)
 //! for its options, such as its text with `{placeholders}`.
+//!
+//! `{icon}` in a module's text is its icon: a Nerd Font glyph where the
+//! terminal can show one, else a short text label (`CPU`, `RAM` ...), so
+//! the bar never shows boxes on the Linux console (see [`Icons`]).
 
 use std::fmt;
 
@@ -98,6 +102,41 @@ impl Module {
         }
     }
 
+    /// Its table in the config file (`bar.<name>`).
+    pub fn table(self) -> &'static str {
+        match self {
+            Module::Workspaces => "bar.workspaces",
+            Module::Mode => "bar.mode",
+            Module::Layout => "bar.layout",
+            Module::Clock => "bar.clock",
+            Module::Cpu => "bar.cpu",
+            Module::Temp => "bar.temp",
+            Module::Ram => "bar.ram",
+            Module::Storage => "bar.storage",
+            Module::Network => "bar.network",
+            Module::Battery => "bar.battery",
+            Module::Volume => "bar.volume",
+            Module::Brightness => "bar.brightness",
+        }
+    }
+
+    /// The text `{icon}` shows without Nerd Font icons when the config
+    /// sets no `label`. `None`: the module has no icon.
+    pub fn text_label(self) -> Option<&'static str> {
+        match self {
+            Module::Workspaces | Module::Mode => None,
+            Module::Layout | Module::Clock => Some(""),
+            Module::Cpu => Some("CPU"),
+            Module::Temp => Some("TEMP"),
+            Module::Ram => Some("RAM"),
+            Module::Storage => Some("DISK"),
+            Module::Network => Some("NET"),
+            Module::Battery => Some("BAT"),
+            Module::Volume => Some("VOL"),
+            Module::Brightness => Some("BRI"),
+        }
+    }
+
     /// Whether the module reads the system, every `interval` seconds.
     pub fn is_system(self) -> bool {
         matches!(
@@ -133,10 +172,12 @@ pub struct BarConfig {
     pub separator: String,
     /// Seconds between two readings of the system modules.
     pub interval: u64,
-    /// `[bar.workspaces]`, `[bar.mode]`, `[bar.layout]`: only `click`.
+    /// What `{icon}` shows: Nerd Font icons, text labels, or `auto`.
+    pub icons: Icons,
+    /// `[bar.workspaces]`, `[bar.mode]`: only `click`.
     pub workspaces: ModuleOptions,
     pub mode: ModuleOptions,
-    pub layout: ModuleOptions,
+    pub layout: LayoutOptions,
     pub clock: ClockOptions,
     pub cpu: CpuOptions,
     pub temp: TempOptions,
@@ -167,9 +208,10 @@ impl Default for BarConfig {
             ],
             separator: String::new(),
             interval: 2,
+            icons: Icons::Auto,
             workspaces: ModuleOptions::default(),
             mode: ModuleOptions::default(),
-            layout: ModuleOptions::default(),
+            layout: LayoutOptions::default(),
             clock: ClockOptions::default(),
             cpu: CpuOptions::default(),
             temp: TempOptions::default(),
@@ -354,12 +396,225 @@ impl Clicks {
     }
 }
 
-/// `[bar.workspaces]`, `[bar.mode]` and `[bar.layout]`: modules with no
-/// options but their clicks.
+/// `[bar.workspaces]` and `[bar.mode]`: modules with no options but
+/// their clicks.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModuleOptions {
     pub click: Clicks,
+}
+
+/// `[bar.layout]`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LayoutOptions {
+    /// `{layout}`: the layout's name (`split`, `master 2`, `monocle 1/3`
+    /// ...); `{icon}`: its icon.
+    #[serde(deserialize_with = "layout_format")]
+    pub format: String,
+    /// The Nerd Font icon instead of termos's (one per layout). Empty:
+    /// termos's.
+    pub icon: String,
+    /// The text `{icon}` shows without Nerd Font icons. Empty: none.
+    pub label: String,
+    /// What clicking or turning the wheel on the module does.
+    pub click: Clicks,
+}
+
+impl Default for LayoutOptions {
+    fn default() -> Self {
+        Self {
+            format: "{icon} {layout}".into(),
+            icon: String::new(),
+            label: String::new(),
+            click: Clicks::default(),
+        }
+    }
+}
+
+impl LayoutOptions {
+    /// The module's text for a workspace with layout `arrange`, which the
+    /// bar calls `name`.
+    pub fn text(&self, arrange: crate::layout::Arrange, name: &str, nerd: bool) -> String {
+        use crate::layout::Arrange;
+        let glyph = match arrange {
+            Arrange::Split => glyph::SPLIT,
+            Arrange::Master => glyph::MASTER,
+            Arrange::Grid => glyph::GRID,
+            Arrange::Monocle => glyph::MONOCLE,
+        };
+        let icon = pick_icon(nerd, &self.icon, &self.label, glyph, "");
+        fill_icon(&self.format, &icon, |_| name.to_string())
+    }
+}
+
+/// What `{icon}` in the bar's modules shows (`[bar] icons`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Icons {
+    /// Nerd Font icons where they can show: not on the Linux console, not
+    /// over SSH, and only with a Nerd Font installed. Else `Text`.
+    #[default]
+    Auto,
+    /// Nerd Font icons, always (a box where the font has none).
+    Nerd,
+    /// The text labels: `CPU`, `RAM`, `VOL` ...
+    Text,
+}
+
+impl Icons {
+    pub const ALL: [Icons; 3] = [Icons::Auto, Icons::Nerd, Icons::Text];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Icons::Auto => "auto",
+            Icons::Nerd => "nerd",
+            Icons::Text => "text",
+        }
+    }
+
+    /// Whether the bar draws Nerd Font icons. `TERMOS_ICONS=nerd` or
+    /// `text` wins over the config, as `TERMOS_BORDERS` does for frames.
+    pub fn nerd(self, console: bool) -> bool {
+        let forced = std::env::var("TERMOS_ICONS").ok();
+        let ssh = ["SSH_CONNECTION", "SSH_TTY"]
+            .iter()
+            .any(|v| std::env::var_os(v).is_some());
+        resolve_icons(self, forced.as_deref(), console, ssh, nerd_font_installed)
+    }
+}
+
+/// Whether Nerd Font icons are drawn. `auto` asks for a Nerd Font (last,
+/// as it runs `fc-list`) only where one could be on screen: a terminal
+/// emulator on this machine. The Linux console's fonts hold 512 glyphs
+/// at most, and over SSH the fonts are on the other end.
+fn resolve_icons(
+    icons: Icons,
+    forced: Option<&str>,
+    console: bool,
+    ssh: bool,
+    installed: impl FnOnce() -> bool,
+) -> bool {
+    match forced {
+        Some("nerd") => return true,
+        Some("text") => return false,
+        _ => {}
+    }
+    match icons {
+        Icons::Nerd => true,
+        Icons::Text => false,
+        Icons::Auto => !console && !ssh && installed(),
+    }
+}
+
+/// Whether fontconfig knows a Nerd Font (`fc-list`), asked once. Terminals
+/// such as foot, kitty or GNOME Terminal take a glyph their own font lacks
+/// from any installed font, so one installed Nerd Font is enough.
+pub fn nerd_font_installed() -> bool {
+    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FOUND.get_or_init(|| run("fc-list", &[":", "family"]).is_some_and(|list| has_nerd_font(&list)))
+}
+
+fn has_nerd_font(fc_list: &str) -> bool {
+    fc_list.lines().any(|l| {
+        let l = l.to_ascii_lowercase();
+        l.contains("nerd font") || l.contains("nerdfont")
+    })
+}
+
+/// The Nerd Font (v3) glyphs termos uses, by their Nerd Fonts names.
+pub mod glyph {
+    /// md-clock_outline
+    pub const CLOCK: &str = "\u{f0150}";
+    /// oct-cpu
+    pub const CPU: &str = "\u{f4bc}";
+    /// md-thermometer_low, md-thermometer, md-thermometer_high
+    pub const TEMP_LOW: &str = "\u{f10c3}";
+    pub const TEMP: &str = "\u{f050f}";
+    pub const TEMP_HIGH: &str = "\u{f10c2}";
+    /// fa-memory (a RAM stick; md-memory looks like the CPU chip)
+    pub const RAM: &str = "\u{efc5}";
+    /// md-harddisk
+    pub const STORAGE: &str = "\u{f02ca}";
+    /// md-wifi, md-ethernet, md-wifi_off
+    pub const WIFI: &str = "\u{f05a9}";
+    pub const WIRED: &str = "\u{f0200}";
+    pub const OFFLINE: &str = "\u{f05aa}";
+    /// md-battery_outline, md-battery_10 ... md-battery_90, md-battery
+    pub const BATTERY: [&str; 11] = [
+        "\u{f008e}",
+        "\u{f007a}",
+        "\u{f007b}",
+        "\u{f007c}",
+        "\u{f007d}",
+        "\u{f007e}",
+        "\u{f007f}",
+        "\u{f0080}",
+        "\u{f0081}",
+        "\u{f0082}",
+        "\u{f0079}",
+    ];
+    /// md-battery_charging_outline, md-battery_charging_10 ... _100
+    pub const CHARGING: [&str; 11] = [
+        "\u{f089f}",
+        "\u{f089c}",
+        "\u{f0086}",
+        "\u{f0087}",
+        "\u{f0088}",
+        "\u{f089d}",
+        "\u{f0089}",
+        "\u{f089e}",
+        "\u{f008a}",
+        "\u{f008b}",
+        "\u{f0085}",
+    ];
+    /// md-volume_off, md-volume_low, md-volume_medium, md-volume_high
+    pub const MUTED: &str = "\u{f0581}";
+    pub const VOLUME: [&str; 3] = ["\u{f057f}", "\u{f0580}", "\u{f057e}"];
+    /// md-brightness_5, md-brightness_6, md-brightness_7
+    pub const BRIGHTNESS: [&str; 3] = ["\u{f00de}", "\u{f00df}", "\u{f00e0}"];
+    /// md-view_split_vertical, md-view_quilt, md-view_grid, md-fullscreen
+    pub const SPLIT: &str = "\u{f0bcc}";
+    pub const MASTER: &str = "\u{f0574}";
+    pub const GRID: &str = "\u{f0570}";
+    pub const MONOCLE: &str = "\u{f0293}";
+
+    /// One of `steps`, by `percent` (0 to 100) spread evenly over them.
+    pub fn level(steps: &[&'static str], percent: u8) -> &'static str {
+        let last = steps.len() - 1;
+        let i = (usize::from(percent.min(100)) * last + 50) / 100;
+        steps[i.min(last)]
+    }
+}
+
+/// What a module's `{icon}` reads: with Nerd Font icons the config's
+/// `icon`, else termos's `glyph`; without, the config's `label`, else
+/// termos's `text`.
+fn pick_icon(nerd: bool, icon: &str, label: &str, glyph: &str, text: &str) -> String {
+    let chosen = match (nerd, icon.is_empty(), label.is_empty()) {
+        (true, false, _) => icon,
+        (true, true, _) => glyph,
+        (false, _, false) => label,
+        (false, _, true) => text,
+    };
+    chosen.to_string()
+}
+
+/// Fill in a template with `{icon}` as `icon` and the other placeholders
+/// from `value`. An empty icon takes one space beside it along, so
+/// `"{icon} 12:00"` is `"12:00"` and not `" 12:00"`.
+pub fn fill_icon(text: &str, icon: &str, value: impl Fn(&str) -> String) -> String {
+    let text = if icon.is_empty() {
+        text.replace("{icon} ", "")
+            .replace(" {icon}", "")
+            .replace("{icon}", "")
+    } else {
+        text.to_string()
+    };
+    fill(&text, |name| match name {
+        "icon" => icon.to_string(),
+        _ => value(name),
+    })
 }
 
 /// A program a default click opens in a floating window, with a word
@@ -493,36 +748,49 @@ pub fn default_about(module: Module, button: Button) -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ClockOptions {
-    /// How the clock reads, in strftime style (`%H:%M`).
+    /// How the clock reads, in strftime style (`%H:%M`), and `{icon}`.
     #[serde(deserialize_with = "clock_format")]
     pub format: String,
+    /// The Nerd Font icon instead of termos's. Empty: termos's.
+    pub icon: String,
+    /// The text `{icon}` shows without Nerd Font icons. Empty: none.
+    pub label: String,
     /// What clicking or turning the wheel on the module does.
     pub click: Clicks,
 }
 
 /// The clock's format when the config does not set one.
-pub const DEFAULT_CLOCK_FORMAT: &str = "%a %d %b  %H:%M";
+pub const DEFAULT_CLOCK_FORMAT: &str = "{icon} %a %d %b  %H:%M";
 
 impl Default for ClockOptions {
     fn default() -> Self {
         Self {
             format: DEFAULT_CLOCK_FORMAT.into(),
+            icon: String::new(),
+            label: String::new(),
             click: Clicks::default(),
         }
     }
 }
 
 impl ClockOptions {
-    /// The clock's text for `now`, in the configured format.
-    pub fn text<Tz: chrono::TimeZone>(&self, now: &chrono::DateTime<Tz>) -> String
+    /// The clock's text for `now`, in the configured format, with
+    /// Nerd Font icons or not.
+    pub fn text<Tz: chrono::TimeZone>(&self, now: &chrono::DateTime<Tz>, nerd: bool) -> String
     where
         Tz::Offset: fmt::Display,
     {
         use fmt::Write;
+        let icon = pick_icon(nerd, &self.icon, &self.label, glyph::CLOCK, "");
+        // `{icon}` goes in before strftime reads the format, with any `%`
+        // in a label doubled so it stays a `%`.
+        let format = fill_icon(&self.format, &icon.replace('%', "%%"), |name| {
+            format!("{{{name}}}")
+        });
         let mut out = String::new();
         // The format was checked when the config was read; an error here
         // just leaves the clock blank.
-        let _ = write!(out, "{}", now.format(&self.format));
+        let _ = write!(out, "{}", now.format(&format));
         out
     }
 }
@@ -547,7 +815,7 @@ macro_rules! format_field {
     ($fn:ident, $($name:literal),+) => {
         fn $fn<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
             let text = String::deserialize(d)?;
-            check_template(&text, &[$($name),+]).map_err(de::Error::custom)?;
+            check_template(&text, &["icon", $($name),+]).map_err(de::Error::custom)?;
             Ok(text)
         }
     };
@@ -561,6 +829,8 @@ format_field!(network_format, "interface", "ip", "kind");
 format_field!(battery_format, "percent", "status");
 format_field!(volume_format, "percent");
 format_field!(brightness_format, "percent", "device");
+format_field!(offline_format, "icon");
+format_field!(layout_format, "layout");
 
 /// `[bar.cpu]`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -569,6 +839,10 @@ pub struct CpuOptions {
     /// `{percent}`: how busy all cores are together.
     #[serde(deserialize_with = "cpu_format")]
     pub format: String,
+    /// The Nerd Font icon instead of termos's. Empty: termos's.
+    pub icon: String,
+    /// The text `{icon}` shows without Nerd Font icons. Empty: `CPU`.
+    pub label: String,
     /// From this percent up the module takes the `bar_warning` colour; 0
     /// never.
     pub warn: u8,
@@ -579,7 +853,9 @@ pub struct CpuOptions {
 impl Default for CpuOptions {
     fn default() -> Self {
         Self {
-            format: "CPU {percent}%".into(),
+            format: "{icon} {percent}%".into(),
+            icon: String::new(),
+            label: String::new(),
             warn: 90,
             click: Clicks::default(),
         }
@@ -599,6 +875,10 @@ pub struct TempOptions {
     /// sensor's name.
     #[serde(deserialize_with = "temp_format")]
     pub format: String,
+    /// The Nerd Font icon instead of termos's. Empty: termos's.
+    pub icon: String,
+    /// The text `{icon}` shows without Nerd Font icons. Empty: `TEMP`.
+    pub label: String,
     /// Show degrees Fahrenheit. `warn` stays in Celsius.
     pub fahrenheit: bool,
     /// From this many degrees Celsius up the module takes the
@@ -612,7 +892,9 @@ impl Default for TempOptions {
     fn default() -> Self {
         Self {
             sensor: String::new(),
-            format: "TEMP {temp}°C".into(),
+            format: "{icon} {temp}°C".into(),
+            icon: String::new(),
+            label: String::new(),
             fahrenheit: false,
             warn: 85,
             click: Clicks::default(),
@@ -627,6 +909,10 @@ pub struct RamOptions {
     /// `{used}`, `{free}`, `{total}`, `{percent}` (used).
     #[serde(deserialize_with = "size_format")]
     pub format: String,
+    /// The Nerd Font icon instead of termos's. Empty: termos's.
+    pub icon: String,
+    /// The text `{icon}` shows without Nerd Font icons. Empty: `RAM`.
+    pub label: String,
     pub warn: u8,
     /// What clicking or turning the wheel on the module does.
     pub click: Clicks,
@@ -635,7 +921,9 @@ pub struct RamOptions {
 impl Default for RamOptions {
     fn default() -> Self {
         Self {
-            format: "RAM {used}/{total}".into(),
+            format: "{icon} {used}/{total}".into(),
+            icon: String::new(),
+            label: String::new(),
             warn: 90,
             click: Clicks::default(),
         }
@@ -651,6 +939,10 @@ pub struct StorageOptions {
     /// `{used}`, `{free}`, `{total}`, `{percent}` (used), `{path}`.
     #[serde(deserialize_with = "storage_format")]
     pub format: String,
+    /// The Nerd Font icon instead of termos's. Empty: termos's.
+    pub icon: String,
+    /// The text `{icon}` shows without Nerd Font icons. Empty: `DISK`.
+    pub label: String,
     pub warn: u8,
     /// What clicking or turning the wheel on the module does.
     pub click: Clicks,
@@ -660,7 +952,9 @@ impl Default for StorageOptions {
     fn default() -> Self {
         Self {
             path: "/".into(),
-            format: "DISK {used}/{total}".into(),
+            format: "{icon} {used}/{total}".into(),
+            icon: String::new(),
+            label: String::new(),
             warn: 90,
             click: Clicks::default(),
         }
@@ -677,8 +971,13 @@ pub struct NetworkOptions {
     /// `{interface}`, `{ip}` (its IPv4 address), `{kind}` (wifi or wired).
     #[serde(deserialize_with = "network_format")]
     pub format: String,
+    /// The Nerd Font icon instead of termos's. Empty: termos's.
+    pub icon: String,
+    /// The text `{icon}` shows without Nerd Font icons. Empty: `NET`.
+    pub label: String,
     /// What the module says with no connection, in the `bar_warning`
-    /// colour. Empty hides the module then.
+    /// colour; `{icon}` works here too. Empty hides the module then.
+    #[serde(deserialize_with = "offline_format")]
     pub offline: String,
     /// What clicking or turning the wheel on the module does.
     pub click: Clicks,
@@ -688,8 +987,10 @@ impl Default for NetworkOptions {
     fn default() -> Self {
         Self {
             interface: String::new(),
-            format: "NET {ip}".into(),
-            offline: "NET offline".into(),
+            format: "{icon} {ip}".into(),
+            icon: String::new(),
+            label: String::new(),
+            offline: "{icon} offline".into(),
             click: Clicks::default(),
         }
     }
@@ -705,6 +1006,10 @@ pub struct BatteryOptions {
     /// when full or not charging.
     #[serde(deserialize_with = "battery_format")]
     pub format: String,
+    /// The Nerd Font icon instead of termos's. Empty: termos's.
+    pub icon: String,
+    /// The text `{icon}` shows without Nerd Font icons. Empty: `BAT`.
+    pub label: String,
     /// At or below this percent, while not charging, the module takes the
     /// `bar_warning` colour; 0 never.
     pub warn: u8,
@@ -716,7 +1021,9 @@ impl Default for BatteryOptions {
     fn default() -> Self {
         Self {
             name: String::new(),
-            format: "BAT {percent}%{status}".into(),
+            format: "{icon} {percent}%{status}".into(),
+            icon: String::new(),
+            label: String::new(),
             warn: 15,
             click: Clicks::default(),
         }
@@ -730,8 +1037,12 @@ pub struct VolumeOptions {
     /// `{percent}`: the default output's volume.
     #[serde(deserialize_with = "volume_format")]
     pub format: String,
+    /// The Nerd Font icon instead of termos's. Empty: termos's.
+    pub icon: String,
+    /// The text `{icon}` shows without Nerd Font icons. Empty: `VOL`.
+    pub label: String,
     /// The text while the output is muted, in the `volume_muted` colour;
-    /// `{percent}` works here too.
+    /// `{percent}` and `{icon}` work here too.
     #[serde(deserialize_with = "volume_format")]
     pub muted: String,
     /// Percent per press of `volume_up` / `volume_down`.
@@ -745,8 +1056,10 @@ pub struct VolumeOptions {
 impl Default for VolumeOptions {
     fn default() -> Self {
         Self {
-            format: "VOL {percent}%".into(),
-            muted: "VOL muted".into(),
+            format: "{icon} {percent}%".into(),
+            icon: String::new(),
+            label: String::new(),
+            muted: "{icon} muted".into(),
             step: 5,
             max: 100,
             click: Clicks::default(),
@@ -762,6 +1075,10 @@ pub struct BrightnessOptions {
     /// name, such as `intel_backlight`.
     #[serde(deserialize_with = "brightness_format")]
     pub format: String,
+    /// The Nerd Font icon instead of termos's. Empty: termos's.
+    pub icon: String,
+    /// The text `{icon}` shows without Nerd Font icons. Empty: `BRI`.
+    pub label: String,
     /// One backlight in `/sys/class/backlight`. Empty: the first of the
     /// firmware, platform and raw ones.
     pub device: String,
@@ -780,7 +1097,9 @@ pub struct BrightnessOptions {
 impl Default for BrightnessOptions {
     fn default() -> Self {
         Self {
-            format: "BRI {percent}%".into(),
+            format: "{icon} {percent}%".into(),
+            icon: String::new(),
+            label: String::new(),
             device: String::new(),
             step: 5,
             min: 1,
@@ -806,6 +1125,25 @@ impl BarConfig {
             Module::Battery => &self.battery.click,
             Module::Volume => &self.volume.click,
             Module::Brightness => &self.brightness.click,
+        }
+    }
+
+    /// A module's `icon` and `label` from the config. `None`: the module
+    /// has no icon.
+    pub fn icon_label<'a>(&'a self, module: Module) -> Option<(&'a str, &'a str)> {
+        let pair = |icon: &'a String, label: &'a String| Some((icon.as_str(), label.as_str()));
+        match module {
+            Module::Workspaces | Module::Mode => None,
+            Module::Layout => pair(&self.layout.icon, &self.layout.label),
+            Module::Clock => pair(&self.clock.icon, &self.clock.label),
+            Module::Cpu => pair(&self.cpu.icon, &self.cpu.label),
+            Module::Temp => pair(&self.temp.icon, &self.temp.label),
+            Module::Ram => pair(&self.ram.icon, &self.ram.label),
+            Module::Storage => pair(&self.storage.icon, &self.storage.label),
+            Module::Network => pair(&self.network.icon, &self.network.label),
+            Module::Battery => pair(&self.battery.icon, &self.battery.label),
+            Module::Volume => pair(&self.volume.icon, &self.volume.label),
+            Module::Brightness => pair(&self.brightness.icon, &self.brightness.label),
         }
     }
 
@@ -1009,6 +1347,9 @@ pub struct Status {
     pub battery: Option<Reading>,
     pub volume: Option<Reading>,
     pub brightness: Option<Reading>,
+    /// Draw Nerd Font icons for `{icon}`, else text labels: `[bar] icons`
+    /// as worked out for this terminal (see [`Icons::nerd`]).
+    pub nerd: bool,
     /// The backlight found last, so it is not looked for again on every
     /// reading.
     backlight: Option<crate::brightness::Backlight>,
@@ -1045,9 +1386,11 @@ impl Status {
     pub fn reset(&mut self, config: &BarConfig) {
         let cpu_last = self.cpu_last;
         let mixer = self.mixer;
+        let nerd = self.nerd;
         *self = Status {
             cpu_last,
             mixer,
+            nerd,
             ..Status::default()
         };
         self.read(config, true);
@@ -1066,7 +1409,7 @@ impl Status {
         let mut changed = set(
             &mut self.clock,
             on(Module::Clock).then(|| Reading {
-                text: config.clock.text(&chrono::Local::now()),
+                text: config.clock.text(&chrono::Local::now(), self.nerd),
                 warn: false,
             }),
         );
@@ -1074,6 +1417,7 @@ impl Status {
             return changed;
         }
         self.since = 0;
+        let nerd = self.nerd;
         let cpu = if on(Module::Cpu) {
             let now = read_cpu();
             let reading = now.map(|(busy, total)| {
@@ -1083,8 +1427,10 @@ impl Status {
                 } else {
                     percent(busy, total)
                 };
+                let c = &config.cpu;
+                let icon = pick_icon(nerd, &c.icon, &c.label, glyph::CPU, "CPU");
                 Reading {
-                    text: fill(&config.cpu.format, |_| p.to_string()),
+                    text: fill_icon(&c.format, &icon, |_| p.to_string()),
                     warn: config.cpu.warn > 0 && p >= config.cpu.warn,
                 }
             });
@@ -1095,7 +1441,7 @@ impl Status {
         };
         changed |= set(&mut self.cpu, cpu);
         let temp = if on(Module::Temp) {
-            self.read_temp(&config.temp)
+            self.read_temp(&config.temp, nerd)
         } else {
             None
         };
@@ -1104,38 +1450,28 @@ impl Status {
             .then(read_memory)
             .flatten()
             .map(|(used, total)| {
-                size_reading(&config.ram.format, config.ram.warn, used, total, "")
+                let r = &config.ram;
+                let icon = pick_icon(nerd, &r.icon, &r.label, glyph::RAM, "RAM");
+                size_reading(&r.format, &icon, r.warn, used, total, "")
             });
         changed |= set(&mut self.ram, ram);
         let storage = on(Module::Storage)
             .then(|| read_storage(&config.storage.path))
             .flatten()
             .map(|(used, total)| {
-                size_reading(
-                    &config.storage.format,
-                    config.storage.warn,
-                    used,
-                    total,
-                    &config.storage.path,
-                )
+                let s = &config.storage;
+                let icon = pick_icon(nerd, &s.icon, &s.label, glyph::STORAGE, "DISK");
+                size_reading(&s.format, &icon, s.warn, used, total, &config.storage.path)
             });
         changed |= set(&mut self.storage, storage);
         let network = on(Module::Network)
-            .then(|| network_reading(&config.network))
+            .then(|| network_reading(&config.network, nerd))
             .flatten();
         changed |= set(&mut self.network, network);
         let battery = on(Module::Battery)
             .then(|| read_battery(&config.battery.name))
             .flatten()
-            .map(|(p, status)| Reading {
-                text: fill(&config.battery.format, |name| match name {
-                    "percent" => p.to_string(),
-                    _ => status.symbol().into(),
-                }),
-                warn: config.battery.warn > 0
-                    && p <= config.battery.warn
-                    && status == Charge::Discharging,
-            });
+            .map(|(p, status)| battery_reading(&config.battery, p, status, nerd));
         changed |= set(&mut self.battery, battery);
         changed |= self.read_volume(config);
         changed |= self.read_brightness(config);
@@ -1145,7 +1481,7 @@ impl Status {
     /// The CPU temperature, from the sensor found last when it still
     /// answers, else from a fresh search. `None` when there is none, such
     /// as in a VM.
-    fn read_temp(&mut self, options: &TempOptions) -> Option<Reading> {
+    fn read_temp(&mut self, options: &TempOptions, nerd: bool) -> Option<Reading> {
         let cached = self
             .temp_sensor
             .take()
@@ -1163,12 +1499,21 @@ impl Status {
         } else {
             celsius
         };
+        let warn = options.warn > 0 && celsius >= i64::from(options.warn);
+        let glyph = if warn {
+            glyph::TEMP_HIGH
+        } else if celsius < 50 {
+            glyph::TEMP_LOW
+        } else {
+            glyph::TEMP
+        };
+        let icon = pick_icon(nerd, &options.icon, &options.label, glyph, "TEMP");
         let reading = Reading {
-            text: fill(&options.format, |name| match name {
+            text: fill_icon(&options.format, &icon, |name| match name {
                 "temp" => shown.to_string(),
                 _ => sensor.name.clone(),
             }),
-            warn: options.warn > 0 && celsius >= i64::from(options.warn),
+            warn,
         };
         self.temp_sensor = Some(sensor);
         Some(reading)
@@ -1178,7 +1523,9 @@ impl Status {
     /// its text changed.
     pub fn read_volume(&mut self, config: &BarConfig) -> bool {
         let volume = if config.show && config.has(Module::Volume) {
-            self.volume_now().map(|v| volume_reading(&config.volume, v))
+            let nerd = self.nerd;
+            self.volume_now()
+                .map(|v| volume_reading(&config.volume, v, nerd))
         } else {
             None
         };
@@ -1255,15 +1602,20 @@ impl Status {
     /// Read the brightness now, such as right after a brightness key.
     /// True when its text changed.
     pub fn read_brightness(&mut self, config: &BarConfig) -> bool {
+        let nerd = self.nerd;
         let reading = if config.show && config.has(Module::Brightness) {
-            self.brightness_level(&config.brightness)
-                .map(|(percent, device)| Reading {
-                    text: fill(&config.brightness.format, |name| match name {
+            let b = &config.brightness;
+            self.brightness_level(b).map(|(percent, device)| {
+                let glyph = glyph::level(&glyph::BRIGHTNESS, percent);
+                let icon = pick_icon(nerd, &b.icon, &b.label, glyph, "BRI");
+                Reading {
+                    text: fill_icon(&b.format, &icon, |name| match name {
                         "percent" => percent.to_string(),
                         _ => device.clone(),
                     }),
                     warn: false,
-                })
+                }
+            })
         } else {
             None
         };
@@ -1311,14 +1663,15 @@ struct Volume {
     muted: bool,
 }
 
-fn volume_reading(options: &VolumeOptions, v: Volume) -> Reading {
-    let format = if v.muted {
-        &options.muted
+fn volume_reading(options: &VolumeOptions, v: Volume, nerd: bool) -> Reading {
+    let (format, glyph) = if v.muted {
+        (&options.muted, glyph::MUTED)
     } else {
-        &options.format
+        (&options.format, glyph::level(&glyph::VOLUME, v.percent))
     };
+    let icon = pick_icon(nerd, &options.icon, &options.label, glyph, "VOL");
     Reading {
-        text: fill(format, |_| v.percent.to_string()),
+        text: fill_icon(format, &icon, |_| v.percent.to_string()),
         // Drawn in the `volume_muted` colour.
         warn: v.muted,
     }
@@ -1461,10 +1814,10 @@ fn set(slot: &mut Option<Reading>, value: Option<Reading>) -> bool {
     changed
 }
 
-fn size_reading(format: &str, warn: u8, used: u64, total: u64, path: &str) -> Reading {
+fn size_reading(format: &str, icon: &str, warn: u8, used: u64, total: u64, path: &str) -> Reading {
     let p = percent(used, total);
     Reading {
-        text: fill(format, |name| match name {
+        text: fill_icon(format, icon, |name| match name {
             "used" => human_size(used),
             "free" => human_size(total.saturating_sub(used)),
             "total" => human_size(total),
@@ -1475,21 +1828,55 @@ fn size_reading(format: &str, warn: u8, used: u64, total: u64, path: &str) -> Re
     }
 }
 
-fn network_reading(options: &NetworkOptions) -> Option<Reading> {
+fn network_reading(options: &NetworkOptions, nerd: bool) -> Option<Reading> {
+    let icon = |glyph| pick_icon(nerd, &options.icon, &options.label, glyph, "NET");
     match read_network(&options.interface) {
-        Some(net) => Some(Reading {
-            text: fill(&options.format, |name| match name {
-                "interface" => net.interface.clone(),
-                "ip" => net.ip.clone(),
-                _ => net.kind.into(),
-            }),
-            warn: false,
-        }),
+        Some(net) => {
+            let glyph = if net.kind == "wifi" {
+                glyph::WIFI
+            } else {
+                glyph::WIRED
+            };
+            Some(Reading {
+                text: fill_icon(&options.format, &icon(glyph), |name| match name {
+                    "interface" => net.interface.clone(),
+                    "ip" => net.ip.clone(),
+                    _ => net.kind.into(),
+                }),
+                warn: false,
+            })
+        }
         None if options.offline.is_empty() => None,
         None => Some(Reading {
-            text: options.offline.clone(),
+            text: fill_icon(&options.offline, &icon(glyph::OFFLINE), |_| String::new()),
             warn: true,
         }),
+    }
+}
+
+/// The battery module's text. With termos's own Nerd Font icon the icon
+/// shows the charge and charging, so `{status}` is left empty.
+fn battery_reading(options: &BatteryOptions, p: u8, status: Charge, nerd: bool) -> Reading {
+    let steps = if status == Charge::Charging {
+        &glyph::CHARGING
+    } else {
+        &glyph::BATTERY
+    };
+    let icon = pick_icon(
+        nerd,
+        &options.icon,
+        &options.label,
+        glyph::level(steps, p),
+        "BAT",
+    );
+    let own_glyph = nerd && options.icon.is_empty();
+    Reading {
+        text: fill_icon(&options.format, &icon, |name| match name {
+            "percent" => p.to_string(),
+            _ if own_glyph => String::new(),
+            _ => status.symbol().into(),
+        }),
+        warn: options.warn > 0 && p <= options.warn && status == Charge::Discharging,
     }
 }
 
@@ -1942,16 +2329,16 @@ mod tests {
             sensor: path.to_str().unwrap().into(),
             ..TempOptions::default()
         };
-        let r = status.read_temp(&options).unwrap();
+        let r = status.read_temp(&options, false).unwrap();
         assert_eq!((r.text.as_str(), r.warn), ("TEMP 51°C", false));
         options.warn = 51;
         options.fahrenheit = true;
         options.format = "{sensor} {temp}F".into();
-        let r = status.read_temp(&options).unwrap();
+        let r = status.read_temp(&options, false).unwrap();
         assert_eq!((r.text.as_str(), r.warn), ("coretemp 124F", true));
         // A sensor that goes away takes the module off the bar.
         fs::remove_file(&path).unwrap();
-        assert_eq!(status.read_temp(&options), None);
+        assert_eq!(status.read_temp(&options, false), None);
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -1982,7 +2369,8 @@ mod tests {
                 Volume {
                     percent: 40,
                     muted: false
-                }
+                },
+                false
             )
             .text,
             "VOL 40%"
@@ -1993,8 +2381,104 @@ mod tests {
                 percent: 40,
                 muted: true,
             },
+            false,
         );
         assert_eq!((muted.text.as_str(), muted.warn), ("VOL muted", true));
+    }
+
+    #[test]
+    fn icons_or_text_labels() {
+        // Text labels read as before icons came.
+        let v = |percent, muted| Volume { percent, muted };
+        let options = VolumeOptions::default();
+        assert_eq!(
+            volume_reading(&options, v(40, false), false).text,
+            "VOL 40%"
+        );
+        assert_eq!(
+            volume_reading(&options, v(40, false), true).text,
+            "\u{f0580} 40%"
+        );
+        assert_eq!(
+            volume_reading(&options, v(90, false), true).text,
+            "\u{f057e} 90%"
+        );
+        assert_eq!(
+            volume_reading(&options, v(40, true), true).text,
+            "\u{f0581} muted"
+        );
+        // The config's own icon and label win.
+        let options = VolumeOptions {
+            icon: "♪".into(),
+            label: "Sound".into(),
+            ..VolumeOptions::default()
+        };
+        assert_eq!(volume_reading(&options, v(5, false), true).text, "♪ 5%");
+        assert_eq!(
+            volume_reading(&options, v(5, false), false).text,
+            "Sound 5%"
+        );
+        // termos's battery icon shows charging, so {status} goes.
+        let b = BatteryOptions::default();
+        assert_eq!(
+            battery_reading(&b, 55, Charge::Charging, false).text,
+            "BAT 55%+"
+        );
+        assert_eq!(
+            battery_reading(&b, 50, Charge::Charging, true).text,
+            "\u{f089d} 50%"
+        );
+        assert_eq!(
+            battery_reading(&b, 100, Charge::Idle, true).text,
+            "\u{f0079} 100%"
+        );
+        assert_eq!(
+            battery_reading(&b, 2, Charge::Discharging, true).text,
+            "\u{f008e} 2%"
+        );
+        let b = BatteryOptions {
+            icon: "B".into(),
+            ..b
+        };
+        assert_eq!(
+            battery_reading(&b, 55, Charge::Charging, true).text,
+            "B 55%+"
+        );
+        // An empty icon takes its space along.
+        assert_eq!(fill_icon("{icon} {x}", "", |_| "1".into()), "1");
+        assert_eq!(fill_icon("{x} {icon}", "", |_| "1".into()), "1");
+        assert_eq!(fill_icon("{icon}{x}", "", |_| "1".into()), "1");
+        assert_eq!(fill_icon("{icon} {x}", "A", |_| "1".into()), "A 1");
+        // The layout module: no text label, an icon per layout.
+        use crate::layout::Arrange;
+        let l = LayoutOptions::default();
+        assert_eq!(l.text(Arrange::Grid, "grid", false), "grid");
+        assert_eq!(l.text(Arrange::Grid, "grid", true), "\u{f0570} grid");
+        assert_eq!(glyph::level(&glyph::BATTERY, 0), glyph::BATTERY[0]);
+        assert_eq!(glyph::level(&glyph::BATTERY, 100), glyph::BATTERY[10]);
+        assert_eq!(glyph::level(&glyph::BATTERY, 200), glyph::BATTERY[10]);
+        assert_eq!(glyph::level(&glyph::VOLUME, 0), glyph::VOLUME[0]);
+    }
+
+    #[test]
+    fn icons_are_worked_out_per_terminal() {
+        let yes = || true;
+        let no = || false;
+        // auto: a terminal on this machine with a Nerd Font installed.
+        assert!(resolve_icons(Icons::Auto, None, false, false, yes));
+        assert!(!resolve_icons(Icons::Auto, None, false, false, no));
+        assert!(!resolve_icons(Icons::Auto, None, true, false, yes));
+        assert!(!resolve_icons(Icons::Auto, None, false, true, yes));
+        // The config's choice, and TERMOS_ICONS over it.
+        assert!(resolve_icons(Icons::Nerd, None, true, true, no));
+        assert!(!resolve_icons(Icons::Text, None, false, false, yes));
+        assert!(!resolve_icons(Icons::Nerd, Some("text"), false, false, yes));
+        assert!(resolve_icons(Icons::Text, Some("nerd"), true, false, no));
+        assert!(has_nerd_font(
+            "DejaVu Sans\nJetBrainsMono Nerd Font,JetBrainsMono NF\n"
+        ));
+        assert!(has_nerd_font("Symbols Nerd Font Mono\n"));
+        assert!(!has_nerd_font("DejaVu Sans Mono\nNoto Color Emoji\n"));
     }
 
     #[test]

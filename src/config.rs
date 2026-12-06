@@ -2101,11 +2101,16 @@ mod tests {
             .and_hms_opt(9, 5, 7)
             .unwrap()
             .and_utc();
-        assert_eq!(config.bar.clock.text(&when), "09:05:07");
-        assert_eq!(
-            crate::bar::ClockOptions::default().text(&when),
-            "Thu 03 Dec  09:05"
-        );
+        assert_eq!(config.bar.clock.text(&when, false), "09:05:07");
+        assert_eq!(config.bar.clock.text(&when, true), "09:05:07");
+        let clock = crate::bar::ClockOptions::default();
+        assert_eq!(clock.text(&when, false), "Thu 03 Dec  09:05");
+        assert_eq!(clock.text(&when, true), "\u{f0150} Thu 03 Dec  09:05");
+        let clock = crate::bar::ClockOptions {
+            label: "100%".into(),
+            ..clock
+        };
+        assert_eq!(clock.text(&when, false), "100% Thu 03 Dec  09:05");
 
         use crate::bar::{Button, ClickAction};
         let config = Config::parse(
