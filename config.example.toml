@@ -5,9 +5,10 @@
 # `termos --default-config` prints this file.
 
 [session]
-# The shell new windows run, such as "/usr/bin/zsh". Empty: your $SHELL,
-# except when that is termos itself (termos as your login shell); then
-# /bin/bash, or /bin/sh without bash. Apps in termos see this as $SHELL.
+# The shell new windows run, such as "/usr/bin/zsh". Empty: your login
+# shell (what `chsh` set), whatever started termos; when that is termos
+# itself (termos as your login shell), your $SHELL, else /bin/bash, or
+# /bin/sh without bash. Apps in termos see this as $SHELL.
 shell = ""
 
 [desktop]
@@ -78,6 +79,29 @@ font = ""
 size = 0
 # Put back the font the console had before when termos quits.
 restore_font = true
+
+[graphical]
+# The termos session on the graphical login screen (GDM, SDDM, LightDM):
+# pick "termos" there instead of Ubuntu or GNOME. It runs termos
+# fullscreen in a terminal emulator inside the cage kiosk compositor;
+# quitting termos goes back to the login screen. Changes here count from
+# the next login.
+# The terminal: "auto" (the first installed of foot, alacritty, kitty,
+# wezterm, xterm), one of those, or another terminal's command line
+# (termos adds `-e termos --session` to it).
+terminal = "auto"
+# The terminal's font family, such as "JetBrains Mono", and size in
+# points. Empty and 0: the terminal's own defaults (`fc-list :spacing=mono
+# family` lists the monospace fonts installed).
+font = ""
+font_size = 0
+# The compositor with its options. cage's -s keeps Ctrl-Alt-F1 to F12
+# working, -d leaves out window decorations.
+compositor = "cage -s -d"
+# The keyboard layout, such as "de" or "us". Empty: the system's (from
+# /etc/default/keyboard, as `sudo dpkg-reconfigure keyboard-configuration`
+# sets it).
+keyboard_layout = ""
 
 [bar]
 # The bar along the top of the screen. false hides it and gives its line

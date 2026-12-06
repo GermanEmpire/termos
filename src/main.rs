@@ -15,6 +15,7 @@ mod config;
 mod console;
 mod copy;
 mod gpm;
+mod graphical;
 mod host;
 mod idle;
 mod input;
@@ -68,6 +69,10 @@ Options:
                       a broken config shows an error and uses the
                       defaults instead of stopping termos. On when
                       termos is started as a login shell.
+      --graphical-session
+                      start termos fullscreen in a terminal inside the
+                      cage compositor: what the login screen's termos
+                      session runs (see [graphical] in the config)
       --check-config  check the config file and exit
       --default-config
                       print the default config (a commented example)
@@ -85,7 +90,9 @@ Starting at login:
   After the normal login prompt (sudo termos-service enable tty3),
   logged in at boot (sudo termos-service enable tty3 --autologin USER),
   as your login shell (chsh -s /usr/bin/termos), or with exec termos in
-  ~/.bash_profile. See the README.
+  ~/.bash_profile. On the graphical login screen (GDM, SDDM, LightDM),
+  pick the termos session (needs cage and a terminal such as foot).
+  See the README.
 
 Environment:
   TERMOS_COLORS   force the host colour depth: 16, 256 or truecolor
@@ -99,6 +106,7 @@ fn main() {
     let mut argv = Vec::new();
     let mut config_path = None;
     let mut check_only = false;
+    let mut graphical = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-c" | "--config" if argv.is_empty() => match args.next() {
@@ -112,6 +120,7 @@ fn main() {
                 config_path = Some(s["--config=".len()..].into());
             }
             "--check-config" => check_only = true,
+            "--graphical-session" if argv.is_empty() => graphical = true,
             "--session" if argv.is_empty() => session = true,
             "--default-config" => {
                 print!("{}", config::EXAMPLE);
@@ -137,6 +146,22 @@ fn main() {
                 argv.extend(args.by_ref());
             }
         }
+    }
+
+    // The login-screen session: start the compositor and terminal that run
+    // termos. A broken config must not lock the user out: use the defaults.
+    if graphical {
+        let config = config::Config::load(config_path.as_deref()).unwrap_or_else(|err| {
+            eprintln!("termos: {err:#}");
+            config::Config::defaults()
+        });
+        let err = graphical::run(
+            &config.graphical,
+            &config.colors.console,
+            config_path.as_deref(),
+        );
+        eprintln!("termos: {err:#}");
+        std::process::exit(1);
     }
 
     // Read the config before taking over the screen, so a mistake in it

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=termos
+Comment=Keyboard-first window manager for terminal apps, fullscreen
+Exec=/usr/bin/termos --graphical-session
+# Listed on the login screen only once the cage compositor is installed.
+TryExec=cage
+Type=Application
+DesktopNames=termos
