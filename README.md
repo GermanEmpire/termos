@@ -143,8 +143,17 @@ sudo termos-service disable tty3                         # back to the plain log
 ```
 
 It never runs as root, and after repeated crashes the login prompt comes
-back, so you are never locked out. Other ways (login shell, shell profile)
-are in [docs/login.md](docs/login.md).
+back, so you are never locked out.
+
+On a desktop, termos can also be a session on the graphical login screen
+(GDM, SDDM, LightDM), next to Ubuntu or GNOME. That one needs two extra
+programs the package doesn't pull in: `sudo apt install cage foot` (or
+`sudo dnf install cage foot`). Then log out and pick **termos** in the
+session list; it runs fullscreen in the terminal. On a TTY you need
+nothing extra.
+
+Other ways (login shell, shell profile) and the details are in
+[docs/login.md](docs/login.md).
 
 ## Documentation
 

@@ -42,6 +42,8 @@ pub struct Config {
     pub layout: crate::layout::LayoutConfig,
     /// `[console]`: the font on a bare Linux TTY.
     pub console: crate::console::ConsoleConfig,
+    /// `[graphical]`: the session on the graphical login screen.
+    pub graphical: crate::graphical::GraphicalConfig,
     /// The bar along the top and its modules.
     pub bar: BarConfig,
     /// `[notifications]`: popups for battery, network, volume, config.

@@ -136,7 +136,9 @@ can change. A scheme's `[console]` table gives RGB values for them:
 `white` are in the entries above). termos loads them into the console, so
 the scheme's "blue", and blue in every app in the windows, is that blue.
 Only termos's own TTY changes, and the console's colours come back when
-termos quits. Terminal emulators keep their own colours. The built-in
+termos quits. Terminal emulators keep their own colours, except in the
+[login screen session](#login-screen-session), where termos loads them
+into the terminal the same way. The built-in
 schemes `blue`, `magenta` and `gray` set green, yellow, blue, magenta and cyan (and
 their light versions) to the scheme's own colour, and leave black, red,
 gray and white alone; `onedark`, `nord`, `gruvbox`, `dracula`, `catppuccin` and
@@ -170,9 +172,10 @@ unknown modifier `hyper` in `Hyper-q` (use Ctrl, Alt or Shift)
 ```
 
 `[session]` has one setting, `shell`: the shell new windows run, such as
-`"/usr/bin/zsh"`. Left empty it is your `$SHELL`, except when `$SHELL` is
-termos itself (termos as your login shell); then windows run `/bin/bash`,
-or `/bin/sh` where there is no bash.
+`"/usr/bin/zsh"`. Left empty it is your login shell, the one `chsh` sets,
+however termos was started (a login screen may set `$SHELL` to bash).
+When that is termos itself (termos as your login shell), windows run your
+`$SHELL`, else `/bin/bash`, or `/bin/sh` where there is no bash.
 
 ## Layouts
 
@@ -794,3 +797,36 @@ own setting instead: on Debian and Ubuntu `sudo dpkg-reconfigure
 console-setup` (or `FONTFACE` and `FONTSIZE` in
 `/etc/default/console-setup`), on Fedora, Arch and other systemd
 distributions `FONT=` in `/etc/vconsole.conf`.
+
+## Login screen session
+
+`[graphical]` sets up the termos session on the graphical login screen
+(see [Starting at login](login.md#4-on-the-graphical-login-screen)):
+
+```toml
+[graphical]
+terminal = "auto"           # foot, alacritty, kitty, wezterm, xterm, or a command
+font = "JetBrains Mono"     # empty: a Nerd Font if installed, else the terminal's default
+font_size = 13              # in points; 0: the terminal's default
+compositor = "cage -s -d"
+keyboard_layout = ""        # such as "de"; empty: the system's
+```
+
+- `terminal = "auto"` takes the first installed of foot, alacritty,
+  kitty, wezterm and xterm. Another terminal's command line works too:
+  termos adds `-e termos --session` to it. Options you give a known
+  terminal (such as `foot -c ~/my-foot.ini`) are kept.
+- `font` and `font_size` are passed to the terminal as its own options,
+  so they win over its config file for this session only.
+  `fc-list :spacing=mono family` lists the monospace fonts installed;
+  the settings menu (`Ctrl-a s`, Login screen session) offers them.
+- The colour scheme's `[console]` colours are the terminal's colours in
+  this session (see [Console colours](#console-colours)): foot and kitty
+  get them at start, and termos loads them into any terminal with the
+  standard palette codes, again on every scheme change.
+- `compositor` is cage with its options: `-s` keeps `Ctrl-Alt-F1` to
+  `F12` switching TTYs, `-d` hides window decorations.
+- `keyboard_layout` empty uses the system layout (on Ubuntu
+  `/etc/default/keyboard`, set by `sudo dpkg-reconfigure
+  keyboard-configuration`); cage would otherwise start with the US layout.
+- Changes count from the next login, not on reload.

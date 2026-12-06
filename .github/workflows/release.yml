@@ -67,12 +67,13 @@ jobs:
         run: |
           cargo build --release --target x86_64-unknown-linux-musl
           name="termos-${VERSION}-x86_64-linux-musl"
-          mkdir -p "$name/systemd" "$name/profile.d" "$name/fish" "$name/docs"
+          mkdir -p "$name/systemd" "$name/profile.d" "$name/fish" "$name/wayland-sessions" "$name/docs"
           install -m755 target/x86_64-unknown-linux-musl/release/termos packaging/termos-service "$name/"
           strip "$name/termos"
           install -m644 packaging/systemd/termos@.service "$name/systemd/"
           install -m644 packaging/profile.d/termos.sh "$name/profile.d/"
           install -m644 packaging/fish/termos.fish "$name/fish/"
+          install -m644 packaging/wayland-sessions/termos.desktop "$name/wayland-sessions/"
           install -m644 README.md CHANGELOG.md LICENSE config.example.toml "$name/"
           install -m644 docs/*.md "$name/docs/"
           file "$name/termos" | grep -q 'static'
@@ -81,7 +82,7 @@ jobs:
 
       - name: Check the .deb installs
         run: |
-          sudo apt-get install -y "./dist/termos_${VERSION}_amd64.deb"
+          sudo apt-get install -y --no-install-recommends "./dist/termos_${VERSION}_amd64.deb"
           termos --version
           systemd-analyze verify --man=no termos@tty3.service
 

@@ -27,11 +27,13 @@ section = "utils"
 priority = "optional"
 depends = "$auto, systemd"
 recommends = "kbd"
+suggests = "cage, foot"
 extended-description = """\
 termos shows each terminal program in its own tiled or floating window, \
 on nine workspaces, with an app launcher and power menu. It runs inside a \
 terminal emulator or on a bare Linux TTY, and can replace the login \
-prompt on a TTY through the termos@.service systemd unit."""
+prompt on a TTY through the termos@.service systemd unit, or be picked as \
+a session on the graphical login screen (with cage)."""
 maintainer-scripts = "packaging/debian/"
 assets = [
     ["target/release/termos", "usr/bin/", "755"],
@@ -39,6 +41,7 @@ assets = [
     ["packaging/systemd/termos@.service", "usr/lib/systemd/system/", "644"],
     ["packaging/profile.d/termos.sh", "etc/profile.d/", "644"],
     ["packaging/fish/termos.fish", "usr/share/fish/vendor_conf.d/", "644"],
+    ["packaging/wayland-sessions/termos.desktop", "usr/share/wayland-sessions/", "644"],
     ["config.example.toml", "usr/share/doc/termos/", "644"],
     ["README.md", "usr/share/doc/termos/", "644"],
     ["CHANGELOG.md", "usr/share/doc/termos/", "644"],
@@ -69,6 +72,7 @@ assets = [
     { source = "packaging/systemd/termos@.service", dest = "/usr/lib/systemd/system/termos@.service", mode = "644" },
     { source = "packaging/profile.d/termos.sh", dest = "/etc/profile.d/termos.sh", mode = "644" },
     { source = "packaging/fish/termos.fish", dest = "/usr/share/fish/vendor_conf.d/termos.fish", mode = "644" },
+    { source = "packaging/wayland-sessions/termos.desktop", dest = "/usr/share/wayland-sessions/termos.desktop", mode = "644" },
     { source = "config.example.toml", dest = "/usr/share/doc/termos/config.example.toml", mode = "644", doc = true },
     { source = "README.md", dest = "/usr/share/doc/termos/README.md", mode = "644", doc = true },
     { source = "CHANGELOG.md", dest = "/usr/share/doc/termos/CHANGELOG.md", mode = "644", doc = true },
@@ -78,3 +82,7 @@ assets = [
 
 [package.metadata.generate-rpm.requires]
 systemd = "*"
+
+[package.metadata.generate-rpm.suggests]
+cage = "*"
+foot = "*"

@@ -241,13 +241,14 @@ pub enum Category {
     Idle,
     Notifications,
     Console,
+    Graphical,
     Keys,
     Menus,
     Apps,
 }
 
 impl Category {
-    pub const ALL: [Category; 10] = [
+    pub const ALL: [Category; 11] = [
         Category::Appearance,
         Category::Bars,
         Category::Layout,
@@ -255,6 +256,7 @@ impl Category {
         Category::Idle,
         Category::Notifications,
         Category::Console,
+        Category::Graphical,
         Category::Keys,
         Category::Menus,
         Category::Apps,
@@ -269,6 +271,7 @@ impl Category {
             Category::Idle => "Idle and suspend",
             Category::Notifications => "Notifications",
             Category::Console => "Console (bare TTY)",
+            Category::Graphical => "Login screen session",
             Category::Menus => "Menus",
             Category::Keys => "Shortcuts",
             Category::Apps => "Launcher apps",
@@ -285,6 +288,7 @@ impl Category {
             Category::Idle => "display off, suspend",
             Category::Notifications => "popups, position",
             Category::Console => "font size, base colours",
+            Category::Graphical => "terminal and font in the termos session",
             Category::Menus => "width and height of each menu",
             Category::Keys => "the prefix and every key after it",
             Category::Apps => "add, change, remove programs",
@@ -470,6 +474,10 @@ pub enum Setting {
     FontSize,
     /// `[bar] icons`.
     BarIcons,
+    /// `[graphical]`: the terminal, its font and size.
+    Terminal,
+    TerminalFont,
+    TerminalFontSize,
     /// A menu's width (`false`) or height (`true`).
     Size(MenuName, bool),
 }
@@ -636,6 +644,9 @@ impl Setting {
             Setting::PopupPosition => Category::Notifications,
             Setting::FontSize => Category::Console,
             Setting::BarIcons => Category::Bars,
+            Setting::Terminal | Setting::TerminalFont | Setting::TerminalFontSize => {
+                Category::Graphical
+            }
             Setting::Size(..) => Category::Menus,
         }
     }
@@ -656,6 +667,9 @@ impl Setting {
             Setting::PopupPosition => "Popup position",
             Setting::FontSize => "Console font size (TTY)",
             Setting::BarIcons => "Top bar icons",
+            Setting::Terminal => "Terminal",
+            Setting::TerminalFont => "Font",
+            Setting::TerminalFontSize => "Font size",
             Setting::Size(m, h) => match (m, h) {
                 (MenuName::All, false) => "All menus: width",
                 (MenuName::All, true) => "All menus: height",
@@ -689,6 +703,9 @@ impl Setting {
             Setting::PopupPosition => ("notifications", "position"),
             Setting::FontSize => ("console", "size"),
             Setting::BarIcons => ("bar", "icons"),
+            Setting::Terminal => ("graphical", "terminal"),
+            Setting::TerminalFont => ("graphical", "font"),
+            Setting::TerminalFontSize => ("graphical", "font_size"),
             Setting::Size(m, h) => (m.table(), if h { "height" } else { "width" }),
         }
     }
@@ -751,6 +768,12 @@ impl Setting {
                 .into(),
             Setting::FontSize => font_size(c.console.size),
             Setting::BarIcons => c.bar.icons.name().into(),
+            Setting::Terminal => c.graphical.terminal.clone(),
+            Setting::TerminalFont => match c.graphical.font.as_str() {
+                "" => TERMINAL_DEFAULT.into(),
+                f => f.into(),
+            },
+            Setting::TerminalFontSize => points(c.graphical.font_size.into()),
             Setting::Size(MenuName::All, h) => {
                 let words: Vec<String> = MenuName::ALL
                     .iter()
@@ -794,6 +817,16 @@ impl Setting {
             Setting::PopupPosition => POSITIONS.iter().map(|(_, n)| s(n)).collect(),
             Setting::FontSize => ints(&[0, 16, 20, 24, 28, 32], |n| font_size(n as u8)),
             Setting::BarIcons => Icons::ALL.iter().map(|i| s(i.name())).collect(),
+            Setting::Terminal => std::iter::once("auto")
+                .chain(crate::graphical::TERMINALS)
+                .map(s)
+                .collect(),
+            Setting::TerminalFont => std::iter::once((TERMINAL_DEFAULT.to_string(), None))
+                .chain(mono_fonts().into_iter().map(|f| s(&f)))
+                .collect(),
+            Setting::TerminalFontSize => {
+                ints(&[0, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32], points)
+            }
             Setting::Size(_, h) => {
                 let cells: &[u16] = if h {
                     &[10, 15, 20, 25, 30, 40]
@@ -811,6 +844,37 @@ impl Setting {
 }
 
 const SAME: &str = "as when plugged in";
+
+const TERMINAL_DEFAULT: &str = "a Nerd Font if installed, else the terminal's default";
+
+fn points(n: i64) -> String {
+    if n == 0 {
+        TERMINAL_DEFAULT.into()
+    } else {
+        format!("{n} pt")
+    }
+}
+
+/// The monospace font families installed, from fontconfig.
+fn mono_fonts() -> Vec<String> {
+    let Ok(out) = std::process::Command::new("fc-list")
+        .args([":spacing=mono", "family"])
+        .stderr(std::process::Stdio::null())
+        .output()
+    else {
+        return Vec::new();
+    };
+    let mut fonts: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        // "DejaVu Sans Mono,DejaVu Sans Mono Book": the first name.
+        .filter_map(|l| l.split(',').next())
+        .map(|f| f.trim().replace("\\-", "-"))
+        .filter(|f| !f.is_empty())
+        .collect();
+    fonts.sort_by_key(|f| f.to_lowercase());
+    fonts.dedup();
+    fonts
+}
 
 fn lines(n: i64) -> String {
     if n == 1 {
@@ -906,6 +970,9 @@ fn rows(cx: &Context) -> Vec<(Category, Row)> {
             ),
         ),
         (C::Console, Row::Palette),
+        (C::Graphical, Row::Choose(Setting::Terminal)),
+        (C::Graphical, Row::Choose(Setting::TerminalFont)),
+        (C::Graphical, Row::Choose(Setting::TerminalFontSize)),
     ];
     for m in std::iter::once(MenuName::All).chain(MenuName::ALL) {
         for h in [false, true] {
@@ -3199,6 +3266,9 @@ mod tests {
             Setting::PopupPosition,
             Setting::FontSize,
             Setting::Corners,
+            Setting::Terminal,
+            Setting::TerminalFont,
+            Setting::TerminalFontSize,
         ] {
             let (table, key) = setting.place();
             for (_, value) in setting.choices(&c) {
@@ -3235,6 +3305,7 @@ mod tests {
                 "Idle and suspend",
                 "Notifications",
                 "Console (bare TTY)",
+                "Login screen session",
                 "Shortcuts",
                 "Menus",
                 "Launcher apps",

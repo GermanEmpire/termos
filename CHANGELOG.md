@@ -18,8 +18,40 @@
   `[bar.volume] muted`. New `[bar.layout] format` (`{icon} {layout}`).
 - Settings menu: Bars > Top bar icons, and Nerd Font icon / Text label
   on each module's page.
+- The login-screen session with no `[graphical] font` set starts its
+  terminal with an installed Nerd Font (a "... Nerd Font Mono" first),
+  so the icons fit their cell.
 - With text labels the bar reads exactly as before. A config that sets
   its own `format` without `{icon}` keeps its text.
+## 0.3.7: termos on the graphical login screen
+
+- **Login screen session**: termos is now a session on the graphical
+  login screen (GDM, SDDM, LightDM), picked like GNOME or Sway. It runs
+  fullscreen in a terminal emulator (foot, alacritty, kitty, wezterm or
+  xterm) inside the cage kiosk compositor; quitting termos goes back to
+  the login screen. The packages install
+  `/usr/share/wayland-sessions/termos.desktop` and only suggest `cage`
+  and `foot` (install them yourself for this session; TTY use needs
+  neither); the session is listed once cage is installed.
+- `termos --graphical-session` starts it (that is what the login screen
+  runs).
+- New `[graphical]` table: `terminal`, `font`, `font_size`, `compositor`,
+  `keyboard_layout` (empty: the system layout, so cage does not fall back
+  to US). Settings menu: **Login screen session** with the terminal, the
+  font (from the monospace fonts installed) and the size.
+- Colour schemes colour the whole terminal in this session, as on a
+  TTY: the scheme's `[console]` colours become the terminal's 16
+  colours (0 the background, 7 the text), given to foot or kitty at
+  start and loaded with OSC 4/10/11 by termos, so changing the scheme in
+  the settings menu or `Ctrl-a R` recolours every window at once.
+  `[colors.console] enable = false` keeps the terminal's own colours.
+  termos in other terminal emulators leaves their colours alone, as
+  before.
+- Idle suspend works in this session as on a TTY.
+- Windows open your login shell (what `chsh` set, such as zsh) when
+  `[session] shell` is empty, also where the login screen set `$SHELL`
+  to bash.
+- `termos-service status` says whether the login screen session is ready.
 
 ## 0.3.6: readable bars and menus on the TTY
 

@@ -2,7 +2,7 @@
 //! putting everything back on exit, on a signal or on a panic.
 
 use std::io::{self, IsTerminal, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use ratatui::crossterm::cursor::{MoveTo, SetCursorStyle, Show};
 use ratatui::crossterm::event::{
@@ -17,12 +17,19 @@ use ratatui::crossterm::{execute, queue};
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Whether the host terminal reports the mouse to termos.
 static MOUSE: AtomicBool = AtomicBool::new(false);
-/// termos loaded console colours: [`restore`] puts the console's back.
-static PALETTE: AtomicBool = AtomicBool::new(false);
+/// termos loaded colours into the console (1) or the terminal emulator
+/// (2): [`restore`] puts its own back.
+static PALETTE: AtomicU8 = AtomicU8::new(0);
 
-/// Say whether termos has loaded console colours.
-pub fn set_palette_reset(loaded: bool) {
-    PALETTE.store(loaded, Ordering::SeqCst);
+/// Say which colours termos has loaded, by the codes that undo it
+/// (`CONSOLE_RESET` or `OSC_RESET`), or `None`.
+pub fn set_palette_reset(reset: Option<&[u8]>) {
+    let n = match reset {
+        None => 0,
+        Some(r) if r == crate::color::CONSOLE_RESET => 1,
+        Some(_) => 2,
+    };
+    PALETTE.store(n, Ordering::SeqCst);
 }
 
 /// Have the host terminal report mouse clicks, drags, motion and the
@@ -129,8 +136,10 @@ pub fn restore(info: HostInfo) {
         let _ = queue!(out, DisableMouseCapture);
     }
     let _ = queue!(out, ResetColor, DisableBracketedPaste);
-    if PALETTE.swap(false, Ordering::SeqCst) {
-        let _ = out.write_all(crate::color::CONSOLE_RESET);
+    match PALETTE.swap(0, Ordering::SeqCst) {
+        1 => drop(out.write_all(crate::color::CONSOLE_RESET)),
+        2 => drop(out.write_all(crate::color::OSC_RESET)),
+        _ => {}
     }
     if info.console {
         // The Linux console has no alternate screen, so wipe what termos
