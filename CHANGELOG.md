@@ -20,6 +20,9 @@
   colours become the One Dark palette.
 - **New scheme `nord`**: frost highlights; on a bare console all 16
   colours become the Nord palette.
+- **New schemes `gruvbox`, `dracula`, `catppuccin` and `tokyonight`**:
+  the same for Gruvbox (dark), Dracula, Catppuccin Mocha and Tokyo
+  Night.
 - A copy of a built-in scheme in `colors/` without a `[console]` table
   (as older termos versions wrote them) gets the built-in scheme's
   console colours.

@@ -88,6 +88,9 @@ termos writes its schemes there the first time it runs (or when the
   set to the One Dark palette.
 - `nord`: frost (light cyan) highlights, and on a bare console all 16
   colours set to the Nord palette.
+- `gruvbox` (dark, yellow highlights), `dracula` (purple), `catppuccin`
+  (Mocha, pink) and `tokyonight` (purple): the same, with those themes'
+  palettes.
 - `classic`: cyan and yellow on blue bars, the default before 0.3.3.
 
 The schemes before 0.3.3 (`default`, `black-white`, `purple`, `orange`,
@@ -136,7 +139,8 @@ Only termos's own TTY changes, and the console's colours come back when
 termos quits. Terminal emulators keep their own colours. The built-in
 schemes `blue`, `magenta` and `gray` set green, yellow, blue, magenta and cyan (and
 their light versions) to the scheme's own colour, and leave black, red,
-gray and white alone; `onedark` and `nord` set all 16 to their palettes.
+gray and white alone; `onedark`, `nord`, `gruvbox`, `dracula`, `catppuccin` and
+`tokyonight` set all 16 to their palettes.
 
 ```toml
 [colors.console]

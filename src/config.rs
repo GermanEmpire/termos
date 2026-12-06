@@ -1281,6 +1281,10 @@ pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
     ("gray", include_str!("../colors/gray.toml")),
     ("onedark", include_str!("../colors/onedark.toml")),
     ("nord", include_str!("../colors/nord.toml")),
+    ("gruvbox", include_str!("../colors/gruvbox.toml")),
+    ("dracula", include_str!("../colors/dracula.toml")),
+    ("catppuccin", include_str!("../colors/catppuccin.toml")),
+    ("tokyonight", include_str!("../colors/tokyonight.toml")),
 ];
 
 /// Schemes older termos versions came with, as `(name, start of the
@@ -1699,7 +1703,7 @@ mod tests {
     fn console_colours_from_the_scheme_and_colors() {
         for (name, _) in BUILTIN_SCHEMES
             .iter()
-            .filter(|(n, _)| !matches!(*n, "classic" | "onedark" | "nord"))
+            .filter(|(n, _)| matches!(*n, "blue" | "magenta" | "gray"))
         {
             let config = Config::parse(&format!("[colors]\nscheme = \"{name}\"\n")).unwrap();
             let c = &config.colors.console;
@@ -1712,7 +1716,14 @@ mod tests {
             }
             assert_eq!(c.ansi[2], c.ansi[4], "{name}");
         }
-        for name in ["onedark", "nord"] {
+        for name in [
+            "onedark",
+            "nord",
+            "gruvbox",
+            "dracula",
+            "catppuccin",
+            "tokyonight",
+        ] {
             let config = Config::parse(&format!("[colors]\nscheme = \"{name}\"\n")).unwrap();
             assert!(
                 config.colors.console.ansi.iter().all(Option::is_some),
