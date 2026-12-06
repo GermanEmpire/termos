@@ -176,9 +176,6 @@ pub fn query_rgb(index: usize, colors: &Colors) -> Rgb {
     if let Some(rgb) = colors[index] {
         return rgb;
     }
-    if let Some(rgb) = queried(index) {
-        return rgb;
-    }
     match index {
         0..=255 => palette_rgb(index as u8),
         i if i == NamedColor::Background as usize => DEFAULT_BG,
@@ -285,45 +282,25 @@ fn convert_named(named: NamedColor, colors: &Colors, depth: ColorDepth) -> (Colo
 }
 
 // ---------------------------------------------------------------------------
-// The terminal palette
+// Console colours
 
-/// The terminal palette a colour scheme gives the windows (and termos's
-/// own chrome): the default text and background colours, the cursor, and
-/// the 16 ANSI colours apps pick by number. An entry that is not set
-/// keeps the host terminal's own colour.
+/// What the 16 base colours (black, red ... bright white) look like on a
+/// bare Linux console: termos loads these RGB values into the console's
+/// own palette, so "blue" in a colour scheme, and in every app, is this
+/// blue. An entry that is not set keeps the console's colour.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TermPalette {
-    /// `false`: apps' colours go to the terminal as they are.
+pub struct ConsoleColors {
+    /// `false`: leave the console's colours alone.
     pub enable: bool,
-    /// On the Linux console, load the 16 colours into the console itself.
-    pub console: bool,
-    pub foreground: Option<Color>,
-    pub background: Option<Color>,
-    pub cursor: Option<Color>,
     pub ansi: [Option<Color>; 16],
 }
 
-impl Default for TermPalette {
+impl Default for ConsoleColors {
     fn default() -> Self {
         Self {
             enable: true,
-            console: true,
-            foreground: None,
-            background: None,
-            cursor: None,
             ansi: [None; 16],
         }
-    }
-}
-
-impl TermPalette {
-    /// Anything to do: enabled, with at least one colour set.
-    pub fn is_set(&self) -> bool {
-        self.enable
-            && (self.foreground.is_some()
-                || self.background.is_some()
-                || self.cursor.is_some()
-                || self.ansi.iter().any(Option::is_some))
     }
 }
 
@@ -360,173 +337,27 @@ pub fn rgb_of(color: Color) -> Option<Rgb> {
     }
 }
 
-/// How a palette is put on screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PaletteMode {
-    /// No palette: colours pass through.
-    Off,
-    /// termos swaps the colours itself as it draws each frame.
-    Draw,
-    /// The Linux console: its own 16 colours are loaded with `ESC ] P`.
-    Console,
-}
-
-/// A palette fitted to the host, ready to draw with.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PaletteMap {
-    pub mode: PaletteMode,
-    foreground: Option<Color>,
-    background: Option<Color>,
-    ansi: [Option<Color>; 16],
-    /// What the palette says, for answering colour queries.
-    query: Query,
-    /// The escape codes that set the host's palette and cursor colour.
-    setup: Vec<u8>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-struct Query {
-    foreground: Option<Rgb>,
-    background: Option<Rgb>,
-    cursor: Option<Rgb>,
-    ansi: [Option<Rgb>; 16],
-}
-
-impl PaletteMap {
-    pub fn off() -> Self {
-        Self {
-            mode: PaletteMode::Off,
-            foreground: None,
-            background: None,
-            ansi: [None; 16],
-            query: Query::default(),
-            setup: Vec::new(),
+impl ConsoleColors {
+    /// The escape codes that load these colours into the Linux console
+    /// (`ESC ] R` first, so entries not set go back to the console's
+    /// own); empty when there is nothing to load.
+    pub fn setup(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        if !self.enable || self.ansi.iter().all(Option::is_none) {
+            return out;
         }
-    }
-
-    /// Fit `palette` to the host. `on_vt`: termos runs on a Linux virtual
-    /// console, which can take a palette of its own. A 16-colour terminal
-    /// that is not the console keeps its own colours: fitting a palette
-    /// to the same 16 colours would only swap some of them about.
-    pub fn new(palette: &TermPalette, depth: ColorDepth, on_vt: bool) -> Self {
-        if !palette.is_set() {
-            return Self::off();
-        }
-        let mode = if on_vt {
-            if !palette.console {
-                return Self::off();
+        out.extend_from_slice(CONSOLE_RESET);
+        for (i, c) in self.ansi.iter().enumerate() {
+            if let Some(c) = c.and_then(rgb_of) {
+                out.extend(format!("\x1b]P{i:X}{:02x}{:02x}{:02x}", c.r, c.g, c.b).bytes());
             }
-            PaletteMode::Console
-        } else if depth == ColorDepth::Ansi16 {
-            return Self::off();
-        } else {
-            PaletteMode::Draw
-        };
-        let ansi_rgb = palette.ansi.map(|c| c.and_then(rgb_of));
-        let mut query = Query {
-            foreground: palette.foreground.and_then(rgb_of),
-            background: palette.background.and_then(rgb_of),
-            cursor: palette.cursor.and_then(rgb_of),
-            ansi: ansi_rgb,
-        };
-        let mut setup = Vec::new();
-        let mut map = Self::off();
-        map.mode = mode;
-        match mode {
-            PaletteMode::Console => {
-                // The console's default colours are its colours 7 on 0,
-                // so the text and background follow white and black.
-                query.foreground = ansi_rgb[7].or(Some(palette_rgb(7)));
-                query.background = ansi_rgb[0].or(Some(palette_rgb(0)));
-                query.cursor = None;
-                setup.extend_from_slice(b"\x1b]R");
-                for (i, rgb) in ansi_rgb.iter().enumerate() {
-                    if let Some(c) = rgb {
-                        setup.extend(
-                            format!("\x1b]P{i:X}{:02x}{:02x}{:02x}", c.r, c.g, c.b).bytes(),
-                        );
-                    }
-                }
-            }
-            PaletteMode::Draw => {
-                let fit = |c: Option<Color>| c.map(|c| self::fit(c, depth));
-                map.foreground = fit(palette.foreground);
-                map.background = fit(palette.background);
-                map.ansi = palette.ansi.map(fit);
-                if let Some(c) = query.cursor {
-                    setup.extend(format!("\x1b]12;#{:02x}{:02x}{:02x}\x07", c.r, c.g, c.b).bytes());
-                }
-            }
-            PaletteMode::Off => {}
         }
-        map.query = query;
-        map.setup = setup;
-        map
-    }
-
-    /// The escape codes that set the host up for this palette.
-    pub fn setup(&self) -> &[u8] {
-        &self.setup
-    }
-
-    /// The escape codes that undo [`setup`](Self::setup).
-    pub fn teardown(&self) -> &'static [u8] {
-        match self.mode {
-            PaletteMode::Console => b"\x1b]R",
-            PaletteMode::Draw if self.query.cursor.is_some() => b"\x1b]112\x07",
-            _ => b"",
-        }
-    }
-
-    /// Swap one colour of a drawn frame for the palette's.
-    fn swap(&self, color: Color, default: Option<Color>) -> Color {
-        match color {
-            Color::Reset => default.unwrap_or(Color::Reset),
-            Color::Indexed(i) if i >= 16 => color,
-            other => named_index(other)
-                .and_then(|i| self.ansi[i as usize])
-                .unwrap_or(other),
-        }
-    }
-
-    /// Put the palette's colours into a drawn frame: the terminal's
-    /// default colours and the 16 ANSI colours become the palette's.
-    pub fn apply(&self, buf: &mut ratatui::buffer::Buffer) {
-        if self.mode != PaletteMode::Draw {
-            return;
-        }
-        for cell in buf.content.iter_mut() {
-            cell.fg = self.swap(cell.fg, self.foreground);
-            cell.bg = self.swap(cell.bg, self.background);
-        }
-    }
-
-    /// Answer colour queries (OSC 4/10/11/12) with this palette.
-    pub fn publish(&self) {
-        if let Ok(mut q) = QUERY.write() {
-            *q = self.query;
-        }
+        out
     }
 }
 
-/// The palette colour queries are answered with.
-static QUERY: std::sync::RwLock<Query> = std::sync::RwLock::new(Query {
-    foreground: None,
-    background: None,
-    cursor: None,
-    ansi: [None; 16],
-});
-
-fn queried(index: usize) -> Option<Rgb> {
-    let q = QUERY.read().ok()?;
-    match index {
-        0..=15 => q.ansi[index],
-        i if i == NamedColor::Foreground as usize => q.foreground,
-        i if i == NamedColor::Background as usize => q.background,
-        i if i == NamedColor::Cursor as usize => q.cursor.or(q.foreground),
-        _ => None,
-    }
-}
+/// Puts the Linux console's colours back (to the system's palette).
+pub const CONSOLE_RESET: &[u8] = b"\x1b]R";
 
 #[cfg(test)]
 mod tests {
@@ -639,95 +470,17 @@ mod tests {
         );
     }
 
-    fn palette() -> TermPalette {
-        let mut p = TermPalette {
-            foreground: Some(Color::Rgb(200, 200, 200)),
-            background: Some(Color::Rgb(10, 10, 30)),
-            cursor: Some(Color::Rgb(0, 128, 255)),
-            ..TermPalette::default()
-        };
-        p.ansi[1] = Some(Color::Rgb(255, 80, 80));
-        p.ansi[12] = Some(Color::LightCyan);
-        p
-    }
-
     #[test]
-    fn palette_swaps_colours_as_it_draws() {
-        use ratatui::buffer::Buffer;
-        use ratatui::layout::Rect;
-        let map = PaletteMap::new(&palette(), ColorDepth::TrueColor, false);
-        assert_eq!(map.mode, PaletteMode::Draw);
-        assert_eq!(map.setup(), b"\x1b]12;#0080ff\x07");
-        assert_eq!(map.teardown(), b"\x1b]112\x07");
-        let mut buf = Buffer::empty(Rect::new(0, 0, 5, 1));
-        let colours = [
-            (Color::Reset, Color::Reset),
-            (Color::Red, Color::Indexed(1)),
-            (Color::LightBlue, Color::Green),
-            (Color::Indexed(100), Color::Rgb(1, 2, 3)),
-            (Color::Indexed(12), Color::Blue),
-        ];
-        for (i, (fg, bg)) in colours.iter().enumerate() {
-            buf[(i as u16, 0)].set_fg(*fg).set_bg(*bg);
-        }
-        map.apply(&mut buf);
-        let got: Vec<_> = (0..5).map(|x| (buf[(x, 0)].fg, buf[(x, 0)].bg)).collect();
+    fn console_colours() {
+        let mut c = ConsoleColors::default();
+        assert!(c.setup().is_empty());
+        c.ansi[1] = Some(Color::Rgb(255, 80, 80));
+        c.ansi[12] = Some(Color::LightCyan);
         assert_eq!(
-            got,
-            [
-                (Color::Rgb(200, 200, 200), Color::Rgb(10, 10, 30)),
-                (Color::Rgb(255, 80, 80), Color::Rgb(255, 80, 80)),
-                (Color::LightCyan, Color::Green),
-                (Color::Indexed(100), Color::Rgb(1, 2, 3)),
-                (Color::LightCyan, Color::Blue),
-            ]
-        );
-        // 256 colours: the palette is fitted.
-        let map = PaletteMap::new(&palette(), ColorDepth::Ansi256, false);
-        let mut buf = Buffer::empty(Rect::new(0, 0, 1, 1));
-        buf[(0, 0)].set_fg(Color::Red);
-        map.apply(&mut buf);
-        assert!(matches!(buf[(0, 0)].fg, Color::Indexed(i) if i >= 16));
-    }
-
-    #[test]
-    fn palette_off_and_on_the_console() {
-        // A 16-colour emulator, or the palette turned off: nothing.
-        assert_eq!(
-            PaletteMap::new(&palette(), ColorDepth::Ansi16, false).mode,
-            PaletteMode::Off
-        );
-        let off = TermPalette {
-            enable: false,
-            ..palette()
-        };
-        assert_eq!(
-            PaletteMap::new(&off, ColorDepth::TrueColor, false).mode,
-            PaletteMode::Off
-        );
-        assert_eq!(
-            PaletteMap::new(&TermPalette::default(), ColorDepth::TrueColor, false).mode,
-            PaletteMode::Off
-        );
-        // The console: its own colours are loaded, frames are left alone.
-        let map = PaletteMap::new(&palette(), ColorDepth::Ansi16, true);
-        assert_eq!(map.mode, PaletteMode::Console);
-        assert_eq!(
-            String::from_utf8_lossy(map.setup()),
+            String::from_utf8_lossy(&c.setup()),
             "\x1b]R\x1b]P1ff5050\x1b]PC00ffff"
         );
-        assert_eq!(map.teardown(), b"\x1b]R");
-        let mut buf = ratatui::buffer::Buffer::empty(ratatui::layout::Rect::new(0, 0, 1, 1));
-        buf[(0, 0)].set_fg(Color::Red);
-        map.apply(&mut buf);
-        assert_eq!(buf[(0, 0)].fg, Color::Red);
-        let no_console = TermPalette {
-            console: false,
-            ..palette()
-        };
-        assert_eq!(
-            PaletteMap::new(&no_console, ColorDepth::Ansi16, true).mode,
-            PaletteMode::Off
-        );
+        c.enable = false;
+        assert!(c.setup().is_empty());
     }
 }

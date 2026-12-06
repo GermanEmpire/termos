@@ -993,8 +993,9 @@ macro_rules! theme_entries {
         #[derive(Debug, Clone, PartialEq)]
         pub struct Theme {
             $(pub $name: Style,)*
-            /// `[palette]`: the colours apps inside the windows get.
-            pub palette: color::TermPalette,
+            /// `[console]`: what the 16 base colours look like on a
+            /// bare Linux console.
+            pub console: color::ConsoleColors,
         }
 
         /// Colour entries as a colour scheme file or `[colors]` writes
@@ -1008,9 +1009,9 @@ macro_rules! theme_entries {
                 #[serde(deserialize_with = "opt_style")]
                 pub $name: Option<Style>,
             )*
-            /// `[palette]` in a scheme file, `[colors.palette]` in the
+            /// `[console]` in a scheme file, `[colors.console]` in the
             /// config.
-            pub palette: PalettePatch,
+            pub console: ConsolePatch,
         }
 
         impl ThemePatch {
@@ -1021,7 +1022,7 @@ macro_rules! theme_entries {
                         theme.$name = style;
                     }
                 )*
-                self.palette.apply_to(&mut theme.palette);
+                self.console.apply_to(&mut theme.console);
             }
         }
 
@@ -1148,26 +1149,18 @@ impl Default for Theme {
             notification_bar: Style::new().fg(Color::Cyan),
             selection: Style::new().add_modifier(Modifier::REVERSED),
             search_match: Style::new().fg(Color::Black).bg(Color::Yellow),
-            palette: color::TermPalette::default(),
+            console: color::ConsoleColors::default(),
         }
     }
 }
 
-/// The terminal palette as a scheme file's `[palette]` or the config's
-/// `[colors.palette]` writes it: each entry optional.
+/// The console colours as a scheme file's `[console]` or the config's
+/// `[colors.console]` writes them: each entry optional.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct PalettePatch {
-    /// `false`: apps' colours pass through to the terminal as they are.
+pub struct ConsolePatch {
+    /// `false`: leave the console's colours alone.
     pub enable: Option<bool>,
-    /// On the Linux console, load the 16 colours into the console.
-    pub console: Option<bool>,
-    #[serde(deserialize_with = "opt_color")]
-    pub foreground: Option<Color>,
-    #[serde(deserialize_with = "opt_color")]
-    pub background: Option<Color>,
-    #[serde(deserialize_with = "opt_color")]
-    pub cursor: Option<Color>,
     #[serde(deserialize_with = "opt_color")]
     pub black: Option<Color>,
     #[serde(deserialize_with = "opt_color")]
@@ -1202,12 +1195,9 @@ pub struct PalettePatch {
     pub bright_white: Option<Color>,
 }
 
-/// The palette's colour entries, by name: foreground, background,
-/// cursor, then the 16 in [`color::ANSI_NAMES`] order.
-pub const PALETTE_ENTRIES: [&str; 19] = [
-    "foreground",
-    "background",
-    "cursor",
+/// The base colours' names, in palette order (0-15), as `[console]`
+/// writes them.
+pub const CONSOLE_ENTRIES: [&str; 16] = [
     "black",
     "red",
     "green",
@@ -1226,8 +1216,8 @@ pub const PALETTE_ENTRIES: [&str; 19] = [
     "bright_white",
 ];
 
-impl PalettePatch {
-    /// The 16 ANSI colours, in order.
+impl ConsolePatch {
+    /// The 16 colours, in order.
     fn ansi(&self) -> [Option<Color>; 16] {
         [
             self.black,
@@ -1249,24 +1239,12 @@ impl PalettePatch {
         ]
     }
 
-    /// Put every entry this sets into `palette`.
-    pub fn apply_to(&self, palette: &mut color::TermPalette) {
+    /// Put every entry this sets into `colors`.
+    pub fn apply_to(&self, colors: &mut color::ConsoleColors) {
         if let Some(on) = self.enable {
-            palette.enable = on;
+            colors.enable = on;
         }
-        if let Some(on) = self.console {
-            palette.console = on;
-        }
-        for (to, from) in [
-            (&mut palette.foreground, self.foreground),
-            (&mut palette.background, self.background),
-            (&mut palette.cursor, self.cursor),
-        ] {
-            if from.is_some() {
-                *to = from;
-            }
-        }
-        for (to, from) in palette.ansi.iter_mut().zip(self.ansi()) {
+        for (to, from) in colors.ansi.iter_mut().zip(self.ansi()) {
             if from.is_some() {
                 *to = from;
             }
@@ -1280,7 +1258,7 @@ fn opt_color<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Color>, D::Error>
 
 impl Theme {
     /// Fit every colour to what the host terminal can show.
-    /// The palette stays as written: [`color::PaletteMap`] fits it.
+    /// The console colours stay as written: the console takes RGB.
     pub fn fit(mut self, depth: ColorDepth) -> Self {
         for style in self.styles_mut() {
             style.fg = style.fg.map(|c| color::fit(c, depth));
@@ -1613,7 +1591,7 @@ mod tests {
             Some(DEFAULT_SCHEME)
         );
         config.color_settings.scheme = None;
-        config.color_settings.palette = PalettePatch::default();
+        config.color_settings.console = ConsolePatch::default();
         assert_eq!(config, Config::defaults());
     }
 
@@ -1691,35 +1669,22 @@ mod tests {
     }
 
     #[test]
-    fn builtin_palettes() {
-        for (name, _) in BUILTIN_SCHEMES {
-            let config = Config::parse(&format!("[colors]\nscheme = \"{name}\"\n")).unwrap();
-            let p = &config.colors.palette;
-            assert!(p.enable && p.console, "{name}");
-            if *name == "classic" {
-                assert!(!p.is_set(), "classic has no palette");
-            } else {
-                assert!(p.foreground.is_some() && p.background.is_some(), "{name}");
-                assert!(p.ansi.iter().all(Option::is_some), "{name}");
-            }
-        }
-    }
-
-    #[test]
-    fn colors_palette_wins_over_the_scheme() {
+    fn console_colours_from_the_scheme_and_colors() {
+        let config = Config::parse("[colors]\nscheme = \"lilac\"\n").unwrap();
+        let c = &config.colors.console;
+        assert!(c.enable && c.ansi.iter().all(Option::is_some));
+        let config = Config::parse("[colors]\nscheme = \"blue\"\n").unwrap();
+        assert!(config.colors.console.ansi.iter().all(Option::is_none));
         let config = Config::parse(
-            "[colors]\nscheme = \"gray\"\n[colors.palette]\nenable = false\nred = \"#ff0000\"\nbright_white = 231\n",
+            "[colors]\nscheme = \"lilac\"\n[colors.console]\nenable = false\nred = \"#ff0000\"\nbright_white = 231\n",
         )
         .unwrap();
-        let p = &config.colors.palette;
-        assert!(!p.enable);
-        assert!(p.console);
-        assert_eq!(p.ansi[1], Some(Color::Rgb(255, 0, 0)));
-        assert_eq!(p.ansi[15], Some(Color::Indexed(231)));
-        // The rest stays the scheme's.
-        assert_eq!(p.ansi[2], Some(Color::Rgb(0x98, 0xd0, 0x7a)));
-        assert!(Config::parse("[colors.palette]\nmauve = \"#ff0000\"\n").is_err());
-        assert!(Config::parse("[colors.palette]\nred = \"#ff00\"\n").is_err());
+        let c = &config.colors.console;
+        assert!(!c.enable);
+        assert_eq!(c.ansi[1], Some(Color::Rgb(255, 0, 0)));
+        assert_eq!(c.ansi[15], Some(Color::Indexed(231)));
+        assert!(Config::parse("[colors.console]\nmauve = \"#ff0000\"\n").is_err());
+        assert!(Config::parse("[colors.console]\nred = \"#ff00\"\n").is_err());
     }
 
     #[test]

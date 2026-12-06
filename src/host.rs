@@ -17,15 +17,12 @@ use ratatui::crossterm::{execute, queue};
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Whether the host terminal reports the mouse to termos.
 static MOUSE: AtomicBool = AtomicBool::new(false);
-/// What puts the host's palette back (see [`set_palette_reset`]).
-static PALETTE_RESET: std::sync::Mutex<&'static [u8]> = std::sync::Mutex::new(b"");
+/// termos loaded console colours: [`restore`] puts the console's back.
+static PALETTE: AtomicBool = AtomicBool::new(false);
 
-/// The escape codes [`restore`] sends to undo termos's terminal palette:
-/// the console's own colours, or the emulator's cursor colour.
-pub fn set_palette_reset(bytes: &'static [u8]) {
-    if let Ok(mut reset) = PALETTE_RESET.lock() {
-        *reset = bytes;
-    }
+/// Say whether termos has loaded console colours.
+pub fn set_palette_reset(loaded: bool) {
+    PALETTE.store(loaded, Ordering::SeqCst);
 }
 
 /// Have the host terminal report mouse clicks, drags, motion and the
@@ -132,8 +129,8 @@ pub fn restore(info: HostInfo) {
         let _ = queue!(out, DisableMouseCapture);
     }
     let _ = queue!(out, ResetColor, DisableBracketedPaste);
-    if let Ok(reset) = PALETTE_RESET.lock() {
-        let _ = out.write_all(&reset);
+    if PALETTE.swap(false, Ordering::SeqCst) {
+        let _ = out.write_all(crate::color::CONSOLE_RESET);
     }
     if info.console {
         // The Linux console has no alternate screen, so wipe what termos

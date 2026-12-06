@@ -1,9 +1,9 @@
 # termos colour scheme "lilac": light lilac on a dark violet screen.
 #
 # Pick it with `scheme = "lilac"` under [colors] in config.toml. The
-# frames use only the 16 named colours; the palette below makes them,
-# and the apps in the windows, shades of lilac. On a bare Linux console
-# termos loads that palette into the console.
+# frames use only the 16 named colours. On a bare Linux console the
+# [console] colours below make them, and the apps in the windows, shades
+# of lilac.
 #
 # Each entry is a colour for the text, or a table with any of fg, bg,
 # bold, reverse; see colors/classic.toml for the full description.
@@ -56,15 +56,14 @@ notification_bar = { fg = "light-magenta" }                             # the fi
 selection = { reverse = true }                        # selected text
 search_match = { fg = "black", bg = "light-magenta" }                 # the search match copy mode's cursor is on
 
-# The terminal palette: the colours apps inside the windows get when they
-# ask for the terminal's default text and background or one of the 16
-# ANSI colours (and termos's own frames and bars, which use the same 16).
-# Grey and black are violet here, and light-magenta is the light lilac.
-[palette]
-foreground = "#e2d9f7"
-background = "#1a1626"
-cursor = "#c9b3ff"
-black = "#211c33"
+# Console colours: on a bare Linux console termos loads these into the
+# console, so the 16 base colours above (and in every app) look like
+# this: grey and black are violet, light-magenta is the light lilac.
+# termos puts the console's own colours back when it quits. Terminal
+# emulators keep their own colours. Turn it off with `enable = false`
+# under [colors.console] in config.toml.
+[console]
+black = "#1a1626"
 red = "#f28aa6"
 green = "#a3d9a5"
 yellow = "#f0cf8e"

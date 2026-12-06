@@ -34,7 +34,7 @@ bare Linux TTY, with no X11 or Wayland.
 - **A modular top bar**: workspaces, mode, clock, CPU, CPU temperature, RAM, storage, network, battery, volume and screen brightness
 - **Display off and suspend when idle**, with a countdown popup, on battery sooner
 - **Notification popups** for battery low, charger, network, volume, brightness and config reloads
-- **One config file** with live reload, and nine built-in colour schemes, each with a terminal palette so apps in the windows match
+- **One config file** with live reload, and nine built-in colour schemes, and your own RGB base colours on a bare TTY
 - **Console friendly**: 16-colour fallback, ASCII borders, a configurable TTY font and size.
 
 ## Install

@@ -29,7 +29,7 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio::time::Instant;
 
 use crate::bar::{BarConfig, Module, Status};
-use crate::color::{ColorDepth, PaletteMap};
+use crate::color::ColorDepth;
 use crate::config::MAX_WORKSPACES;
 use crate::config::{Config, Theme, Wallpaper};
 use crate::console::ConsoleFont;
@@ -131,7 +131,6 @@ pub async fn run(
     let menus = MenuConfig::from_config(&config, config_file, config_dir, depth);
     let theme = config.colors.fit(depth);
     let on_vt = crate::console::is_virtual_console();
-    let palette = PaletteMap::new(&theme.palette, depth, on_vt);
     let (cols, rows) = terminal::size().context("reading the terminal size")?;
 
     let guard = HostGuard::enter(info)?;
@@ -188,7 +187,7 @@ pub async fn run(
         can_suspend: false,
         can_blank: false,
         on_vt,
-        palette: PaletteMap::off(),
+        console_colors: Vec::new(),
         gpm: None,
         brightness_keys: None,
         sensitivity: Arc::new(AtomicU32::new(1.0f32.to_bits())),
@@ -203,7 +202,7 @@ pub async fn run(
         last_click: None,
         tx,
     };
-    app.set_palette(palette);
+    app.set_console_colors();
     app.apply_mouse();
     app.apply_brightness_keys();
     app.apply_idle();
@@ -507,8 +506,9 @@ struct App {
     /// termos runs on a Linux virtual console, where the mouse comes from
     /// gpm rather than the host terminal.
     on_vt: bool,
-    /// The terminal palette, fitted to the host.
-    palette: PaletteMap,
+    /// The console colours loaded into the Linux console (their escape
+    /// codes; empty for none).
+    console_colors: Vec<u8>,
     /// Whether the gpm reader should be connected, once it was started.
     gpm: Option<Arc<AtomicBool>>,
     /// The brightness key watcher: whether it acts, and the backlight it
@@ -530,9 +530,9 @@ struct App {
     copied: String,
     /// Bytes for the host terminal (OSC 52), sent with the next frame.
     to_host: Vec<u8>,
-    /// Escape codes that change the host's palette, sent before the next
-    /// frame. The Linux console does not repaint what is on screen when
-    /// its palette changes, so the whole frame is drawn again after them.
+    /// Escape codes that change the console's colours, sent before the
+    /// next frame. The Linux console keeps the old colours on what is
+    /// already on screen, so the whole frame is drawn again after them.
     palette_codes: Vec<u8>,
     /// The last click in a window: when, where, and how many in a row,
     /// for double and triple clicks.
@@ -622,18 +622,24 @@ impl App {
         self.reload(false);
     }
 
-    /// Put a terminal palette in force: undo the old one's escape codes
-    /// on the host, send the new one's, and answer colour queries with it.
-    fn set_palette(&mut self, palette: PaletteMap) {
-        if palette == self.palette {
+    /// Load the scheme's console colours into the Linux console (only on
+    /// a real virtual console), or put the console's own back.
+    fn set_console_colors(&mut self) {
+        let codes = if self.on_vt {
+            self.theme.console.setup()
+        } else {
+            Vec::new()
+        };
+        if codes == self.console_colors {
             return;
         }
-        self.palette_codes
-            .extend_from_slice(self.palette.teardown());
-        self.palette_codes.extend_from_slice(palette.setup());
-        crate::host::set_palette_reset(palette.teardown());
-        palette.publish();
-        self.palette = palette;
+        if codes.is_empty() {
+            self.palette_codes
+                .extend_from_slice(crate::color::CONSOLE_RESET);
+        }
+        self.palette_codes.extend_from_slice(&codes);
+        crate::host::set_palette_reset(!codes.is_empty());
+        self.console_colors = codes;
     }
 
     /// Reload the config; `quiet` leaves out the "config reloaded" popup
@@ -674,7 +680,7 @@ impl App {
         self.menus = MenuConfig::from_config(&config, file, dir, self.depth);
         self.router = Router::new(config.keys);
         self.theme = config.colors.fit(self.depth);
-        self.set_palette(PaletteMap::new(&self.theme.palette, self.depth, self.on_vt));
+        self.set_console_colors();
         self.show_top = config.bar.show;
         self.show_bottom = config.desktop.bottom_bar;
         self.borders = Borders::pick(self.info.unicode, self.info.rounded, config.desktop.corners);
@@ -2222,8 +2228,6 @@ impl App {
             {
                 cell.modifier.toggle(Modifier::REVERSED);
             }
-            // The palette last, so it covers windows and chrome alike.
-            self.palette.apply(buf);
             if let Some((x, y, _)) = cursor {
                 frame.set_cursor_position(Position::new(x, y));
             }
@@ -2234,7 +2238,7 @@ impl App {
             popups: popup_rects,
         };
         if !self.to_host.is_empty() {
-            // OSC 52 for the host terminal's clipboard, and the palette.
+            // OSC 52 for the host terminal's clipboard.
             let out = host.backend_mut();
             out.write_all(&std::mem::take(&mut self.to_host))?;
             out.flush()?;

@@ -1,38 +1,30 @@
 # Changelog
 
-## 0.3.5: terminal palette
+## 0.3.5: console colours
 
-- **A terminal palette per colour scheme**: the colours apps in the
-  windows get for the terminal's default text and background, the
-  cursor, and the 16 ANSI colours now come from the colour scheme, so
-  shells, vim, htop and the rest match termos. Every built-in scheme but
-  `classic` has one under `[palette]` in its file (`foreground`,
-  `background`, `cursor`, `black` ... `white`, `bright_black` ...
-  `bright_white`); termos's own frames and bars use the same 16 colours.
-  Colours apps give as 256-palette numbers above 15 or as `#rrggbb` pass
-  through unchanged.
-- `[colors.palette]` in config.toml: `enable` (true; false lets apps'
-  colours through as the terminal shows them), `console` (true) and any
-  palette entry, which wins over the scheme's.
-- **On a bare Linux console** termos loads the palette's 16 colours into
-  the console itself (only its own TTY, put back when termos quits); the
-  default text and background follow white and black there. A terminal
-  emulator with only 16 colours keeps its own colours.
-- After the palette is loaded termos draws the whole screen again, as
-  the Linux console keeps the old colours on what is already there.
+- **Console colours**: on a bare Linux console a colour scheme can now
+  say what the 16 base colours look like. Its `[console]` table gives
+  `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`
+  and `bright_black` ... `bright_white` as `#rrggbb`, and termos loads
+  them into the console, so "blue" in the scheme, and in every app in
+  the windows, is that blue. Only termos's own TTY changes, and the
+  console's colours come back when termos quits. Terminal emulators keep
+  their own colours.
+- `[colors.console]` in config.toml: `enable` (true; false leaves the
+  console's colours alone) and any of the 16, which win over the
+  scheme's.
+- **New scheme `lilac`**: light lilac frames and highlights; its console
+  colours make grey and black violet, so on a bare console the whole
+  screen turns lilac.
+- Settings menu: *Console (bare TTY)* → *Load the scheme's console
+  colours* (on/off) and *Edit the console colours* of the scheme in use;
+  every scheme in the scheme editor has a *Console colours (TTY)* page to
+  type each colour (`#rrggbb` or 0-255) or remove them.
 - Fixed: *redraw* (Ctrl-a Ctrl-l) and waking the display did not
   repaint the screen: they waited for the terminal's cursor position,
-  which the key reader took, and gave up after two seconds.
-- Apps that ask the terminal for its colours (OSC 4/10/11/12, e.g. vim
-  deciding between a light and dark background) get the palette's.
-- **New scheme `lilac`**: light lilac frames and highlights on a violet
-  screen; its palette makes grey and black violet too, which on a bare
-  console turns the whole screen lilac.
-- Settings menu: *Appearance* → *Terminal palette in windows* (on/off)
-  and *Edit the terminal palette* of the scheme in use; every scheme in
-  the scheme editor has a *Terminal palette* page to set each colour (a
-  base colour, `#rrggbb` or 0-255) or remove the palette. *Console (bare
-  TTY)* → *Console colours from the palette*.
+  which the key reader took, and gave up after two seconds. termos now
+  also draws the whole screen again after loading console colours, as
+  the console keeps the old colours on what is already there.
 
 ## 0.3.4: bar click actions
 

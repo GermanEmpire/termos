@@ -470,7 +470,8 @@ custom = []
 #                  one design in seven colours: a dark screen, grey bars,
 #                  the colour on the focused frame, workspaces and titles;
 #                  "blue" is the default
-#   "lilac"        the same design in light lilac on violet
+#   "lilac"        the same design in light lilac, with console colours
+#                  that turn a bare TTY violet
 #   "classic"      cyan and yellow on blue bars (the default before 0.3.3)
 # To make your own, copy one to colors/<name>.toml, change it, and put
 # its name here. Without the file, termos uses its own copy of the
@@ -487,23 +488,16 @@ scheme = "blue"
 # 0-255, "#rrggbb", or "default" (the terminal's own colour). The entries
 # are listed in colors/classic.toml.
 
-[colors.palette]
-# The terminal palette: the colours apps in the windows get for the
-# terminal's default text and background, the cursor, and the 16 ANSI
-# colours (black, red ... bright_white). Each colour scheme brings its own
-# under [palette] in its file ("classic" has none). termos's own frames and
-# bars use the same 16 colours, so the whole screen matches. false lets
-# apps' colours through as the terminal shows them.
+[colors.console]
+# On a bare Linux console termos loads the scheme's console colours (its
+# [console] table: black, red ... bright_white as "#rrggbb") into the
+# console, so the 16 base colours, in termos and in every app, look like
+# that. Only termos's TTY changes, and its colours come back when termos
+# quits; terminal emulators keep their own. false leaves them alone.
 enable = true
-# On a bare Linux console termos loads the palette's 16 colours into the
-# console itself (only for termos's own TTY, put back when termos quits);
-# the default text and background there are white and black. false leaves
-# the console's colours alone. In a terminal emulator with only 16 colours
-# the palette is not used.
-console = true
-# Any palette entry can also go here, and wins over the scheme's, e.g.:
-#   background = "#101010"
-#   red = "#ff5f5f"
+# Any of the 16 can also go here, and wins over the scheme's, e.g.:
+#   blue = "#5f87ff"
+#   black = "#101010"
 
 [launcher]
 # Leave out apps that are not installed, so one list works on every machine.
