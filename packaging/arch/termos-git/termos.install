@@ -4,7 +4,7 @@ post_install() {
     # Let termos be picked as a login shell (chsh -s /usr/bin/termos).
     grep -qxF /usr/bin/termos /etc/shells || echo /usr/bin/termos >> /etc/shells
     echo ":: Start termos on a TTY:  sudo termos-service enable tty3 --now"
-    echo ":: Login screen session:   sudo pacman -S cage foot"
+    echo ":: Login screen session:   sudo pacman -S cage foot wlr-randr"
 }
 
 post_upgrade() {

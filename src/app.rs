@@ -73,6 +73,9 @@ enum AppEvent {
     /// The desktop's clipboard was read, to paste into a window (`None`:
     /// that did not work, so termos's own clipboard goes in).
     Pasted(WindowId, Option<String>),
+    /// `[graphical]` resolution and scale were put in force (`Ok(true)`:
+    /// the screen changed), or could not be.
+    Display(Result<bool, String>),
 }
 
 /// Why the loop ended.
@@ -182,6 +185,7 @@ pub async fn run(
         console_font,
         console_config,
         font_retries: 0,
+        display: None,
         mouse: config.mouse.clone(),
         idle: Idle::new(config.idle.clone(), std::time::Instant::now()),
         can_suspend: false,
@@ -203,6 +207,7 @@ pub async fn run(
         tx,
     };
     app.set_console_colors();
+    app.apply_display(&config.graphical);
     app.apply_mouse();
     app.apply_brightness_keys();
     app.apply_idle();
@@ -370,6 +375,16 @@ pub async fn run(
                 app.retry_font();
                 dirty = true;
             }
+            AppEvent::Display(result) => {
+                if let Err(err) = result {
+                    app.notify(Toast::new(Kind::Config, "Resolution not set", err).warning());
+                    dirty = true;
+                } else if result == Ok(true) {
+                    // The terminal resizes on its own; paint it all again.
+                    let _ = repaint(&mut host);
+                    dirty = true;
+                }
+            }
             AppEvent::Expire => {
                 if app.notes.expire(std::time::Instant::now()) {
                     dirty = true;
@@ -494,6 +509,9 @@ struct App {
     console_config: crate::console::ConsoleConfig,
     /// How often the console font was tried again since it last failed.
     font_retries: u32,
+    /// `[graphical]` resolution, scale and output last put in force, in
+    /// the login-screen session.
+    display: Option<crate::display::Wanted>,
     /// `[mouse]` in force.
     mouse: MouseConfig,
     /// `[idle]`: the timers for the display off and suspend.
@@ -685,6 +703,7 @@ impl App {
         self.router = Router::new(config.keys);
         self.theme = config.colors.fit(self.depth).for_console(self.on_vt);
         self.set_console_colors();
+        self.apply_display(&config.graphical);
         self.show_top = config.bar.show;
         self.show_bottom = config.desktop.bottom_bar;
         self.borders = Borders::pick(self.info.unicode, self.info.rounded, config.desktop.corners);
@@ -775,6 +794,26 @@ impl App {
         let (cols, rows) = self.screen;
         self.set_screen(cols, rows);
         self.relayout();
+    }
+
+    /// In the login-screen session: set the screen resolution and scale
+    /// from `[graphical]` when they changed, with wlr-randr in the
+    /// background (it can take a moment while the screen switches mode).
+    fn apply_display(&mut self, config: &crate::graphical::GraphicalConfig) {
+        if !crate::graphical::active() {
+            return;
+        }
+        let wanted = config.display();
+        if self.display.as_ref() == Some(&wanted) {
+            return;
+        }
+        self.display = Some(wanted.clone());
+        let compositor = config.compositor.clone();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let off_first = crate::display::needs_off_first(&compositor);
+            let _ = tx.send(AppEvent::Display(crate::display::apply(&wanted, off_first)));
+        });
     }
 
     /// Work out what `[idle]` can do here: turn the display off on a

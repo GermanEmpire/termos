@@ -288,7 +288,7 @@ impl Category {
             Category::Idle => "display off, suspend",
             Category::Notifications => "popups, position",
             Category::Console => "font size, base colours",
-            Category::Graphical => "terminal and font in the termos session",
+            Category::Graphical => "terminal, font, resolution in the termos session",
             Category::Menus => "width and height of each menu",
             Category::Keys => "the prefix and every key after it",
             Category::Apps => "add, change, remove programs",
@@ -478,6 +478,10 @@ pub enum Setting {
     Terminal,
     TerminalFont,
     TerminalFontSize,
+    /// `[graphical]`: the screen resolution, scale and which screen.
+    Resolution,
+    Scale,
+    Screen,
     /// A menu's width (`false`) or height (`true`).
     Size(MenuName, bool),
 }
@@ -644,9 +648,12 @@ impl Setting {
             Setting::PopupPosition => Category::Notifications,
             Setting::FontSize => Category::Console,
             Setting::BarIcons => Category::Bars,
-            Setting::Terminal | Setting::TerminalFont | Setting::TerminalFontSize => {
-                Category::Graphical
-            }
+            Setting::Terminal
+            | Setting::TerminalFont
+            | Setting::TerminalFontSize
+            | Setting::Resolution
+            | Setting::Scale
+            | Setting::Screen => Category::Graphical,
             Setting::Size(..) => Category::Menus,
         }
     }
@@ -670,6 +677,9 @@ impl Setting {
             Setting::Terminal => "Terminal",
             Setting::TerminalFont => "Font",
             Setting::TerminalFontSize => "Font size",
+            Setting::Resolution => "Screen resolution",
+            Setting::Scale => "Screen scale",
+            Setting::Screen => "Screen to set",
             Setting::Size(m, h) => match (m, h) {
                 (MenuName::All, false) => "All menus: width",
                 (MenuName::All, true) => "All menus: height",
@@ -706,6 +716,9 @@ impl Setting {
             Setting::Terminal => ("graphical", "terminal"),
             Setting::TerminalFont => ("graphical", "font"),
             Setting::TerminalFontSize => ("graphical", "font_size"),
+            Setting::Resolution => ("graphical", "resolution"),
+            Setting::Scale => ("graphical", "scale"),
+            Setting::Screen => ("graphical", "output"),
             Setting::Size(m, h) => (m.table(), if h { "height" } else { "width" }),
         }
     }
@@ -774,6 +787,12 @@ impl Setting {
                 f => f.into(),
             },
             Setting::TerminalFontSize => points(c.graphical.font_size.into()),
+            Setting::Resolution => resolution_word(c.graphical.resolution),
+            Setting::Scale => scale_word((c.graphical.scale * 100.0).round() as i64),
+            Setting::Screen => match c.graphical.output.as_str() {
+                "" => ALL_SCREENS.into(),
+                o => o.into(),
+            },
             Setting::Size(MenuName::All, h) => {
                 let words: Vec<String> = MenuName::ALL
                     .iter()
@@ -827,6 +846,19 @@ impl Setting {
             Setting::TerminalFontSize => {
                 ints(&[0, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32], points)
             }
+            Setting::Resolution => resolutions(&cx.config.graphical.output)
+                .into_iter()
+                .map(|r| (resolution_word(r), Some(Value::Str(r.to_string()))))
+                .collect(),
+            Setting::Scale => [100, 125, 150, 175, 200, 250, 300]
+                .iter()
+                .map(|&n| (scale_word(n), Some(Value::Hundredths(n))))
+                .collect(),
+            Setting::Screen => {
+                std::iter::once((ALL_SCREENS.to_string(), Some(Value::Str(String::new()))))
+                    .chain(screens().into_iter().map(|n| s(&n)))
+                    .collect()
+            }
             Setting::Size(_, h) => {
                 let cells: &[u16] = if h {
                     &[10, 15, 20, 25, 30, 40]
@@ -844,6 +876,122 @@ impl Setting {
 }
 
 const SAME: &str = "as when plugged in";
+
+const ALL_SCREENS: &str = "every screen";
+
+fn resolution_word(r: crate::display::Resolution) -> String {
+    use crate::display::{Resolution, hz};
+    match r {
+        Resolution::Auto => "auto (the screen's own)".into(),
+        Resolution::Size {
+            width,
+            height,
+            refresh: None,
+        } => format!("{width}x{height}"),
+        Resolution::Size {
+            width,
+            height,
+            refresh: Some(mhz),
+        } => format!("{width}x{height} at {} Hz", hz(mhz)),
+    }
+}
+
+fn scale_word(hundredths: i64) -> String {
+    match hundredths {
+        100 => "1x (normal)".into(),
+        n => speed(n),
+    }
+}
+
+/// The resolutions to offer: `auto`, then the modes of the screen (the
+/// first one on, or `output`) in the login-screen session, else common
+/// sizes.
+fn resolutions(output: &str) -> Vec<crate::display::Resolution> {
+    use crate::display::Resolution;
+    let mut list = vec![Resolution::Auto];
+    let modes: Vec<Resolution> = if crate::graphical::active() {
+        crate::display::outputs()
+            .and_then(Result::ok)
+            .and_then(|outs| {
+                outs.into_iter()
+                    .find(|o| o.enabled && (output.is_empty() || o.name == output))
+            })
+            .map(|o| o.modes.iter().map(|m| m.resolution()).collect())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    if modes.is_empty() {
+        list.extend(
+            [
+                (3840, 2160),
+                (2560, 1440),
+                (1920, 1200),
+                (1920, 1080),
+                (1680, 1050),
+                (1600, 900),
+                (1440, 900),
+                (1366, 768),
+                (1280, 1024),
+                (1280, 800),
+                (1280, 720),
+                (1024, 768),
+            ]
+            .map(|(width, height)| Resolution::Size {
+                width,
+                height,
+                refresh: None,
+            }),
+        );
+    } else {
+        for m in modes {
+            if !list.contains(&m) {
+                list.push(m);
+            }
+        }
+    }
+    list
+}
+
+/// The screens' names in the login-screen session.
+fn screens() -> Vec<String> {
+    if !crate::graphical::active() {
+        return Vec::new();
+    }
+    crate::display::outputs()
+        .and_then(Result::ok)
+        .map(|outs| outs.into_iter().map(|o| o.name).collect())
+        .unwrap_or_default()
+}
+
+/// The resolution page also takes one typed in, such as 1600x900 or
+/// 1920x1080@75.
+fn resolution_input(cx: &Context) -> Input {
+    let words: Vec<String> = Setting::Resolution
+        .choices(cx)
+        .into_iter()
+        .map(|(w, _)| w)
+        .collect();
+    let typed = move |text: &str| {
+        let r = crate::display::Resolution::parse(text)
+            .ok()
+            .filter(|_| !text.trim().is_empty())?;
+        let word = resolution_word(r);
+        if words.contains(&word) {
+            return None;
+        }
+        Some(MenuItem::new(
+            format!("Use {word}"),
+            "Enter",
+            settings(Action::Set {
+                edits: Setting::Resolution.edits(Some(Value::Str(r.to_string()))),
+                then: Page::Category(Category::Graphical),
+                pick: Setting::Resolution.label().into(),
+            }),
+        ))
+    };
+    ("Type one (e.g. 1600x900):", String::new(), Box::new(typed))
+}
 
 const TERMINAL_DEFAULT: &str = "a Nerd Font if installed, else the terminal's default";
 
@@ -973,6 +1121,9 @@ fn rows(cx: &Context) -> Vec<(Category, Row)> {
         (C::Graphical, Row::Choose(Setting::Terminal)),
         (C::Graphical, Row::Choose(Setting::TerminalFont)),
         (C::Graphical, Row::Choose(Setting::TerminalFontSize)),
+        (C::Graphical, Row::Choose(Setting::Resolution)),
+        (C::Graphical, Row::Choose(Setting::Scale)),
+        (C::Graphical, Row::Choose(Setting::Screen)),
     ];
     for m in std::iter::once(MenuName::All).chain(MenuName::ALL) {
         for h in [false, true] {
@@ -1100,6 +1251,10 @@ pub fn menu(cx: &Context, page: Page, pick: Option<&str>) -> Menu {
             return base_menu(cx, press_key_title(name), Vec::new())
                 .with_capture("Press the new key (Esc cancels)", press_key(cx, name, *add))
                 .with_back(settings(Action::Open(Page::Key(name), None)));
+        }
+        Page::Choose(Setting::Resolution) => {
+            let (title, items) = list_page(cx, &page);
+            (title, items, Some(resolution_input(cx)))
         }
         Page::Choose(setting @ Setting::Size(..)) => {
             let (title, items) = list_page(cx, &page);
@@ -3269,6 +3424,9 @@ mod tests {
             Setting::Terminal,
             Setting::TerminalFont,
             Setting::TerminalFontSize,
+            Setting::Resolution,
+            Setting::Scale,
+            Setting::Screen,
         ] {
             let (table, key) = setting.place();
             for (_, value) in setting.choices(&c) {

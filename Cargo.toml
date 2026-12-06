@@ -1,6 +1,6 @@
 [package]
 name = "termos"
-version = "0.3.9"
+version = "0.3.10"
 edition = "2024"
 authors = ["GermanEmpire"]
 license = "GPL-3.0-or-later"
@@ -27,7 +27,7 @@ section = "utils"
 priority = "optional"
 depends = "$auto, systemd"
 recommends = "kbd"
-suggests = "cage, foot"
+suggests = "cage, foot, wlr-randr"
 extended-description = """\
 termos shows each terminal program in its own tiled or floating window, \
 on nine workspaces, with an app launcher and power menu. It runs inside a \
@@ -86,3 +86,4 @@ systemd = "*"
 [package.metadata.generate-rpm.suggests]
 cage = "*"
 foot = "*"
+wlr-randr = "*"

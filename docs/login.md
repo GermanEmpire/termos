@@ -172,9 +172,9 @@ every TTY setup above, need nothing extra; only this session needs cage
 and a terminal, which the package suggests but doesn't install:
 
 ```sh
-sudo apt install cage foot          # Debian, Ubuntu
-sudo dnf install cage foot          # Fedora
-sudo pacman -S cage foot            # Arch
+sudo apt install cage foot wlr-randr    # Debian, Ubuntu
+sudo dnf install cage foot wlr-randr    # Fedora
+sudo pacman -S cage foot wlr-randr      # Arch
 ```
 
 Then log out. On the login screen, click your name, then the gear (GDM,
@@ -195,6 +195,11 @@ log in. The session is listed only while cage is installed.
   keeps the terminal's own colours.
 - The keyboard layout is the system's, unless `[graphical]
   keyboard_layout` says otherwise.
+- The screen resolution and scale are the screen's own, unless
+  `[graphical] resolution` and `scale` say otherwise (see the
+  [configuration](configuration.md#login-screen-session)); they need
+  `wlr-randr` (`sudo apt install wlr-randr`) and change at once from the
+  settings menu.
 - `Ctrl-Alt-F1` to `F12` switch TTYs as on the desktop.
 - Unlike the TTY setups, here termos has the terminal's fonts (any size,
   every character), true colour, and the mouse without gpm. termos's
