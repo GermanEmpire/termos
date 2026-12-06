@@ -11,7 +11,8 @@ termos has two Arch Linux `PKGBUILD`s in `packaging/arch/`:
 Both install the same files as the `.deb` and `.rpm`: `termos` and
 `termos-service` in `/usr/bin`, `termos@.service`, the login hooks
 (`/etc/profile.d/termos.sh`, fish's `vendor_conf.d/termos.fish`), the login
-screen session `/usr/share/wayland-sessions/termos.desktop`, the docs,
+screen sessions `/usr/share/wayland-sessions/termos.desktop` and
+`termos-tty.desktop`, the docs,
 example config and colour schemes in `/usr/share/doc/termos/`, and the
 license. `termos.install` adds `/usr/bin/termos` to `/etc/shells`, and on
 removal takes it out again, with the zsh line `termos-service enable`

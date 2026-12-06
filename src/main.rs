@@ -28,6 +28,7 @@ mod pane;
 mod pty;
 mod render;
 mod session;
+mod tty_session;
 mod workspace;
 
 const USAGE: &str = "\
@@ -74,6 +75,8 @@ Options:
                       start termos fullscreen in a terminal inside the
                       cage compositor: what the login screen's termos
                       session runs (see [graphical] in the config)
+      --tty-session   run on the login screen's own virtual console,
+                      without cage: what the termos (TTY) session runs
       --check-config  check the config file and exit
       --default-config
                       print the default config (a commented example)
@@ -92,7 +95,8 @@ Starting at login:
   logged in at boot (sudo termos-service enable tty3 --autologin USER),
   as your login shell (chsh -s /usr/bin/termos), or with exec termos in
   ~/.bash_profile. On the graphical login screen (GDM, SDDM, LightDM),
-  pick the termos session (needs cage and a terminal such as foot).
+  pick the termos session (needs cage and a terminal such as foot), or
+  termos (TTY) for termos on the console itself (needs nothing more).
   See the README.
 
 Environment:
@@ -109,6 +113,7 @@ fn main() {
     let mut config_path = None;
     let mut check_only = false;
     let mut graphical = false;
+    let mut tty_session = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-c" | "--config" if argv.is_empty() => match args.next() {
@@ -124,6 +129,10 @@ fn main() {
             "--check-config" => check_only = true,
             "--graphical-session" if argv.is_empty() => graphical = true,
             "--session" if argv.is_empty() => session = true,
+            "--tty-session" if argv.is_empty() => {
+                session = true;
+                tty_session = true;
+            }
             "--default-config" => {
                 print!("{}", config::EXAMPLE);
                 return;
@@ -168,6 +177,13 @@ fn main() {
                 std::process::exit(1);
             }
         }
+    }
+
+    // The login screen's TTY session: take the session's VT back from
+    // graphics mode and run on it, as after a TTY login.
+    if tty_session && let Err(err) = tty_session::prepare() {
+        eprintln!("termos: {err:#}");
+        std::process::exit(1);
     }
 
     // Read the config before taking over the screen, so a mistake in it

@@ -287,7 +287,7 @@ impl Category {
             Category::Mouse => "mouse, wheel, speed",
             Category::Idle => "display off, suspend",
             Category::Notifications => "popups, position",
-            Category::Console => "font size, base colours",
+            Category::Console => "font size, base colours; also for termos (TTY)",
             Category::Graphical => "terminal, font, resolution in the termos session",
             Category::Menus => "width and height of each menu",
             Category::Keys => "the prefix and every key after it",

@@ -32,6 +32,7 @@ jobs:
       - run: sh -n /etc/profile.d/termos.sh /usr/bin/termos-service
       - run: test -f /usr/share/fish/vendor_conf.d/termos.fish
       - run: test -f /usr/share/wayland-sessions/termos.desktop
+      - run: test -f /usr/share/wayland-sessions/termos-tty.desktop
       - uses: actions/upload-artifact@v4
         with:
           name: termos-deb
@@ -91,6 +92,7 @@ jobs:
           grep -x /usr/bin/termos /etc/shells
           sh -n /etc/profile.d/termos.sh /usr/bin/termos-service
           test -f /usr/share/wayland-sessions/termos.desktop
+          test -f /usr/share/wayland-sessions/termos-tty.desktop
           pacman -R --noconfirm termos
           ! grep -x /usr/bin/termos /etc/shells
       - run: bash -n packaging/arch/termos-git/PKGBUILD

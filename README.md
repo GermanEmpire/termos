@@ -158,8 +158,9 @@ On a desktop, termos can also be a session on the graphical login screen
 (GDM, SDDM, LightDM), next to Ubuntu or GNOME. That one needs two extra
 programs the package doesn't pull in: `sudo apt install cage foot` (or
 `sudo dnf install cage foot`, `sudo pacman -S cage foot`). Then log out and pick **termos** in the
-session list; it runs fullscreen in the terminal. On a TTY you need
-nothing extra.
+session list; it runs fullscreen in the terminal. Or pick **termos (TTY)**
+(GDM, SDDM): termos on the console itself, as after a TTY login, with
+nothing extra to install. On a TTY you need nothing extra.
 
 Other ways (login shell, shell profile) and the details are in
 [docs/login.md](docs/login.md).
