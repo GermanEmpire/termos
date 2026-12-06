@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.6: readable bars and menus on the TTY
+
+- On a bare Linux console termos's frames, bars, menus and popups no
+  longer use bold. The console has no bold font: it shows bold text in
+  the bright colour slot instead, so with `gruvbox`, `onedark` and the
+  other theme palettes black text on the yellow menu line turned grey
+  (nearly invisible) and grey text turned white in some lines and not
+  others. Apps in the windows keep their bold. Terminal emulators are
+  unchanged.
+
 ## 0.3.5: console colours
 
 - **Console colours**: on a bare Linux console a colour scheme can now
