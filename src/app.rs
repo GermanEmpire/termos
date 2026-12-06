@@ -84,6 +84,20 @@ enum Exit {
 
 type HostTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 
+/// Wipe the screen and forget what ratatui last drew, so the next frame
+/// paints every cell. Unlike `Terminal::clear` this does not ask the
+/// terminal where its cursor is: once the input thread runs, the answer
+/// goes to that thread, and the question fails after two seconds without
+/// clearing anything.
+fn repaint(host: &mut HostTerminal) -> io::Result<()> {
+    use ratatui::backend::{Backend, ClearType};
+    host.backend_mut().clear_region(ClearType::All)?;
+    // Each swap resets the buffer it swaps out: two reset both.
+    host.swap_buffers();
+    host.swap_buffers();
+    Ok(())
+}
+
 /// Run termos until it is told to quit. It starts on an empty desktop
 /// showing the wallpaper, or with a first window running `argv` when that
 /// is not empty, and keeps running when the last window closes. Returns
@@ -185,6 +199,7 @@ pub async fn run(
         clipboard: config.clipboard.clone(),
         copied: String::new(),
         to_host: Vec::new(),
+        palette_codes: Vec::new(),
         last_click: None,
         tx,
     };
@@ -222,7 +237,7 @@ pub async fn run(
         {
             // The key or the mouse that turned the display back on, or
             // stopped a suspend, does nothing else.
-            let _ = host.clear();
+            let _ = repaint(&mut host);
             dirty = true;
             continue;
         }
@@ -349,7 +364,7 @@ pub async fn run(
                 app.wake();
                 // Forget what is on screen, so the next frame paints every
                 // cell, also those someone else wrote over.
-                let _ = host.clear();
+                let _ = repaint(&mut host);
                 dirty = true;
             }
             AppEvent::RetryFont => {
@@ -515,6 +530,10 @@ struct App {
     copied: String,
     /// Bytes for the host terminal (OSC 52), sent with the next frame.
     to_host: Vec<u8>,
+    /// Escape codes that change the host's palette, sent before the next
+    /// frame. The Linux console does not repaint what is on screen when
+    /// its palette changes, so the whole frame is drawn again after them.
+    palette_codes: Vec<u8>,
     /// The last click in a window: when, where, and how many in a row,
     /// for double and triple clicks.
     last_click: Option<(std::time::Instant, (u16, u16), u8)>,
@@ -609,8 +628,9 @@ impl App {
         if palette == self.palette {
             return;
         }
-        self.to_host.extend_from_slice(self.palette.teardown());
-        self.to_host.extend_from_slice(palette.setup());
+        self.palette_codes
+            .extend_from_slice(self.palette.teardown());
+        self.palette_codes.extend_from_slice(palette.setup());
         crate::host::set_palette_reset(palette.teardown());
         palette.publish();
         self.palette = palette;
@@ -1218,7 +1238,7 @@ impl App {
             Command::Redraw => {
                 // Forget what is on screen, so the next frame paints every
                 // cell.
-                let _ = host.clear();
+                let _ = repaint(host);
                 true
             }
             Command::CopyMode => {
@@ -2033,6 +2053,14 @@ impl App {
     }
 
     fn draw(&mut self, host: &mut HostTerminal) -> Result<()> {
+        if !self.palette_codes.is_empty() {
+            let out = host.backend_mut();
+            out.write_all(&std::mem::take(&mut self.palette_codes))?;
+            out.flush()?;
+            // Cells already on screen keep the old colours on the console:
+            // forget them, so this frame draws every cell again.
+            repaint(host)?;
+        }
         let ws = self.ws();
         let focus = ws.focused();
         let rects = ws.rects(self.area);

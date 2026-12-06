@@ -18,6 +18,11 @@
   the console itself (only its own TTY, put back when termos quits); the
   default text and background follow white and black there. A terminal
   emulator with only 16 colours keeps its own colours.
+- After the palette is loaded termos draws the whole screen again, as
+  the Linux console keeps the old colours on what is already there.
+- Fixed: *redraw* (Ctrl-a Ctrl-l) and waking the display did not
+  repaint the screen: they waited for the terminal's cursor position,
+  which the key reader took, and gave up after two seconds.
 - Apps that ask the terminal for its colours (OSC 4/10/11/12, e.g. vim
   deciding between a light and dark background) get the palette's.
 - **New scheme `lilac`**: light lilac frames and highlights on a violet
