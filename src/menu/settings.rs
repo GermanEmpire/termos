@@ -478,6 +478,7 @@ pub enum Setting {
     Terminal,
     TerminalFont,
     TerminalFontSize,
+    Renderer,
     /// `[graphical]`: the screen resolution, scale and which screen.
     Resolution,
     Scale,
@@ -651,6 +652,7 @@ impl Setting {
             Setting::Terminal
             | Setting::TerminalFont
             | Setting::TerminalFontSize
+            | Setting::Renderer
             | Setting::Resolution
             | Setting::Scale
             | Setting::Screen => Category::Graphical,
@@ -677,6 +679,7 @@ impl Setting {
             Setting::Terminal => "Terminal",
             Setting::TerminalFont => "Font",
             Setting::TerminalFontSize => "Font size",
+            Setting::Renderer => "Renderer",
             Setting::Resolution => "Screen resolution",
             Setting::Scale => "Screen scale",
             Setting::Screen => "Screen to set",
@@ -716,6 +719,7 @@ impl Setting {
             Setting::Terminal => ("graphical", "terminal"),
             Setting::TerminalFont => ("graphical", "font"),
             Setting::TerminalFontSize => ("graphical", "font_size"),
+            Setting::Renderer => ("graphical", "renderer"),
             Setting::Resolution => ("graphical", "resolution"),
             Setting::Scale => ("graphical", "scale"),
             Setting::Screen => ("graphical", "output"),
@@ -787,6 +791,7 @@ impl Setting {
                 f => f.into(),
             },
             Setting::TerminalFontSize => points(c.graphical.font_size.into()),
+            Setting::Renderer => c.graphical.renderer.name().into(),
             Setting::Resolution => resolution_word(c.graphical.resolution),
             Setting::Scale => scale_word((c.graphical.scale * 100.0).round() as i64),
             Setting::Screen => match c.graphical.output.as_str() {
@@ -846,6 +851,10 @@ impl Setting {
             Setting::TerminalFontSize => {
                 ints(&[0, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32], points)
             }
+            Setting::Renderer => crate::graphical::Renderer::ALL
+                .iter()
+                .map(|r| s(r.name()))
+                .collect(),
             Setting::Resolution => resolutions(&cx.config.graphical.output)
                 .into_iter()
                 .map(|r| (resolution_word(r), Some(Value::Str(r.to_string()))))
@@ -1121,6 +1130,7 @@ fn rows(cx: &Context) -> Vec<(Category, Row)> {
         (C::Graphical, Row::Choose(Setting::Terminal)),
         (C::Graphical, Row::Choose(Setting::TerminalFont)),
         (C::Graphical, Row::Choose(Setting::TerminalFontSize)),
+        (C::Graphical, Row::Choose(Setting::Renderer)),
         (C::Graphical, Row::Choose(Setting::Resolution)),
         (C::Graphical, Row::Choose(Setting::Scale)),
         (C::Graphical, Row::Choose(Setting::Screen)),
@@ -3424,6 +3434,7 @@ mod tests {
             Setting::Terminal,
             Setting::TerminalFont,
             Setting::TerminalFontSize,
+            Setting::Renderer,
             Setting::Resolution,
             Setting::Scale,
             Setting::Screen,

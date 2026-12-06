@@ -209,6 +209,10 @@ log in. The session is listed only while cage is installed.
   the default on Ubuntu. If termos is missing there although cage is
   installed, check that `/etc/gdm3/custom.conf` doesn't say
   `WaylandEnable=false` (some NVIDIA setups do).
+- No 3D acceleration (a virtual machine without it, or a missing
+  graphics driver): termos starts cage again with software rendering, so
+  the session still comes up. `[graphical] renderer` (settings menu,
+  Login screen session, Renderer) picks one renderer instead.
 - It didn't start? The messages are in `journalctl --user -b` (or
   `~/.local/share/sddm/wayland-session.log` with SDDM). To try it from a
   TTY, log in there and run `termos --graphical-session`.

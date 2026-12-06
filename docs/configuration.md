@@ -813,6 +813,7 @@ keyboard_layout = ""        # such as "de"; empty: the system's
 resolution = "auto"         # or "1920x1080", "1280x720@60"
 scale = 1.0                 # 1.5 or 2 draws everything bigger
 output = ""                 # one screen, such as "eDP-1"; empty: every screen
+renderer = "auto"           # or "gles2", "vulkan", "pixman" (software)
 ```
 
 - `terminal = "auto"` takes the first installed of foot, alacritty,
@@ -848,4 +849,13 @@ output = ""                 # one screen, such as "eDP-1"; empty: every screen
   screen goes dark for a moment while it switches, since that cage only
   takes a new mode on a screen turned off first. If a mode doesn't work,
   a popup says so and the screen goes back to its own mode.
+- `renderer` is how cage draws. `auto` uses the graphics card (OpenGL
+  ES, then Vulkan) and, when cage can't start with it, starts cage again
+  with software rendering (`WLR_RENDERER=pixman`). That happens on a
+  card without 3D acceleration, such as a VirtualBox or VMware machine
+  with 3D acceleration turned off ("VMware: No 3D enabled", "Unable to
+  create the wlroots renderer"). Software rendering works everywhere and
+  is plenty for terminal windows. `gles2` or `vulkan` use only the card,
+  `pixman` only software. A `WLR_RENDERER` set in the environment is
+  what `auto` tries first.
 - The other settings count from the next login, not on reload.
