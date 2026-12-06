@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.13: install script
+
+- **`install.sh`**, one command to install termos:
+  `curl -fsSL https://raw.githubusercontent.com/GermanEmpire/termos/main/install.sh | sh`.
+  It takes the newest published release and installs the package that
+  fits: the `.deb` with apt, the `.rpm` with dnf, yum or zypper, the Arch
+  package with pacman, or else the static binary into `/usr`. Every
+  download is checked against the release's `SHA256SUMS` first.
+- It asks before it installs the optional programs (gpm; cage, foot and
+  wlr-randr for the login screen session; kbd when `setfont` is missing)
+  and before it runs `termos-service enable` on a TTY. Through a pipe the
+  questions still go to the terminal; `--yes` asks nothing.
+- `--source` clones the release (or a branch, `--version main`) and
+  builds it with cargo, then installs the same files as the packages;
+  other CPUs than x86_64 build from source on their own.
+- `--uninstall` turns termos off on every TTY first, then removes the
+  package or the files it installed (listed in
+  `/usr/share/termos/install-manifest`). `~/.config/termos` is kept.
+- Run it again to update.
+
 ## 0.3.12: termos (TTY) on the login screen
 
 - **termos (TTY)**, a second termos entry on the graphical login screen

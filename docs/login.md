@@ -7,7 +7,8 @@ Ubuntu or GNOME.
 
 ## Install
 
-Install the `.deb`, `.rpm` or Arch package from the
+Install termos with the install script (see the
+[README](../README.md#install)), or the `.deb`, `.rpm` or Arch package from the
 [releases page](https://github.com/GermanEmpire/termos/releases). Each
 holds `termos`, `termos-service`, the systemd unit and the login hook
 `/etc/profile.d/termos.sh`. To build the package yourself on Ubuntu or
