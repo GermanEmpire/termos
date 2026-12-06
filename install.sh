@@ -145,9 +145,15 @@ download() { # url file
 # (the betas), so take the first of the release list instead. Drafts are
 # not in it: they are only visible to the repository's owner.
 newest_release() {
-    json=$(fetch "$API/releases?per_page=10") ||
-        die "could not reach GitHub to find the newest release (try again, or use --version TAG)"
-    tag=$(printf '%s\n' "$json" | sed -n 's/^ *"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
+    if json=$(fetch "$API/releases?per_page=10" 2>/dev/null); then
+        tag=$(printf '%s\n' "$json" | sed -n 's/^ *"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
+    else
+        # GitHub's API allows 60 calls an hour per address without a login,
+        # and shared addresses run out. Then take the newest tag that has a
+        # published release, that is a SHA256SUMS to download.
+        tag=$(newest_tag_with_release) ||
+            die "could not reach GitHub to find the newest release (try again, or use --version TAG)"
+    fi
     if [ -z "$tag" ]; then
         if [ "$METHOD" = source ]; then
             warn "there is no published termos release yet: building the main branch"
@@ -158,6 +164,21 @@ newest_release() {
         fi
     fi
     printf '%s' "$tag"
+}
+
+newest_tag_with_release() {
+    have git || return 1
+    tags=$(git ls-remote --tags --refs "$GITHUB.git" 'v*' 2>/dev/null |
+        sed 's|.*refs/tags/||' | sort -rV | head -n 15) || return 1
+    [ -n "$tags" ] || return 1
+    for t in $tags; do
+        if fetch "$GITHUB/releases/download/$t/SHA256SUMS" >/dev/null 2>&1; then
+            printf '%s' "$t"
+            return 0
+        fi
+    done
+    # Tags, but none published: let the caller say so.
+    printf ''
 }
 
 # Fetch SHA256SUMS of a release into $WORK; fails if the release is missing.
