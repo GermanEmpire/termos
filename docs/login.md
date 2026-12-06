@@ -217,6 +217,35 @@ Without the package: `sudo install -m644
 packaging/wayland-sessions/termos.desktop /usr/share/wayland-sessions/`
 (and change its `Exec=` line if termos is not in `/usr/bin`).
 
+### termos (TTY): the console, from the login screen
+
+The package also installs `/usr/share/wayland-sessions/termos-tty.desktop`,
+listed on the login screen as **termos (TTY)**. It runs termos straight on
+the console, exactly as after a TTY login: no cage, no terminal emulator,
+nothing extra to install. Pick it the same way as the termos session.
+
+- The login screen gives the session its own TTY (usually tty2) and
+  switches to it; `termos --tty-session` turns that TTY back from graphics
+  to text mode, turns the keyboard on and lets `Ctrl-Alt-F1` to `F12`
+  switch TTYs as usual, then starts termos on it.
+- Everything is as on a TTY: the console font and colours (`[console]`,
+  settings menu: Console (bare TTY)), the mouse through gpm, turning the
+  display off when idle, idle suspend.
+- Quitting termos (`Ctrl-a Q`, or Log out in the power menu) ends the
+  session and the login screen comes back.
+- Works with GDM and SDDM, which hand the session its TTY. LightDM
+  doesn't, and a user can't open a TTY by itself, so there termos (TTY)
+  goes straight back to the login screen; use a TTY login instead
+  (`sudo termos-service enable tty3`).
+- It is a Wayland session entry (that is where login screens look for
+  sessions without X), so GDM shows it only when Wayland isn't turned off
+  (`WaylandEnable=false` in `/etc/gdm3/custom.conf`).
+- It didn't start? `journalctl --user -b | grep termos` shows why. From a
+  TTY, `termos --tty-session` runs it the same way.
+
+Without the package: `sudo install -m644
+packaging/wayland-sessions/termos-tty.desktop /usr/share/wayland-sessions/`.
+
 ## Moving between TTYs
 
 `Ctrl-Alt-F1` to `F12` switch TTYs as always: the kernel handles them

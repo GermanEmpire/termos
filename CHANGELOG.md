@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.12: termos (TTY) on the login screen
+
+- **termos (TTY)**, a second termos entry on the graphical login screen
+  (GDM, SDDM): termos straight on the console, as after a TTY login, with
+  no cage and no terminal emulator, so nothing extra to install. Quitting
+  termos brings the login screen back.
+- It is `/usr/share/wayland-sessions/termos-tty.desktop`, running the new
+  `termos --tty-session`: that takes the session's TTY back from the
+  graphics mode the login screen leaves it in (text mode, keyboard on,
+  `Ctrl-Alt-F1` to `F12` switching TTYs again) and runs termos on it,
+  with the console font, colours, gpm mouse and display blanking as on
+  any TTY. Installed by the `.deb`, `.rpm`, Arch package and tarball.
+- `termos-service status` says whether it is installed. LightDM doesn't
+  hand a session its TTY, so there termos (TTY) returns to the login
+  screen; use `termos-service enable` instead.
+
 ## 0.3.10: screen resolution in the login screen session
 
 - **Screen resolution and scale** for the termos session on the

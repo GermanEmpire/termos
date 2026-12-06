@@ -1,6 +1,6 @@
 [package]
 name = "termos"
-version = "0.3.10"
+version = "0.3.12"
 edition = "2024"
 authors = ["GermanEmpire"]
 license = "GPL-3.0-or-later"
@@ -42,6 +42,7 @@ assets = [
     ["packaging/profile.d/termos.sh", "etc/profile.d/", "644"],
     ["packaging/fish/termos.fish", "usr/share/fish/vendor_conf.d/", "644"],
     ["packaging/wayland-sessions/termos.desktop", "usr/share/wayland-sessions/", "644"],
+    ["packaging/wayland-sessions/termos-tty.desktop", "usr/share/wayland-sessions/", "644"],
     ["config.example.toml", "usr/share/doc/termos/", "644"],
     ["README.md", "usr/share/doc/termos/", "644"],
     ["CHANGELOG.md", "usr/share/doc/termos/", "644"],
@@ -73,6 +74,7 @@ assets = [
     { source = "packaging/profile.d/termos.sh", dest = "/etc/profile.d/termos.sh", mode = "644" },
     { source = "packaging/fish/termos.fish", dest = "/usr/share/fish/vendor_conf.d/termos.fish", mode = "644" },
     { source = "packaging/wayland-sessions/termos.desktop", dest = "/usr/share/wayland-sessions/termos.desktop", mode = "644" },
+    { source = "packaging/wayland-sessions/termos-tty.desktop", dest = "/usr/share/wayland-sessions/termos-tty.desktop", mode = "644" },
     { source = "config.example.toml", dest = "/usr/share/doc/termos/config.example.toml", mode = "644", doc = true },
     { source = "README.md", dest = "/usr/share/doc/termos/README.md", mode = "644", doc = true },
     { source = "CHANGELOG.md", dest = "/usr/share/doc/termos/CHANGELOG.md", mode = "644", doc = true },

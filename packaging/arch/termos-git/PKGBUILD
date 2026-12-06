@@ -72,7 +72,7 @@ package() {
     install -Dm644 packaging/systemd/termos@.service -t "$pkgdir/usr/lib/systemd/system/"
     install -Dm644 packaging/profile.d/termos.sh -t "$pkgdir/etc/profile.d/"
     install -Dm644 packaging/fish/termos.fish -t "$pkgdir/usr/share/fish/vendor_conf.d/"
-    install -Dm644 packaging/wayland-sessions/termos.desktop -t "$pkgdir/usr/share/wayland-sessions/"
+    install -Dm644 packaging/wayland-sessions/termos.desktop packaging/wayland-sessions/termos-tty.desktop -t "$pkgdir/usr/share/wayland-sessions/"
     install -Dm644 README.md CHANGELOG.md config.example.toml -t "$pkgdir/usr/share/doc/$_pkgname/"
     install -Dm644 docs/*.md -t "$pkgdir/usr/share/doc/$_pkgname/docs/"
     install -Dm644 colors/*.toml -t "$pkgdir/usr/share/doc/$_pkgname/colors/"

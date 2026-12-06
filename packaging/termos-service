@@ -315,6 +315,11 @@ session_status() {
             echo "login screen session: needs a terminal (sudo apt install foot)"
         fi
     fi
+    if [ -f /usr/share/wayland-sessions/termos-tty.desktop ]; then
+        echo "login screen TTY session: ready, pick termos (TTY) on the login screen (GDM, SDDM)"
+    else
+        echo "login screen TTY session: not installed (/usr/share/wayland-sessions/termos-tty.desktop is missing)"
+    fi
 }
 
 [ $# -ge 1 ] || { usage >&2; exit 2; }

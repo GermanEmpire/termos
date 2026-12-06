@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=termos (TTY)
+Comment=termos on the console itself, without a compositor, as after a TTY login
+Exec=/usr/bin/termos --tty-session
+TryExec=/usr/bin/termos
+Type=Application
+DesktopNames=termos
