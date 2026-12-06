@@ -466,11 +466,12 @@ custom = []
 [colors]
 # The colour scheme: a file in the colors/ directory next to this file,
 # named here without .toml. termos writes these there on its first run:
-#   "blue", "magenta", "red", "green", "yellow", "cyan", "gray"
-#                  one design in seven colours: a dark screen, grey bars,
+#   "blue", "magenta", "gray"
+#                  one design in three colours: a dark screen, grey bars,
 #                  the colour on the focused frame, workspaces and titles;
 #                  "blue" is the default
 #   "onedark"      blue highlights, and the One Dark palette on a bare TTY
+#   "nord"         frost highlights, and the Nord palette on a bare TTY
 #   "classic"      cyan and yellow on blue bars (the default before 0.3.3)
 # To make your own, copy one to colors/<name>.toml, change it, and put
 # its name here. Without the file, termos uses its own copy of the

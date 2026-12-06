@@ -1277,13 +1277,10 @@ impl Theme {
 pub const BUILTIN_SCHEMES: &[(&str, &str)] = &[
     ("classic", include_str!("../colors/classic.toml")),
     ("magenta", include_str!("../colors/magenta.toml")),
-    ("red", include_str!("../colors/red.toml")),
-    ("green", include_str!("../colors/green.toml")),
-    ("yellow", include_str!("../colors/yellow.toml")),
     ("blue", include_str!("../colors/blue.toml")),
-    ("cyan", include_str!("../colors/cyan.toml")),
     ("gray", include_str!("../colors/gray.toml")),
     ("onedark", include_str!("../colors/onedark.toml")),
+    ("nord", include_str!("../colors/nord.toml")),
 ];
 
 /// Schemes older termos versions came with, as `(name, start of the
@@ -1310,7 +1307,7 @@ const RETIRED_SCHEMES: &[(&str, &str, &str)] = &[
     (
         "green",
         "# termos colour scheme \"green\": green bars",
-        "green",
+        DEFAULT_SCHEME,
     ),
     (
         "blue",
@@ -1320,19 +1317,40 @@ const RETIRED_SCHEMES: &[(&str, &str, &str)] = &[
     (
         "red",
         "# termos colour scheme \"red\": dark red bars",
-        "red",
+        DEFAULT_SCHEME,
     ),
     (
         "orange",
         "# termos colour scheme \"orange\": rust bars",
-        "red",
+        DEFAULT_SCHEME,
     ),
     (
         "yellow",
         "# termos colour scheme \"yellow\": gold bars",
-        "yellow",
+        DEFAULT_SCHEME,
     ),
-    ("cyan", "# termos colour scheme \"cyan\": teal bars", "cyan"),
+    ("cyan", "# termos colour scheme \"cyan\": teal bars", "nord"),
+    // The single-colour schemes of 0.3.3 to 0.3.4.
+    (
+        "red",
+        "# termos colour scheme \"red\": red frames",
+        DEFAULT_SCHEME,
+    ),
+    (
+        "green",
+        "# termos colour scheme \"green\": green frames",
+        DEFAULT_SCHEME,
+    ),
+    (
+        "yellow",
+        "# termos colour scheme \"yellow\": yellow frames",
+        DEFAULT_SCHEME,
+    ),
+    (
+        "cyan",
+        "# termos colour scheme \"cyan\": cyan frames",
+        "nord",
+    ),
 ];
 
 /// The scheme `[colors]` starts from when it names none.
@@ -1378,8 +1396,17 @@ pub fn resolve_theme(colors: &ThemePatch, config_dir: Option<&Path>) -> Result<T
     let scheme = match text {
         Some(text) => {
             let path = file.as_deref().unwrap_or(Path::new(""));
-            parse_scheme(&text)
-                .with_context(|| format!("in the colour scheme file {}", path.display()))?
+            let mut patch = parse_scheme(&text)
+                .with_context(|| format!("in the colour scheme file {}", path.display()))?;
+            // Copies written by termos before 0.3.5 have no console
+            // colours: they get those of the built-in scheme of that name.
+            if patch.console == ConsolePatch::default()
+                && let Some((_, builtin)) = BUILTIN_SCHEMES.iter().find(|(n, _)| *n == name)
+                && let Ok(builtin) = parse_scheme(builtin)
+            {
+                patch.console = builtin.console;
+            }
+            patch
         }
         None => {
             let name = RETIRED_SCHEMES
@@ -1672,7 +1699,7 @@ mod tests {
     fn console_colours_from_the_scheme_and_colors() {
         for (name, _) in BUILTIN_SCHEMES
             .iter()
-            .filter(|(n, _)| !matches!(*n, "classic" | "onedark"))
+            .filter(|(n, _)| !matches!(*n, "classic" | "onedark" | "nord"))
         {
             let config = Config::parse(&format!("[colors]\nscheme = \"{name}\"\n")).unwrap();
             let c = &config.colors.console;
@@ -1685,8 +1712,13 @@ mod tests {
             }
             assert_eq!(c.ansi[2], c.ansi[4], "{name}");
         }
-        let config = Config::parse("[colors]\nscheme = \"onedark\"\n").unwrap();
-        assert!(config.colors.console.ansi.iter().all(Option::is_some));
+        for name in ["onedark", "nord"] {
+            let config = Config::parse(&format!("[colors]\nscheme = \"{name}\"\n")).unwrap();
+            assert!(
+                config.colors.console.ansi.iter().all(Option::is_some),
+                "{name}"
+            );
+        }
         let config = Config::parse("[colors]\nscheme = \"classic\"\n").unwrap();
         assert!(config.colors.console.ansi.iter().all(Option::is_none));
         let config = Config::parse(
@@ -1699,6 +1731,22 @@ mod tests {
         assert_eq!(c.ansi[15], Some(Color::Indexed(231)));
         assert!(Config::parse("[colors.console]\nmauve = \"#ff0000\"\n").is_err());
         assert!(Config::parse("[colors.console]\nred = \"#ff00\"\n").is_err());
+    }
+
+    #[test]
+    fn old_scheme_copies_get_the_builtin_console_colours() {
+        let dir = std::env::temp_dir().join(format!("termos-console-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("colors")).unwrap();
+        std::fs::write(dir.join("colors/blue.toml"), "border = \"red\"\n").unwrap();
+        let patch = ThemePatch {
+            scheme: Some("blue".into()),
+            ..ThemePatch::default()
+        };
+        let theme = resolve_theme(&patch, Some(&dir)).unwrap();
+        assert_eq!(theme.border, Style::new().fg(Color::Red));
+        assert!(theme.console.ansi[4].is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -13,11 +13,19 @@
 - `[colors.console]` in config.toml: `enable` (true; false leaves the
   console's colours alone) and any of the 16, which win over the
   scheme's.
-- The built-in schemes except `classic` turn green, yellow, blue,
+- The built-in schemes `blue`, `magenta` and `gray` turn green, yellow, blue,
   magenta and cyan (normal and light) into their own colour on the
   console; black, red, gray and white stay the console's.
 - **New scheme `onedark`**: blue highlights; on a bare console all 16
   colours become the One Dark palette.
+- **New scheme `nord`**: frost highlights; on a bare console all 16
+  colours become the Nord palette.
+- A copy of a built-in scheme in `colors/` without a `[console]` table
+  (as older termos versions wrote them) gets the built-in scheme's
+  console colours.
+- **Removed schemes `red`, `green`, `yellow` and `cyan`**: termos moves
+  its copies of them to `colors/old/`; a config that names one gets
+  `blue` (`cyan` gets `nord`).
 - Settings menu: *Console (bare TTY)* → *Load the scheme's console
   colours* (on/off) and *Edit the console colours* of the scheme in use;
   every scheme in the scheme editor has a *Console colours (TTY)* page to

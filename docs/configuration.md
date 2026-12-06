@@ -81,14 +81,13 @@ scheme = "magenta"          # colors/magenta.toml
 termos writes its schemes there the first time it runs (or when the
 `colors/` directory is missing), and never replaces them:
 
-- `blue` (the default), `magenta`, `red`, `green`, `yellow`, `cyan`,
-  `gray`: one design in seven colours. A dark screen with plain grey
-  bars; the colour is on the focused frame, the workspaces, the mode
-  indicator and menu and popup titles. They use only the 16 named
-  colours, so they look the same on a bare Linux console (where
-  `yellow` is brown).
+- `blue` (the default), `magenta`, `gray`: one design in three colours.
+  A dark screen with plain grey bars; the colour is on the focused
+  frame, the workspaces, the mode indicator and menu and popup titles.
 - `onedark`: blue highlights, and on a bare console all 16 colours
   set to the One Dark palette.
+- `nord`: frost (light cyan) highlights, and on a bare console all 16
+  colours set to the Nord palette.
 - `classic`: cyan and yellow on blue bars, the default before 0.3.3.
 
 The schemes before 0.3.3 (`default`, `black-white`, `purple`, `orange`,
@@ -96,7 +95,9 @@ and the old `red`, `green`, `blue`, `yellow`, `cyan`) are gone. termos
 moves its copies of them from `colors/` to `colors/old/` (also ones you
 changed in the settings menu), so you can still copy one back. A config
 that names `default` gets `blue`, `purple` gets `magenta`, `orange` gets
-`red`, and `black-white` gets `classic`.
+`blue`, and `black-white` gets `classic`. The `red`, `green` and
+`yellow` schemes of 0.3.3 to 0.3.4 went in 0.3.5 the same way and give
+`blue`; `cyan` gives `nord`.
 
 To make your own, copy one to `colors/<name>.toml`, change it, and set
 `scheme = "<name>"`. Switching is one line, so you can keep as many as
@@ -133,9 +134,9 @@ can change. A scheme's `[console]` table gives RGB values for them:
 the scheme's "blue", and blue in every app in the windows, is that blue.
 Only termos's own TTY changes, and the console's colours come back when
 termos quits. Terminal emulators keep their own colours. The built-in
-schemes except `classic` and `onedark` set green, yellow, blue, magenta and cyan (and
+schemes `blue`, `magenta` and `gray` set green, yellow, blue, magenta and cyan (and
 their light versions) to the scheme's own colour, and leave black, red,
-gray and white alone; `onedark` sets all 16 to One Dark's.
+gray and white alone; `onedark` and `nord` set all 16 to their palettes.
 
 ```toml
 [colors.console]
