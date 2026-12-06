@@ -18,7 +18,7 @@ termos runs each terminal (TUI) program in its own PTY and shows it in a
 tiled or floating window. It works inside any terminal emulator and on a
 bare Linux TTY, with no X11 or Wayland.
 
-> **Beta:** termos is in public beta (0.3.2). It is used daily on
+> **Beta:** termos is in public beta (0.3.13). It is used daily on
 > Ubuntu, but expect rough edges, and the config format may still change
 > before 1.0. Please report bugs in
 > [Issues](https://github.com/GermanEmpire/termos/issues).
@@ -39,7 +39,26 @@ bare Linux TTY, with no X11 or Wayland.
 
 ## Install
 
-Download the latest release from the
+The install script picks the right package for your system from the
+newest release (`.deb`, `.rpm`, Arch package, or else the static binary),
+checks its SHA256 checksum and installs it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/GermanEmpire/termos/main/install.sh | sh
+```
+
+It asks before it adds the optional programs (gpm for the mouse on a bare
+TTY; cage, foot and wlr-randr for the login screen session) and before
+it starts termos on a TTY. Run it again to update. Options go after
+`sh -s --`, for example:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/GermanEmpire/termos/main/install.sh | sh -s -- --source       # build with cargo instead
+curl -fsSL https://raw.githubusercontent.com/GermanEmpire/termos/main/install.sh | sh -s -- --uninstall    # remove termos again
+```
+
+`--help` lists the rest (`--version`, `--method`, `--extras`,
+`--enable tty3`, `--yes`). Or install a package by hand: download it from the
 [releases page](https://github.com/GermanEmpire/termos/releases).
 
 **Ubuntu or Debian (amd64):**

@@ -96,3 +96,18 @@ jobs:
           pacman -R --noconfirm termos
           ! grep -x /usr/bin/termos /etc/shells
       - run: bash -n packaging/arch/termos-git/PKGBUILD
+
+  install-script:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -s sh install.sh
+      - run: sh install.sh --help
+      - name: Install the newest release's static binary, then remove it
+        run: |
+          sudo sh install.sh --yes --method binary
+          termos --version
+          grep -x /usr/bin/termos /etc/shells
+          sudo sh install.sh --uninstall
+          test ! -e /usr/bin/termos
+          ! grep -x /usr/bin/termos /etc/shells
