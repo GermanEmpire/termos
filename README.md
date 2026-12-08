@@ -18,6 +18,10 @@ termos runs each terminal (TUI) program in its own PTY and shows it in a
 tiled or floating window. It works inside any terminal emulator and on a
 bare Linux TTY, with no X11 or Wayland.
 
+![termos with btop, yazi and fastfetch in the master layout, purple scheme](docs/screenshots/tiling.png)
+
+![The default termos wallpaper with the logo and version](docs/screenshots/wallpaper.png)
+
 > **Beta:** termos is in public beta (0.3.13). It is used daily on
 > Ubuntu, but expect rough edges, and the config format may still change
 > before 1.0. Please report bugs in
