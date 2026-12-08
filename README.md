@@ -164,6 +164,15 @@ size = 32                   # bigger text on a bare TTY (Terminus 32 px)
 `termos --check-config` checks the file without starting termos. The
 full reference is in [docs/configuration.md](docs/configuration.md).
 
+## On a bare TTY
+
+The same desktop on the Linux console, with no X11 or Wayland: the
+16-colour fallback, square borders and a text-only top bar.
+
+![termos on a bare TTY with btop, ranger and fastfetch tiled](docs/screenshots/tty-tiling.png)
+
+![The termos wallpaper on a bare TTY](docs/screenshots/tty-wallpaper.png)
+
 ## Start termos at login
 
 With the `.deb`, `.rpm` or Arch package installed, pick a TTY:
