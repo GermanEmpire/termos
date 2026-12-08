@@ -166,8 +166,8 @@ full reference is in [docs/configuration.md](docs/configuration.md).
 
 ## On a bare TTY
 
-The same desktop on the Linux console, with no X11 or Wayland: the
-16-colour fallback, square borders and a text-only top bar.
+The same desktop on the Linux console, with no X11 or Wayland: square
+borders, a text-only top bar and the key hints at the bottom.
 
 ![termos on a bare TTY with btop, ranger and fastfetch tiled](docs/screenshots/tty-tiling.png)
 
